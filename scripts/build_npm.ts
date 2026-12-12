@@ -45,7 +45,7 @@ await build({
       lit: "^3.0.0",
       // Only needed by @zaymonoid/katha/react. Optional so npm doesn't pull it
       // (and through its required react peer, React) into Lit-only installs.
-      "use-sync-external-store": "^1.7.0",
+      "use-sync-external-store": "^1.2.0",
     },
     peerDependenciesMeta: {
       react: { optional: true },

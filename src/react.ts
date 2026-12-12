@@ -12,8 +12,10 @@
 
 import { deepEqual } from "fast-equals";
 import { useCallback } from "react";
+// The .js extension resolves on every 1.x: before 1.5 the package had no
+// exports map, so the extensionless subpath fails in Node ESM and Deno.
 // @ts-types="@types/use-sync-external-store/with-selector"
-import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
+import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector.js";
 import type { MutationDefinition, MutationState, QueriesState } from "./query.ts";
 import type { Action, StoreHandle } from "./types.ts";
 

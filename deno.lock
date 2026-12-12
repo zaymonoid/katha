@@ -21,7 +21,7 @@
     "npm:lit@3": "3.3.2",
     "npm:react-dom@18": "18.3.1_react@18.3.1",
     "npm:react@18": "18.3.1",
-    "npm:use-sync-external-store@^1.7.0": "1.7.0_react@18.3.1"
+    "npm:use-sync-external-store@^1.2.0": "1.7.0_react@18.3.1"
   },
   "jsr": {
     "@david/code-block-writer@13.0.3": {
@@ -336,7 +336,7 @@
       "npm:lit@3",
       "npm:react-dom@18",
       "npm:react@18",
-      "npm:use-sync-external-store@^1.7.0"
+      "npm:use-sync-external-store@^1.2.0"
     ],
     "packageJson": {
       "dependencies": [
