@@ -349,7 +349,7 @@ Together these mean you can freely select derived data (filtered lists, computed
 
 ### Lit
 
-Reactive controller for [Lit](https://lit.dev) components. Selectors are compared with deep equality — derived objects and filtered arrays won't cause re-renders unless the values actually change.
+Reactive controller for [Lit](https://lit.dev) components. Selectors are compared with deep equality — derived objects and filtered arrays won't cause re-renders unless the values actually change. `value` is derived on every read, so a selector may read the host's properties (`(s) => s.users[this.userId]`) and stays current in `willUpdate` as well as `render`.
 
 ```ts
 import { fromStore } from "@zaymonoid/katha/lit";

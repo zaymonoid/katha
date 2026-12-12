@@ -142,6 +142,64 @@ Deno.test({
     }).pipe(Effect.scoped, Effect.runPromise),
 });
 
+Deno.test({
+  name: "fromStore value is fresh in willUpdate, not only in render",
+  ...sanitize,
+  fn: () =>
+    Effect.gen(function* () {
+      const store = yield* makeUsersStore;
+      const seen: string[] = [];
+      class Card extends LitElement {
+        static override properties = { userId: {} };
+        declare userId: string;
+        user = fromStore(this, store.handle, (s) => s.users[this.userId]);
+        constructor() {
+          super();
+          this.userId = "a";
+        }
+        // Lit runs willUpdate before the controllers' hostUpdate.
+        override willUpdate() {
+          seen.push(this.user.value.name);
+        }
+        override render() {
+          return html`${this.user.value.name}`;
+        }
+      }
+      const el = mount<Card>(Card);
+      yield* Effect.promise(() => el.updateComplete);
+
+      el.userId = "b";
+      yield* Effect.promise(() => el.updateComplete);
+      assertEquals(seen, ["Ada", "Bob"]);
+    }).pipe(Effect.scoped, Effect.runPromise),
+});
+
+Deno.test({
+  name: "fromStore does not run the selector before the host's properties are set",
+  ...sanitize,
+  fn: () =>
+    Effect.gen(function* () {
+      const store = yield* makeUsersStore;
+      class Card extends LitElement {
+        static override properties = { userId: {} };
+        declare userId: string;
+        // Throws if run during construction: the field initialiser runs
+        // before the constructor body sets userId.
+        name = fromStore(this, store.handle, (s) => s.users[this.userId].name);
+        constructor() {
+          super();
+          this.userId = "a";
+        }
+        override render() {
+          return html`${this.name.value}`;
+        }
+      }
+      const el = mount<Card>(Card);
+      yield* Effect.promise(() => el.updateComplete);
+      assertEquals(text(el), "Ada");
+    }).pipe(Effect.scoped, Effect.runPromise),
+});
+
 // Model-based property test (see the selector model in test-helpers.ts).
 // Found the host-property bug from scratch, shrunk to ["bumpA", "keyB"]:
 // switching the key alone showed the old key's value.
