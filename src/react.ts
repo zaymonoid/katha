@@ -53,13 +53,8 @@ export function useSelector<S, A extends Action, T>(
   // The with-selector variant only adopts a selector once the render that
   // supplied it commits, so a render React abandons (a suspended transition)
   // never leaves its selector behind for store-change detection.
-  return useSyncExternalStoreWithSelector(
-    subscribe,
-    store.getState,
-    store.getState,
-    select,
-    deepEqual,
-  );
+  const getState = useCallback(() => store.getState(), [store]);
+  return useSyncExternalStoreWithSelector(subscribe, getState, getState, select, deepEqual);
 }
 
 /**

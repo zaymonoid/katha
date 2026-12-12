@@ -21,8 +21,8 @@ Object.assign(globalThis, {
 
 import { assertEquals, assertStrictEquals } from "@std/assert";
 import { act, render, renderHook } from "@testing-library/react";
-import { Effect, Schema } from "effect";
-import { createElement, Suspense, startTransition, useEffect, useState } from "react";
+import { Arbitrary, Effect, Schema } from "effect";
+import { createElement, StrictMode, Suspense, startTransition, useEffect, useState } from "react";
 import { makeStore } from "../src/makeStore.ts";
 import {
   defineMutation,
@@ -36,6 +36,7 @@ import { useMutation, useSelector } from "../src/react.ts";
 import { combineReducers, type Reducer } from "../src/reducer.ts";
 import {
   checkSelectorModel,
+  type Generated,
   KeyStep,
   keyOf,
   makePairStore,
@@ -43,9 +44,14 @@ import {
   type PairKey,
   putAndSettle,
   reduce,
+  type Selection,
   type State,
+  selectorOf,
+  selectorRunFields,
   selectorViolation,
   settle,
+  shapeHandle,
+  shownN,
   type TestAction,
   WriteStep,
   writeOf,
@@ -538,38 +544,51 @@ Deno.test({
 });
 
 // Model-based property test (see the selector model in test-helpers.ts).
-// Found the abandoned-render bug from scratch, shrunk to ["abandonB", "bumpA"]:
-// after a suspended transition, a store update to the shown slice was missed.
-
-// keyX switches synchronously (commits). abandonX starts a transition to X
-// that suspends forever, so React renders it and throws the render away.
+// Found from scratch, each shrunk to a minimal input:
+// - ["abandonB", "bumpA"]: after a suspended transition, a store update to the
+//   shown slice was missed.
+// - shape getState "method", no steps: a detached handle.getState lost `this`.
+//
+// keyX switches synchronously; transitionX switches in a transition that
+// commits; abandonX starts a transition to X that suspends forever, so React
+// renders it and throws the render away. Runs in StrictMode or not.
+// 300 runs: at 100 the abandoned-render bug was missed on 1 seed in 10.
 const ReactStep = Schema.Union([
   WriteStep,
   KeyStep,
-  Schema.Literals(["abandonA", "abandonB", "rerender"]),
+  Schema.Literals(["transitionA", "transitionB", "abandonA", "abandonB", "rerender"]),
 ]);
+
+const ReactRun = Arbitrary.all({
+  ...selectorRunFields(ReactStep),
+  strict: Arbitrary.schema(Schema.Boolean),
+});
 
 type View = { readonly k: PairKey; readonly suspend: boolean; readonly tick: number };
 
-const runReact = (steps: readonly (typeof ReactStep.Type)[]) =>
+const runReact = ({ shape, selector, strict, steps }: Generated<typeof ReactRun>) =>
   Effect.gen(function* () {
     const store = yield* makePairStore;
-    const handle = store.handle;
+    const handle = shapeHandle(store.handle, shape);
     const never = new Promise<never>(() => {});
     let setView: (f: (v: View) => View) => void = () => {};
     // Recorded on commit only: abandoned renders must not count as shown.
-    let committed: { n: number } | undefined;
+    let committed: Selection | undefined;
 
     const Suspender = ({ on }: { on: boolean }) => {
       if (on) throw never;
       return null;
     };
     const Reader = ({ k }: { k: PairKey }) => {
-      const slice = useSelector(handle, (s) => s[k]); // inline: a new selector each render
+      // Inline: a new selector each render.
+      const slice = useSelector(
+        handle,
+        selectorOf(selector, () => k),
+      );
       useEffect(() => {
         committed = slice;
       });
-      return `${k}=${slice.n}`;
+      return `${k}=${shownN(slice)}`;
     };
     const App = () => {
       const [view, set] = useState<View>({ k: "a", suspend: false, tick: 0 });
@@ -582,8 +601,9 @@ const runReact = (steps: readonly (typeof ReactStep.Type)[]) =>
       );
     };
 
-    const { container, unmount } = render(createElement(App));
-    // Model: the shown key is the last synchronous switch.
+    const app = strict ? createElement(StrictMode, null, createElement(App)) : createElement(App);
+    const { container, unmount } = render(app);
+    // Model: the shown key is the last switch that doesn't suspend.
     let shownKey: PairKey = "a";
     let prev = committed;
     let failure: string | undefined;
@@ -599,6 +619,10 @@ const runReact = (steps: readonly (typeof ReactStep.Type)[]) =>
               const k = keyOf(step);
               shownKey = k;
               setView((v) => ({ ...v, k, suspend: false }));
+            } else if (step === "transitionA" || step === "transitionB") {
+              const k = keyOf(step);
+              shownKey = k;
+              startTransition(() => setView((v) => ({ ...v, k, suspend: false })));
             } else if (step === "abandonA" || step === "abandonB") {
               const k = keyOf(step);
               startTransition(() => setView((v) => ({ ...v, k, suspend: true })));
@@ -619,7 +643,7 @@ const runReact = (steps: readonly (typeof ReactStep.Type)[]) =>
   }).pipe(Effect.scoped);
 
 Deno.test({
-  name: "useSelector: always shows the committed key's slice, stable when deep-equal",
+  name: "useSelector: always shows the committed key's selection, stable when deep-equal",
   ...sanitize,
-  fn: () => checkSelectorModel(ReactStep, runReact).pipe(Effect.runPromise),
+  fn: () => checkSelectorModel(ReactRun, runReact, 300).pipe(Effect.runPromise),
 });

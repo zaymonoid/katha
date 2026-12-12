@@ -2,6 +2,7 @@ import { assertEquals } from "@std/assert";
 import { Arbitrary, type Cause, Effect, Logger, Schema } from "effect";
 import { deepEqual } from "fast-equals";
 import { makeStore } from "../src/makeStore.ts";
+import type { Action, StoreHandle } from "../src/types.ts";
 
 export type State = { count: number };
 export type Inc = { id: "inc" };
@@ -57,15 +58,13 @@ export const captureLogs = () => {
 //
 // Shared by react_test.ts and lit_test.ts. Each run drives a real component
 // through random steps — store writes, switches of the key the selector reads,
-// and adapter-specific lifecycle events — and after every step checks a
-// one-line model: the screen shows the committed key's slice of the current
-// state, and a deep-equal selection keeps its reference. Seed is fixed for
-// reproducibility; override with `PBT_SEED=<n>` to explore.
+// reads from outside, and adapter-specific lifecycle events — over a randomly
+// shaped StoreHandle and selector, and after every step checks: the screen
+// shows the committed key's selection from the current state, and a deep-equal
+// selection keeps its reference. Seed is fixed for reproducibility; override
+// with `PBT_SEED=<n>` to explore.
 
 const seed = Number(Deno.env.get("PBT_SEED") ?? 1);
-const options = { runs: 100, seed };
-
-// --- Shared model -----------------------------------------------------------
 
 export type PairKey = "a" | "b";
 export type Pair = { readonly a: { readonly n: number }; readonly b: { readonly n: number } };
@@ -107,6 +106,91 @@ export const putAndSettle = (
     }
   });
 
+// --- Handle shape ---------------------------------------------------------
+
+/**
+ * How one StoreHandle method is implemented: an own closure (makeStore's
+ * style) or a prototype method that uses `this`. Both are valid for the
+ * public type; an adapter that calls a method detached from its handle breaks
+ * on the second.
+ */
+const Receiver = Schema.Literals(["closure", "method"]);
+export const HandleShape = Schema.Struct({
+  put: Receiver,
+  subscribe: Receiver,
+  getState: Receiver,
+});
+export type HandleShape = typeof HandleShape.Type;
+
+class MethodHandle<S, A extends Action> implements StoreHandle<S, A> {
+  constructor(private readonly inner: StoreHandle<S, A>) {}
+  put(action: A): void {
+    this.inner.put(action);
+  }
+  subscribe(fn: (state: S) => void): () => void {
+    return this.inner.subscribe(fn);
+  }
+  getState(): S {
+    return this.inner.getState();
+  }
+}
+
+/** Re-implement `inner` with each method shaped as `shape` says. */
+export const shapeHandle = <S, A extends Action>(
+  inner: StoreHandle<S, A>,
+  shape: HandleShape,
+): StoreHandle<S, A> => {
+  const handle = new MethodHandle(inner);
+  const closures: Partial<StoreHandle<S, A>> = {
+    ...(shape.put === "closure" && { put: (a: A) => inner.put(a) }),
+    ...(shape.subscribe === "closure" && {
+      subscribe: (fn: (s: S) => void) => inner.subscribe(fn),
+    }),
+    ...(shape.getState === "closure" && { getState: () => inner.getState() }),
+  };
+  return Object.assign(handle, closures);
+};
+
+// --- Selector kind --------------------------------------------------------
+
+/**
+ * What the selector returns for the current key: the slice itself, a field
+ * reached through it (throws if the key isn't set yet), or a derived object
+ * built fresh on every call (deep equality must keep its reference).
+ */
+export const SelectorKind = Schema.Literals(["slice", "field", "derived"]);
+export type SelectorKind = typeof SelectorKind.Type;
+export type Selection = { readonly n: number } | number;
+
+export const selectorOf =
+  (kind: SelectorKind, key: () => PairKey) =>
+  (s: Pair): Selection => {
+    switch (kind) {
+      case "slice":
+        return s[key()];
+      case "field":
+        return s[key()].n;
+      case "derived":
+        return { n: s[key()].n };
+    }
+  };
+
+/** The number a selection shows. */
+export const shownN = (v: Selection | undefined): number | undefined =>
+  typeof v === "number" ? v : v?.n;
+
+// --- Checking ---------------------------------------------------------------
+
+/** The value type an Arbitrary generates. */
+export type Generated<T> = T extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** The parts of a run every adapter's property test generates. */
+export const selectorRunFields = <Step>(steps: Schema.Codec<Step, Step>) => ({
+  shape: Arbitrary.schema(HandleShape),
+  selector: Arbitrary.schema(SelectorKind),
+  steps: Arbitrary.array(Arbitrary.schema(steps), { maxLength: 15 }),
+});
+
 /** Check the invariants after a step; a message on violation. */
 export const selectorViolation = (
   step: string,
@@ -125,20 +209,24 @@ export const selectorViolation = (
   return undefined;
 };
 
-/** Run the property; on failure, report the shrunk steps and what broke. */
-export const checkSelectorModel = <Step>(
-  steps: Schema.Codec<Step, Step>,
-  run: (steps: readonly Step[]) => Effect.Effect<string | undefined>,
+/** Run the property; on failure, report the shrunk input and what broke. */
+export const checkSelectorModel = <Input>(
+  input: Arbitrary.Arbitrary<Input>,
+  run: (input: Input) => Effect.Effect<string | undefined>,
+  runs = 100,
 ) =>
   Effect.gen(function* () {
+    // A throw (e.g. during a render) is a violation too, not a crashed check.
+    const attempt = (i: Input) =>
+      run(i).pipe(Effect.catchDefect((e) => Effect.succeed(`threw: ${e}`)));
     const result = yield* Arbitrary.checkEffect(
-      Arbitrary.array(Arbitrary.schema(steps), { maxLength: 15 }),
-      (input) => run(input).pipe(Effect.map((v) => v === undefined)),
-      options,
+      input,
+      (i) => attempt(i).pipe(Effect.map((v) => v === undefined)),
+      { runs, seed },
     );
     const outcome =
       result._tag === "Falsified"
-        ? { steps: result.shrunkInput, violation: yield* run(result.shrunkInput) }
+        ? { input: result.shrunkInput, violation: yield* attempt(result.shrunkInput) }
         : result._tag;
     assertEquals(outcome, "Passed", `seed ${seed}`);
   });

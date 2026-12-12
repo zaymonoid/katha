@@ -22,7 +22,10 @@ class StoreController<S, A extends Action, T> implements ReactiveController {
   private _store: StoreHandle<S, A>;
   private _select: (s: S) => T;
   private _unsub?: () => void;
+  /** The getter's cache, for reference stability only — any read updates it. */
   private _last: Selection<T> | undefined;
+  /** The selection the host last rendered with; the store listener compares against it. */
+  private _rendered: Selection<T> | undefined;
 
   // Nothing is selected here: field initialisers run before the host's
   // properties are set, so a selector reading them could throw.
@@ -47,10 +50,16 @@ class StoreController<S, A extends Action, T> implements ReactiveController {
 
   hostConnected(): void {
     this._unsub = this._store.subscribe((state) => {
-      const prev = this._last;
-      this._last = keepIfEqual(prev, this._select(state));
-      if (this._last !== prev) this._host.requestUpdate();
+      const prev = this._rendered;
+      this._rendered = keepIfEqual(prev, this._select(state));
+      if (this._rendered !== prev) this._host.requestUpdate();
     });
+  }
+
+  // After an update, the last read is what the host rendered with — so a read
+  // outside render (a peek, another store listener) can't hide a change.
+  hostUpdated(): void {
+    this._rendered = this._last;
   }
 
   hostDisconnected(): void {

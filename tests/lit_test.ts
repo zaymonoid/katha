@@ -20,7 +20,8 @@ Object.assign(globalThis, {
 });
 
 import { assertEquals, assertStrictEquals } from "@std/assert";
-import { Effect, Schema } from "effect";
+import { Arbitrary, Effect, Schema } from "effect";
+import { deepEqual } from "fast-equals";
 
 const { html, LitElement } = await import("lit");
 const { fromStore } = await import("../src/lit.ts");
@@ -28,13 +29,18 @@ const { fromStore } = await import("../src/lit.ts");
 import { makeStore } from "../src/makeStore.ts";
 import {
   checkSelectorModel,
+  type Generated,
   KeyStep,
   keyOf,
   makePairStore,
   type PairKey,
   putAndSettle,
+  selectorOf,
+  selectorRunFields,
   selectorViolation,
   settle,
+  shapeHandle,
+  shownN,
   WriteStep,
   writeOf,
 } from "./test-helpers.ts";
@@ -201,36 +207,75 @@ Deno.test({
 });
 
 // Model-based property test (see the selector model in test-helpers.ts).
-// Found the host-property bug from scratch, shrunk to ["bumpA", "keyB"]:
-// switching the key alone showed the old key's value.
-const LitStep = Schema.Union([WriteStep, KeyStep, Schema.Literals(["disconnect", "reconnect"])]);
+// Found from scratch, each shrunk to a few steps:
+// - ["bumpA", "keyB"]: switching the key alone showed the old key's value.
+// - readers "before", ["bumpA"]: a store listener that read value ahead of the
+//   component's own hid the change from it, so it never re-rendered.
+//
+// The component may read value in willUpdate and updated as well as render;
+// every read during an update must be fresh. readOutside reads value from
+// outside any update; readInListener registers a store listener that does.
+const LitStep = Schema.Union([
+  WriteStep,
+  KeyStep,
+  Schema.Literals(["disconnect", "reconnect", "readOutside", "readInListener"]),
+]);
+
+const LitRun = Arbitrary.all({
+  ...selectorRunFields(LitStep),
+  reads: Arbitrary.schema(Schema.Struct({ willUpdate: Schema.Boolean, updated: Schema.Boolean })),
+  // Other store subscribers that read value: registered before the component
+  // subscribes (so they run first), after it, or none.
+  readers: Arbitrary.schema(Schema.Literals(["none", "before", "after"])),
+});
 
 let litTag = 0;
 
-const runLit = (steps: readonly (typeof LitStep.Type)[]) =>
+const runLit = ({ shape, selector, reads, readers, steps }: Generated<typeof LitRun>) =>
   Effect.gen(function* () {
     const store = yield* makePairStore;
-    const handle = store.handle;
+    const handle = shapeHandle(store.handle, shape);
+    let stale: string | undefined;
     class Card extends LitElement {
       static override properties = { k: {} };
       declare k: PairKey;
-      slice = fromStore(this, handle, (s) => s[this.k]);
+      slice = fromStore(
+        this,
+        handle,
+        selectorOf(selector, () => this.k),
+      );
       constructor() {
         super();
         this.k = "a";
       }
+      private checkFresh(site: string) {
+        const fresh = selectorOf(selector, () => this.k)(handle.getState());
+        const seen = this.slice.value;
+        if (stale === undefined && !deepEqual(seen, fresh)) {
+          stale = `${site} read ${JSON.stringify(seen)}, state has ${JSON.stringify(fresh)}`;
+        }
+      }
+      override willUpdate() {
+        if (reads.willUpdate) this.checkFresh("willUpdate");
+      }
       override render() {
-        return html`${this.k}=${this.slice.value?.n}`;
+        return html`${this.k}=${shownN(this.slice.value)}`;
+      }
+      override updated() {
+        if (reads.updated) this.checkFresh("updated");
       }
     }
     const tag = `property-card-${litTag++}`;
     customElements.define(tag, Card);
     const el = document.createElement(tag) as unknown as Card;
+    const addReader = () => handle.subscribe(() => void el.slice.value);
+    if (readers === "before") addReader();
     document.body.appendChild(el);
+    if (readers === "after") addReader();
     yield* Effect.promise(() => el.updateComplete);
 
     let connected = true;
-    let prev = el.slice.value;
+    let prev: unknown = el.slice.value;
     for (const step of steps) {
       const write = writeOf(step);
       if (write) yield* putAndSettle(handle, write);
@@ -238,13 +283,22 @@ const runLit = (steps: readonly (typeof LitStep.Type)[]) =>
       else if (step === "disconnect" && connected) {
         el.remove();
         connected = false;
+        // Unobserved from here: the key may switch away and back, so a new
+        // reference on reconnect is legitimate. Don't read value to track it —
+        // a read is itself a step.
+        prev = undefined;
       } else if (step === "reconnect" && !connected) {
         document.body.appendChild(el);
         connected = true;
+      } else if (step === "readOutside") {
+        void el.slice.value;
+      } else if (step === "readInListener") {
+        addReader();
       }
       if (!connected) continue;
 
       yield* Effect.promise(() => el.updateComplete);
+      if (stale !== undefined) return `after ${step}: ${stale}`;
       const shown = el.shadowRoot?.textContent?.trim();
       const v = selectorViolation(step, shown, el.k, handle.getState()[el.k], prev, el.slice.value);
       if (v !== undefined) return v;
@@ -255,7 +309,7 @@ const runLit = (steps: readonly (typeof LitStep.Type)[]) =>
   }).pipe(Effect.scoped);
 
 Deno.test({
-  name: "fromStore: always shows the current key's slice, stable when deep-equal",
+  name: "fromStore: always shows the current key's selection, fresh and stable",
   ...sanitize,
-  fn: () => checkSelectorModel(LitStep, runLit).pipe(Effect.runPromise),
+  fn: () => checkSelectorModel(LitRun, runLit).pipe(Effect.runPromise),
 });
