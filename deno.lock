@@ -14,12 +14,14 @@
     "npm:@biomejs/biome@^2.3.14": "2.3.14",
     "npm:@testing-library/react@15": "15.0.7_@types+react@18.3.28_react@18.3.1_react-dom@18.3.1__react@18.3.1",
     "npm:@types/react@18": "18.3.28",
+    "npm:@types/use-sync-external-store@^1.5.0": "1.7.0",
     "npm:effect@4": "4.0.1",
     "npm:fast-equals@6": "6.0.0",
     "npm:happy-dom@17": "17.6.3",
     "npm:lit@3": "3.3.2",
     "npm:react-dom@18": "18.3.1_react@18.3.1",
-    "npm:react@18": "18.3.1"
+    "npm:react@18": "18.3.1",
+    "npm:use-sync-external-store@^1.7.0": "1.7.0_react@18.3.1"
   },
   "jsr": {
     "@david/code-block-writer@13.0.3": {
@@ -201,6 +203,9 @@
     "@types/trusted-types@2.0.7": {
       "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw=="
     },
+    "@types/use-sync-external-store@1.7.0": {
+      "integrity": "sha512-v8435kzWm3FuxyUa4r8o4sG6b0D+r+uOrzF5MXHxZKW4Haoo6txu/lq56Vio45e2i1nkmFPA+R7myWcmV7Z7Bg=="
+    },
     "ansi-regex@5.0.1": {
       "integrity": "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ=="
     },
@@ -305,6 +310,12 @@
         "loose-envify"
       ]
     },
+    "use-sync-external-store@1.7.0_react@18.3.1": {
+      "integrity": "sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A==",
+      "dependencies": [
+        "react"
+      ]
+    },
     "webidl-conversions@7.0.0": {
       "integrity": "sha512-VwddBukDzu71offAQR975unBIGqfKZpM+8ZX6ySk8nYhVoo5CYaZyzt3YBvYtRtO+aoGlqxPg/B87NGVZ/fu6g=="
     },
@@ -318,12 +329,14 @@
       "jsr:@std/assert@1",
       "npm:@testing-library/react@15",
       "npm:@types/react@18",
+      "npm:@types/use-sync-external-store@^1.5.0",
       "npm:effect@4",
       "npm:fast-equals@6",
       "npm:happy-dom@17",
       "npm:lit@3",
       "npm:react-dom@18",
-      "npm:react@18"
+      "npm:react@18",
+      "npm:use-sync-external-store@^1.7.0"
     ],
     "packageJson": {
       "dependencies": [

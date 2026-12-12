@@ -35,6 +35,8 @@
     "react-dom": "npm:react-dom@^18.0.0",
     "lit": "npm:lit@^3.0.0",
     "effect": "npm:effect@^4.0.0",
-    "fast-equals": "npm:fast-equals@^6.0.0"
+    "fast-equals": "npm:fast-equals@^6.0.0",
+    "use-sync-external-store": "npm:use-sync-external-store@^1.7.0",
+    "@types/use-sync-external-store": "npm:@types/use-sync-external-store@^1.5.0"
   }
 }
