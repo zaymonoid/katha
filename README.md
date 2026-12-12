@@ -26,9 +26,6 @@ katha connects a minimal store (reducer + action stream) with the familiar saga 
 # npm
 npm install @zaymonoid/katha effect@^4
 
-# + for the React hooks
-npm install react use-sync-external-store
-
 # deno
 deno add jsr:@zaymonoid/katha npm:effect@^4
 ```
@@ -373,13 +370,11 @@ class MyComponent extends LitElement {
 
 Hook for [React](https://react.dev) 18+. Selectors are compared with deep equality — derived objects and filtered arrays only trigger a re-render when the selected value is structurally different.
 
-The hooks need React's [`use-sync-external-store`](https://www.npmjs.com/package/use-sync-external-store) alongside `react`:
+Requires [`use-sync-external-store`](https://www.npmjs.com/package/use-sync-external-store) alongside `react`:
 
 ```bash
 npm install react use-sync-external-store
 ```
-
-Both are optional peer dependencies, so Lit-only installs skip them — but without `use-sync-external-store`, importing `@zaymonoid/katha/react` fails with `Cannot find module 'use-sync-external-store/with-selector'`. `useSelector` is built on its `useSyncExternalStoreWithSelector` for tear-free concurrent reads. (With Deno, the JSR package fetches it for you.)
 
 ```tsx
 import { useSelector } from "@zaymonoid/katha/react";
