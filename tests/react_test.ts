@@ -20,8 +20,9 @@ Object.assign(globalThis, {
 });
 
 import { assertEquals, assertStrictEquals } from "@std/assert";
-import { act, renderHook } from "@testing-library/react";
-import { Effect } from "effect";
+import { act, render, renderHook } from "@testing-library/react";
+import { Effect, Schema } from "effect";
+import { createElement, Suspense, startTransition, useEffect, useState } from "react";
 import { makeStore } from "../src/makeStore.ts";
 import {
   defineMutation,
@@ -33,7 +34,22 @@ import {
 } from "../src/query.ts";
 import { useMutation, useSelector } from "../src/react.ts";
 import { combineReducers, type Reducer } from "../src/reducer.ts";
-import { noop, reduce, type State, settle, type TestAction } from "./test-helpers.ts";
+import {
+  checkSelectorModel,
+  KeyStep,
+  keyOf,
+  makePairStore,
+  noop,
+  type PairKey,
+  putAndSettle,
+  reduce,
+  type State,
+  selectorViolation,
+  settle,
+  type TestAction,
+  WriteStep,
+  writeOf,
+} from "./test-helpers.ts";
 
 // React + happy-dom manage their own timers; disable Deno's leak detection for these tests.
 const sanitize = { sanitizeResources: false, sanitizeOps: false };
@@ -325,6 +341,61 @@ Deno.test({
 });
 
 Deno.test({
+  name: "useSelector keeps the committed selector after an abandoned transition render",
+  ...sanitize,
+  fn: () =>
+    Effect.gen(function* () {
+      type Pair = { a: { n: number }; b: { n: number } };
+      type SetA = { id: "setA"; n: number };
+      const store = yield* makeStore<Pair, SetA, never>({
+        initialState: { a: { n: 1 }, b: { n: 1 } },
+        reduce: (s, action) => ({ ...s, a: { n: action.n } }),
+        process: noop,
+      });
+
+      // A transition to key "b" suspends, so React renders Reader with the
+      // "b" selector and then throws that render away, keeping "a" on screen.
+      // Store updates must still be checked with the committed "a" selector.
+      const never = new Promise<never>(() => {});
+      let setKey: (k: "a" | "b") => void = () => {};
+      const Suspender = ({ k }: { k: "a" | "b" }) => {
+        if (k === "b") throw never;
+        return null;
+      };
+      const Reader = ({ k }: { k: "a" | "b" }) => {
+        const v = useSelector(store.handle, (s) => s[k]);
+        return `${k}=${v.n}`;
+      };
+      const App = () => {
+        const [k, set] = useState<"a" | "b">("a");
+        setKey = set;
+        return createElement(
+          Suspense,
+          { fallback: "loading" },
+          createElement(Reader, { k }),
+          createElement(Suspender, { k }),
+        );
+      };
+
+      const { container } = render(createElement(App));
+      assertEquals(container.textContent, "a=1");
+
+      yield* Effect.promise(() =>
+        act(async () => {
+          startTransition(() => setKey("b"));
+          await new Promise((r) => setTimeout(r, 10));
+        }),
+      );
+      assertEquals(container.textContent, "a=1", "suspended transition keeps the old UI");
+
+      store.handle.put({ id: "setA", n: 2 });
+      yield* settle(() => store.handle.getState().a.n === 2);
+      act(() => {});
+      assertEquals(container.textContent, "a=2");
+    }).pipe(Effect.scoped, Effect.runPromise),
+});
+
+Deno.test({
   name: "useMutation exposes shared lifecycle state and a trigger",
   ...sanitize,
   fn: () =>
@@ -464,4 +535,91 @@ Deno.test({
         "no flash",
       );
     }).pipe(Effect.scoped, Effect.runPromise),
+});
+
+// Model-based property test (see the selector model in test-helpers.ts).
+// Found the abandoned-render bug from scratch, shrunk to ["abandonB", "bumpA"]:
+// after a suspended transition, a store update to the shown slice was missed.
+
+// keyX switches synchronously (commits). abandonX starts a transition to X
+// that suspends forever, so React renders it and throws the render away.
+const ReactStep = Schema.Union([
+  WriteStep,
+  KeyStep,
+  Schema.Literals(["abandonA", "abandonB", "rerender"]),
+]);
+
+type View = { readonly k: PairKey; readonly suspend: boolean; readonly tick: number };
+
+const runReact = (steps: readonly (typeof ReactStep.Type)[]) =>
+  Effect.gen(function* () {
+    const store = yield* makePairStore;
+    const handle = store.handle;
+    const never = new Promise<never>(() => {});
+    let setView: (f: (v: View) => View) => void = () => {};
+    // Recorded on commit only: abandoned renders must not count as shown.
+    let committed: { n: number } | undefined;
+
+    const Suspender = ({ on }: { on: boolean }) => {
+      if (on) throw never;
+      return null;
+    };
+    const Reader = ({ k }: { k: PairKey }) => {
+      const slice = useSelector(handle, (s) => s[k]); // inline: a new selector each render
+      useEffect(() => {
+        committed = slice;
+      });
+      return `${k}=${slice.n}`;
+    };
+    const App = () => {
+      const [view, set] = useState<View>({ k: "a", suspend: false, tick: 0 });
+      setView = set;
+      return createElement(
+        Suspense,
+        { fallback: "loading" },
+        createElement(Reader, { k: view.k }),
+        createElement(Suspender, { on: view.suspend }),
+      );
+    };
+
+    const { container, unmount } = render(createElement(App));
+    // Model: the shown key is the last synchronous switch.
+    let shownKey: PairKey = "a";
+    let prev = committed;
+    let failure: string | undefined;
+    for (const step of steps) {
+      const write = writeOf(step);
+      if (write) {
+        yield* putAndSettle(handle, write);
+        yield* Effect.promise(() => act(async () => {}));
+      } else {
+        yield* Effect.promise(() =>
+          act(async () => {
+            if (step === "keyA" || step === "keyB") {
+              const k = keyOf(step);
+              shownKey = k;
+              setView((v) => ({ ...v, k, suspend: false }));
+            } else if (step === "abandonA" || step === "abandonB") {
+              const k = keyOf(step);
+              startTransition(() => setView((v) => ({ ...v, k, suspend: true })));
+            } else {
+              setView((v) => ({ ...v, tick: v.tick + 1 }));
+            }
+            await new Promise((r) => setTimeout(r, 0));
+          }),
+        );
+      }
+      const expected = handle.getState()[shownKey];
+      failure = selectorViolation(step, container.textContent, shownKey, expected, prev, committed);
+      if (failure !== undefined) break;
+      prev = committed;
+    }
+    unmount();
+    return failure;
+  }).pipe(Effect.scoped);
+
+Deno.test({
+  name: "useSelector: always shows the committed key's slice, stable when deep-equal",
+  ...sanitize,
+  fn: () => checkSelectorModel(ReactStep, runReact).pipe(Effect.runPromise),
 });

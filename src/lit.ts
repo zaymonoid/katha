@@ -28,12 +28,25 @@ class StoreController<S, A extends Action, T> implements ReactiveController {
 
   hostConnected(): void {
     this._unsub = this._store.subscribe((state) => {
-      const next = this._select(state);
-      if (!deepEqual(next, this.value)) {
-        this.value = next;
-        this._host.requestUpdate();
-      }
+      if (this._reselect(state)) this._host.requestUpdate();
     });
+  }
+
+  // Lit calls hostUpdate before every render. Re-select here too: a selector
+  // can read host properties (`(s) => s.users[this.userId]`), and a property
+  // change alone triggers no store notification, so `value` would otherwise
+  // stay stale until the store next changes. Already inside an update, so no
+  // requestUpdate.
+  hostUpdate(): void {
+    this._reselect(this._store.getState());
+  }
+
+  /** Re-run the selector; keep the current reference when deep-equal. */
+  private _reselect(state: S): boolean {
+    const next = this._select(state);
+    if (deepEqual(next, this.value)) return false;
+    this.value = next;
+    return true;
   }
 
   hostDisconnected(): void {

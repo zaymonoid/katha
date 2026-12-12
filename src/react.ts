@@ -10,7 +10,7 @@
  */
 
 import { deepEqual } from "fast-equals";
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { MutationDefinition, MutationState, QueriesState } from "./query.ts";
 import type { Action, StoreHandle } from "./types.ts";
 
@@ -31,19 +31,30 @@ export function useSelector<S, A extends Action, T>(
   store: StoreHandle<S, A>,
   select: (s: S) => T,
 ): T {
-  const EMPTY = useRef(Symbol());
-  const prevRef = useRef<T | symbol>(EMPTY.current);
-  const selectRef = useRef(select);
-  selectRef.current = select;
+  // The last value React committed. Written only in an effect, never during
+  // render: a render React abandons (a suspended transition, an interrupted
+  // concurrent render) must not leave its selector or value behind for the
+  // store subscription to compare against.
+  const committed = useRef<{ value: T } | null>(null);
 
-  const getSnapshot = useCallback((): T => {
-    const next = selectRef.current(store.getState());
-    if (prevRef.current !== EMPTY.current && deepEqual(prevRef.current, next)) {
-      return prevRef.current as T;
-    }
-    prevRef.current = next;
-    return next;
-  }, [store]);
+  // A fresh getSnapshot per (store, select). React only adopts a new
+  // getSnapshot for change detection when the render that produced it
+  // commits, so store updates are always checked with the committed selector.
+  const getSnapshot = useMemo(() => {
+    let memo: { state: S; value: T } | null = null;
+    return (): T => {
+      const state = store.getState();
+      if (memo !== null && memo.state === state) return memo.value;
+      const next = select(state);
+      // Keep the previous reference when deep-equal — compared against this
+      // closure's last result, or on its first call the committed value, so
+      // an inline selector (new each render) doesn't change identity.
+      const prev = memo ?? committed.current;
+      const value = prev !== null && deepEqual(prev.value, next) ? prev.value : next;
+      memo = { state, value };
+      return value;
+    };
+  }, [store, select]);
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
@@ -61,7 +72,11 @@ export function useSelector<S, A extends Action, T>(
     [store],
   );
 
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const value = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  useEffect(() => {
+    committed.current = { value };
+  }, [value]);
+  return value;
 }
 
 /**
