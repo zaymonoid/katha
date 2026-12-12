@@ -371,7 +371,15 @@ class MyComponent extends LitElement {
 
 ### React
 
-Hook for [React](https://react.dev) 18+. Uses `useSyncExternalStoreWithSelector` from React's [`use-sync-external-store`](https://www.npmjs.com/package/use-sync-external-store) under the hood for tear-free concurrent reads — install it alongside `react` (it is an optional peer dependency, so Lit-only installs skip it). Selectors are compared with deep equality — derived objects and filtered arrays only trigger a re-render when the selected value is structurally different.
+Hook for [React](https://react.dev) 18+. Selectors are compared with deep equality — derived objects and filtered arrays only trigger a re-render when the selected value is structurally different.
+
+The hooks need React's [`use-sync-external-store`](https://www.npmjs.com/package/use-sync-external-store) alongside `react`:
+
+```bash
+npm install react use-sync-external-store
+```
+
+Both are optional peer dependencies, so Lit-only installs skip them — but without `use-sync-external-store`, importing `@zaymonoid/katha/react` fails with `Cannot find module 'use-sync-external-store/with-selector'`. `useSelector` is built on its `useSyncExternalStoreWithSelector` for tear-free concurrent reads. (With Deno, the JSR package fetches it for you.)
 
 ```tsx
 import { useSelector } from "@zaymonoid/katha/react";
