@@ -1,8 +1,9 @@
 /**
  * React adapter — bridges a StoreHandle into React components.
  *
- * `useSelector` is a hook that selects a slice of state using
- * `useSyncExternalStore`. Deep equality (via fast-equals) prevents
+ * `useSelector` is a hook that selects a slice of state using React's
+ * `useSyncExternalStoreWithSelector` (the `use-sync-external-store` package,
+ * an optional peer dependency). Deep equality (via fast-equals) prevents
  * unnecessary re-renders when the selected value is structurally identical.
  *
  * `useMutation` binds a `defineMutation` definition to a store: lifecycle
@@ -10,7 +11,11 @@
  */
 
 import { deepEqual } from "fast-equals";
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback } from "react";
+// The .js extension resolves on every 1.x: before 1.5 the package had no
+// exports map, so the extensionless subpath fails in Node ESM and Deno.
+// @ts-types="@types/use-sync-external-store/with-selector"
+import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector.js";
 import type { MutationDefinition, MutationState, QueriesState } from "./query.ts";
 import type { Action, StoreHandle } from "./types.ts";
 
@@ -31,20 +36,6 @@ export function useSelector<S, A extends Action, T>(
   store: StoreHandle<S, A>,
   select: (s: S) => T,
 ): T {
-  const EMPTY = useRef(Symbol());
-  const prevRef = useRef<T | symbol>(EMPTY.current);
-  const selectRef = useRef(select);
-  selectRef.current = select;
-
-  const getSnapshot = useCallback((): T => {
-    const next = selectRef.current(store.getState());
-    if (prevRef.current !== EMPTY.current && deepEqual(prevRef.current, next)) {
-      return prevRef.current as T;
-    }
-    prevRef.current = next;
-    return next;
-  }, [store]);
-
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       // StoreHandle.subscribe calls the listener immediately with the current
@@ -61,7 +52,11 @@ export function useSelector<S, A extends Action, T>(
     [store],
   );
 
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // The with-selector variant only adopts a selector once the render that
+  // supplied it commits, so a render React abandons (a suspended transition)
+  // never leaves its selector behind for store-change detection.
+  const getState = useCallback(() => store.getState(), [store]);
+  return useSyncExternalStoreWithSelector(subscribe, getState, getState, select, deepEqual);
 }
 
 /**

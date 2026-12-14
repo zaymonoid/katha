@@ -21,6 +21,8 @@ await build({
     experimentalDecorators: true,
     useDefineForClassFields: false,
   },
+  // use-sync-external-store needs no mapping: dnt adds it to dependencies
+  // from the import, and postBuild drops it there since it's declared a peer.
   mappings: {
     "npm:react@^18.0.0": { name: "react", version: "^18.0.0 || ^19.0.0", peerDependency: true },
     "npm:lit@^3.0.0": { name: "lit", version: "^3.0.0", peerDependency: true },
@@ -41,10 +43,14 @@ await build({
     peerDependencies: {
       react: "^18.0.0 || ^19.0.0",
       lit: "^3.0.0",
+      // Only needed by @zaymonoid/katha/react. Optional so npm doesn't pull it
+      // (and through its required react peer, React) into Lit-only installs.
+      "use-sync-external-store": "^1.2.0",
     },
     peerDependenciesMeta: {
       react: { optional: true },
       lit: { optional: true },
+      "use-sync-external-store": { optional: true },
     },
     publishConfig: {
       access: "public",
@@ -60,6 +66,9 @@ await build({
     for (const name of Object.keys(pkg.peerDependencies ?? {})) {
       delete pkg.dependencies?.[name];
     }
+    // Pulled in by react.ts's @ts-types directive, but only needed to build:
+    // the emitted .d.ts doesn't reference it.
+    delete pkg.dependencies?.["@types/use-sync-external-store"];
     Deno.writeTextFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
   },
 });
