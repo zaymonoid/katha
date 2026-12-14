@@ -90,7 +90,8 @@ export type UseMutationResult<V> = MutationState<V> & {
  */
 export function useMutation<V, S extends { queries: QueriesState }, A extends Action>(
   store: StoreHandle<S, A>,
-  mutation: MutationDefinition<string, V, S>,
+  // `unknown` requirements: the hook only reads and dispatches, it never runs the process.
+  mutation: MutationDefinition<string, V, S, unknown>,
 ): UseMutationResult<V> {
   const state = useSelector(store, mutation.select);
   const makeAction = mutation.makeAction;

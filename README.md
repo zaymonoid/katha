@@ -38,7 +38,7 @@ katha 0.3+ requires [Effect 4](https://github.com/Effect-TS/effect/blob/main/MIG
 
 ```ts
 import { combinators, createStoreRef, makeStore } from "@zaymonoid/katha";
-import type { Process } from "@zaymonoid/katha";
+import type { Process, Store } from "@zaymonoid/katha";
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
 
 // 1. Define your state and actions
@@ -77,15 +77,16 @@ const rootProcess: Process<State, Action> = (ctx) =>
   });
 
 // 5. Define the store as a service
-class AppStore extends Context.Service<AppStore>()("AppStore", {
-  make: makeStore({
+class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
+
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({
     initialState: { query: "", results: [] } as State,
     reduce: rootReducer,
     process: rootProcess,
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make);
-}
+);
 
 // 6. Create a store ref and boot with ManagedRuntime
 const { ref: store, attach } = createStoreRef<State, Action>({
@@ -93,7 +94,7 @@ const { ref: store, attach } = createStoreRef<State, Action>({
   results: [],
 });
 
-const runtime = ManagedRuntime.make(AppStore.layer);
+const runtime = ManagedRuntime.make(AppStoreLive);
 runtime.runPromise(AppStore).then(attach);
 
 // Use the ref anywhere — actions buffer until the store boots and attaches
@@ -488,6 +489,75 @@ const rootProcess: Process<AppState, AppAction> = (ctx) =>
 // Read cached data from the UI
 const cached = userQuery.select(store.handle.getState());
 ```
+
+### Using services
+
+A fetch or a mutation's `run` can require services like any other Effect. Whatever they require becomes a requirement of the definition's `process`, then of the root process, then of the store — so you provide it once, where the store is built, and every query and mutation shares it. There is no `Effect.provide` on individual definitions.
+
+```ts
+class ApiClient extends Context.Service<
+  ApiClient,
+  {
+    readonly fetchUser: (id: string) => Effect.Effect<User, ApiError>;
+    readonly updateUser: (vars: { id: string; name: string }) => Effect.Effect<void, ApiError>;
+  }
+>()("ApiClient") {}
+
+// Annotate `state` and let the rest infer: userQuery.process requires ApiClient
+const userQuery = defineQuery("user", ({ userId }: AppState) => ({
+  key: userId,
+  fetch: Effect.gen(function* () {
+    const api = yield* ApiClient;
+    return yield* api.fetchUser(userId);
+  }),
+}));
+
+const updateUser = defineMutation("updateUser", {
+  query: userQuery,
+  run: (vars: { id: string; name: string }) =>
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      yield* api.updateUser(vars);
+    }),
+});
+
+// ApiClient is written out here to show where it ends up. It's often better to leave
+// it inferred: type `ctx` as StoreContext<AppState, AppAction> and drop the annotation.
+const rootProcess: Process<AppState, AppAction, ApiClient> = (ctx) =>
+  Effect.gen(function* () {
+    yield* userQuery.process(ctx);
+    yield* updateUser.process(ctx);
+  });
+
+class AppStore extends Context.Service<AppStore, Store<AppState, AppAction>>()("AppStore") {}
+
+// The store's layer requires ApiClient, because rootProcess does
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({ initialState, reduce, process: rootProcess }),
+);
+
+// Provide it once. Leaving this out is a type error, not a runtime surprise.
+const runtime = ManagedRuntime.make(AppStoreLive.pipe(Layer.provide(ApiClientLive)));
+```
+
+Testing against a fake is the same wiring with a different layer:
+
+```ts
+const FakeApi = Layer.succeed(ApiClient, {
+  fetchUser: (id) => Effect.succeed({ id, name: "Ada" }),
+  updateUser: () => Effect.fail(new ApiError()), // exercise the rollback path
+});
+
+const runtime = ManagedRuntime.make(AppStoreLive.pipe(Layer.provide(FakeApi)));
+```
+
+A few details:
+
+- **Explicit type arguments opt out.** TypeScript infers all type arguments or none, so `defineQuery<User, AppState>(…)` leaves the requirements at `never` and a fetch that needs a service is a type error. Annotate the `derive` parameter instead, as above.
+- **Entries can differ.** If `derive` returns entries whose fetches need different services — across branches or within an array — the query requires the union.
+- **A mutation's requirements are its own.** They come from `run` alone; the target query's fetch is never run by the mutation.
+- **`Scope` is handled for you.** Each fetch and each mutation run gets its own scope, closed when it ends. A fetch can use `Effect.acquireRelease` without wrapping itself in `Effect.scoped`, and the resource is released with the fetch rather than held until the store closes.
 
 ### Mutations
 
