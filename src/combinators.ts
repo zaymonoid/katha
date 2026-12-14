@@ -5,7 +5,9 @@
  * handlers with a specific concurrency strategy. A handler gets its trigger
  * action and the state that action's own reduction produced. Handlers are
  * isolated: one that throws or fails is logged and ends only its own fiber,
- * never the listener.
+ * never the listener. Whatever a handler requires becomes a requirement of the
+ * returned {@link Process} — except `Scope`: each handler run gets its own,
+ * closed when the run ends or is cancelled.
  *
  * NOTE: The standalone functions and the {@link CombinatorSet} interface expose
  * the same operations. Keep their JSDoc in sync when editing.
@@ -105,7 +107,7 @@ export function takeEvery<S, A extends Action, K extends A["id"], R>(
     ctx: StoreContext<S, A>,
     state: S,
   ) => Effect.Effect<void, never, R>,
-): Process<S, A, R> {
+): Process<S, A, Exclude<R, Scope.Scope>> {
   return (ctx) =>
     listen(ctx, ids, (action, state) =>
       Effect.asVoid(
@@ -148,7 +150,7 @@ export function takeLatest<S, A extends Action, K extends A["id"], R>(
     ctx: StoreContext<S, A>,
     state: S,
   ) => Effect.Effect<void, never, R>,
-): Process<S, A, R> {
+): Process<S, A, Exclude<R, Scope.Scope>> {
   return (ctx) => {
     let inflight: Fiber.Fiber<void> | null = null;
     return listen(ctx, ids, (action, state) =>
@@ -196,7 +198,7 @@ export function takeLeading<S, A extends Action, K extends A["id"], R>(
     ctx: StoreContext<S, A>,
     state: S,
   ) => Effect.Effect<void, never, R>,
-): Process<S, A, R> {
+): Process<S, A, Exclude<R, Scope.Scope>> {
   return (ctx) => {
     let inflight: Fiber.Fiber<void> | null = null;
     return listen(ctx, ids, (action, state) =>
@@ -246,7 +248,7 @@ export function debounce<S, A extends Action, K extends A["id"], R>(
     ctx: StoreContext<S, A>,
     state: S,
   ) => Effect.Effect<void, never, R>,
-): Process<S, A, R> {
+): Process<S, A, Exclude<R, Scope.Scope>> {
   return (ctx) => {
     let pending: Fiber.Fiber<void> | null = null;
     return listen(ctx, ids, (action, state) =>
@@ -292,7 +294,7 @@ export interface CombinatorSet<S, A extends Action> {
       ctx: StoreContext<S, A>,
       state: S,
     ) => Effect.Effect<void, never, R>,
-  ): Process<S, A, R>;
+  ): Process<S, A, Exclude<R, Scope.Scope>>;
 
   /**
    * Fork a handler for matching actions, cancelling any in-flight handler
@@ -324,7 +326,7 @@ export interface CombinatorSet<S, A extends Action> {
       ctx: StoreContext<S, A>,
       state: S,
     ) => Effect.Effect<void, never, R>,
-  ): Process<S, A, R>;
+  ): Process<S, A, Exclude<R, Scope.Scope>>;
 
   /**
    * Fork a handler for matching actions, but ignore subsequent triggers
@@ -356,7 +358,7 @@ export interface CombinatorSet<S, A extends Action> {
       ctx: StoreContext<S, A>,
       state: S,
     ) => Effect.Effect<void, never, R>,
-  ): Process<S, A, R>;
+  ): Process<S, A, Exclude<R, Scope.Scope>>;
 
   /**
    * Wait for a quiet period after the last matching action before running
@@ -389,7 +391,7 @@ export interface CombinatorSet<S, A extends Action> {
       ctx: StoreContext<S, A>,
       state: S,
     ) => Effect.Effect<void, never, R>,
-  ): Process<S, A, R>;
+  ): Process<S, A, Exclude<R, Scope.Scope>>;
 }
 
 /**
