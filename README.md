@@ -30,7 +30,7 @@ npm install @zaymonoid/katha effect@^4
 deno add jsr:@zaymonoid/katha npm:effect@^4
 ```
 
-katha 0.3+ requires [Effect 4](https://github.com/Effect-TS/effect/blob/main/MIGRATION.md). For Effect 3, use katha 0.2.
+katha is compatible with [Effect 4](https://github.com/Effect-TS/effect).
 
 ---
 
