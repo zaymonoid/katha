@@ -678,11 +678,16 @@ export interface MultiQueryDefinition<T, S extends { queries: QueriesState }, R 
  * store and are provided once, where the store is built. To have them
  * inferred, annotate `derive`'s parameter instead of passing type arguments —
  * `defineQuery("user", (state: AppState) => …)`. With explicit `<T, S>` the
- * fetch must require nothing, as TypeScript cannot infer the rest.
+ * fetch must require nothing, as TypeScript cannot infer the rest; to stay
+ * explicit, pass the entry type too —
+ * `defineQuery<User, AppState, QueryEntry<User, ApiClient>>(…)`.
  *
  * Each fetch runs in its own scope, closed when the fetch ends, so a fetch
  * may acquire scoped resources without leaking them into the store's scope.
+ * Interrupting a fetch waits for its finalizers, so keep them quick.
  */
+// `T` is there for explicit `<T, S>` callers. When the type arguments are
+// inferred, the data type and the requirements are both read off the entry `E`.
 export function defineQuery<
   T,
   S extends { queries: QueriesState },
@@ -1247,7 +1252,8 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
 
         // Suspended so a run that throws before returning its Effect becomes a
         // defect reportExit sees, rather than stranding the intent as pending.
-        // Scoped per run, so a resource the run acquires is released with it.
+        // Scoped here, around the run alone: what the run acquires is released
+        // before its outcome is put, and never held in the store's scope.
         const exit = Exit.isSuccess(resolved)
           ? yield* Effect.suspend(() => config.run(variables)).pipe(Effect.scoped, Effect.exit)
           : resolved;

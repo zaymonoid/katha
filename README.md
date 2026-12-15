@@ -263,7 +263,7 @@ const rootProcess: Process<AppState, AppAction> = (ctx) =>
 
 Because processes are plain Effects, the entire Effect ecosystem works natively — retries, timeouts, resource management, dependency injection — without any katha-specific wrapper API.
 
-A handler's requirements become requirements of the process the combinator returns, and so of the store — provide them where you build it. The exception is `Scope`: each handler run gets its own, closed when the run ends or is cancelled, so a resource acquired with `Effect.acquireRelease` is released with the handler rather than held until the store closes.
+A handler's requirements become requirements of the process the combinator returns, and so of the store — provide them where you build it.
 
 ### Combinators
 
@@ -556,10 +556,10 @@ const runtime = ManagedRuntime.make(AppStoreLive.pipe(Layer.provide(FakeApi)));
 
 A few details:
 
-- **Explicit type arguments opt out.** TypeScript infers all type arguments or none, so `defineQuery<User, AppState>(…)` leaves the requirements at `never` and a fetch that needs a service is a type error. Annotate the `derive` parameter instead, as above.
+- **Explicit `<T, S>` means no requirements.** TypeScript infers all type arguments or none, so `defineQuery<User, AppState>(…)` leaves the requirements at `never` and a fetch that needs a service is a type error. Annotate the `derive` parameter instead, as above — or, to stay explicit, pass the entry type as well: `defineQuery<User, AppState, QueryEntry<User, ApiClient>>(…)`.
 - **Entries can differ.** If `derive` returns entries whose fetches need different services — across branches or within an array — the query requires the union.
 - **A mutation's requirements are its own.** They come from `run` alone; the target query's fetch is never run by the mutation.
-- **`Scope` is handled for you.** Each fetch and each mutation run gets its own scope, closed when it ends. A fetch can use `Effect.acquireRelease` without wrapping itself in `Effect.scoped`, and the resource is released with the fetch rather than held until the store closes. Combinator handlers work the same way.
+- **`Scope` is handled for you.** Each fetch and each mutation run gets its own scope, closed when it ends. A fetch can use `Effect.acquireRelease` without wrapping itself in `Effect.scoped`, and the resource is released with the fetch rather than held until the store closes. Releasing is part of ending: when a fetch is interrupted (its entry was invalidated mid-flight), the query waits for the fetch's finalizers before starting the next one, so keep them quick.
 
 ### Mutations
 

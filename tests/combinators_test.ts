@@ -260,24 +260,12 @@ Deno.test("multiple combinators on the same store", () =>
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
 // ---------------------------------------------------------------------------
-// Requirements: a handler's services reach the store; its Scope is its own
+// Requirements: a handler's services reach the store; its Scope is the store's
 // ---------------------------------------------------------------------------
 
 class Greeter extends Context.Service<Greeter, { readonly greet: Effect.Effect<string> }>()(
   "test/Greeter",
 ) {}
-
-/** A scoped resource that records its acquire and release. */
-const resource = (log: string[], label: string) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      log.push(`acquire ${label}`);
-    }),
-    () =>
-      Effect.sync(() => {
-        log.push(`release ${label}`);
-      }),
-  );
 
 Deno.test("a handler reads a service provided to the store", () =>
   Effect.gen(function* () {
@@ -303,48 +291,32 @@ Deno.test("a handler reads a service provided to the store", () =>
     Effect.runPromise,
   ));
 
-Deno.test("a handler's scoped resource is released when the handler ends", () =>
+Deno.test("a process started from a handler keeps running after the handler returns", () =>
   Effect.gen(function* () {
-    const log: string[] = [];
+    let decs = 0;
+    // The handler's Scope is the store's: the listener `onDec` forks into it
+    // outlives the handler that started it.
+    const onDec = takeEvery<State, TestAction, "dec", never>(["dec"], () =>
+      Effect.sync(() => {
+        decs++;
+      }),
+    );
     const store = yield* makeStore({
       initialState: { count: 0 } as State,
       reduce,
-      process: takeEvery<State, TestAction, "inc", Scope.Scope>(["inc"], () =>
-        Effect.asVoid(resource(log, "handler")),
+      process: takeEvery<State, TestAction, "inc", Scope.Scope>(["inc"], (_action, ctx) =>
+        onDec(ctx),
       ),
     });
     yield* letProcessSubscribe;
 
     store.handle.put({ id: "inc" });
-
-    // Released while the store is still open — not held in the store's scope.
-    yield* settle(() => log.length === 2);
-    assertEquals(log, ["acquire handler", "release handler"]);
-  }).pipe(Effect.scoped, Effect.runPromise));
-
-Deno.test("takeLatest releases a cancelled handler's scoped resource", () =>
-  Effect.gen(function* () {
-    const log: string[] = [];
-    let run = 0;
-    const store = yield* makeStore({
-      initialState: { count: 0 } as State,
-      reduce,
-      process: takeLatest<State, TestAction, "inc", Scope.Scope>(["inc"], () =>
-        Effect.gen(function* () {
-          yield* resource(log, `run ${++run}`);
-          yield* Effect.never;
-        }),
-      ),
-    });
+    yield* settle(() => store.handle.getState().count === 1);
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "inc" });
-    yield* settle(() => log.length === 1);
-    store.handle.put({ id: "inc" });
-
-    // The second trigger interrupts the first run, which releases what it held.
-    yield* settle(() => log.length === 3);
-    assertEquals(log, ["acquire run 1", "release run 1", "acquire run 2"]);
+    store.handle.put({ id: "dec" });
+    yield* settle(() => decs === 1);
+    assertEquals(decs, 1);
   }).pipe(Effect.scoped, Effect.runPromise));
 
 // Compile-time only: type-checked, never run.
@@ -355,7 +327,6 @@ const assertType = <_T extends true>(): void => {};
 const _types = () => {
   const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, TestAction>();
   const usesGreeter = () => Effect.asVoid(Effect.flatMap(Greeter, (g) => g.greet));
-  const usesScope = () => Effect.asVoid(Effect.acquireRelease(Effect.void, () => Effect.void));
 
   // Every combinator passes a handler's requirements on to its process…
   const processes = [
@@ -377,13 +348,4 @@ const _types = () => {
       }),
   });
   assertType<Equals<Effect.Services<typeof store>, Greeter | Scope.Scope>>();
-
-  // A handler's Scope is its own, so it adds nothing to the process.
-  const scoped = [
-    takeEvery(["inc"], usesScope),
-    takeLatest(["inc"], usesScope),
-    takeLeading(["inc"], usesScope),
-    debounce("1 millis", ["inc"], usesScope),
-  ] as const;
-  assertType<Equals<Effect.Services<ReturnType<(typeof scoped)[number]>>, Scope.Scope>>();
 };

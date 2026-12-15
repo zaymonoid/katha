@@ -82,13 +82,9 @@ export const isolateDeduped = (
  * its Effect or a failure while running it is logged under `label` and ends
  * only this fiber. Deferred, so the throw happens inside the fork rather than
  * in the caller's listener loop.
- *
- * The handler runs in a scope of its own, closed when it ends or is
- * interrupted — a resource it acquires is released with it, not held in the
- * caller's scope. So `Scope` is never among the requirements passed on.
  */
 export const forkHandler = <E, R>(
   label: string,
   handler: () => Effect.Effect<void, E, R>,
-): Effect.Effect<Fiber.Fiber<void>, never, Exclude<R, Scope.Scope> | Scope.Scope> =>
-  Effect.forkScoped(isolate(label)(Effect.scoped(Effect.suspend(handler))));
+): Effect.Effect<Fiber.Fiber<void>, never, R | Scope.Scope> =>
+  Effect.forkScoped(isolate(label)(Effect.suspend(handler)));

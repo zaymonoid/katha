@@ -11,6 +11,7 @@ import {
   onQueryKey,
   type QueriesAction,
   type QueriesState,
+  type QueryEntry,
   queriesReducer,
 } from "../src/query.ts";
 import { useMutation } from "../src/react.ts";
@@ -219,7 +220,14 @@ const _types = () => {
   }));
   assertType<Equals<RequirementsOf<typeof explicit>, never>>();
 
-  // Explicit `<T, S>` cannot carry requirements — a loud error, not a silent drop.
+  // Fully explicit: the entry type carries the requirements.
+  const spelled = defineQuery<string, AppState, QueryEntry<string, Api>>("t5b", () => ({
+    key: "k",
+    fetch: viaApi,
+  }));
+  assertType<Equals<RequirementsOf<typeof spelled>, Api>>();
+
+  // Explicit `<T, S>` alone cannot — a loud error, not a silent drop.
   // @ts-expect-error Api is not provided; annotate derive's parameter instead
   defineQuery<string, AppState>("t6", () => ({ key: "k", fetch: viaApi }));
 
