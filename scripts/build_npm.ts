@@ -59,6 +59,7 @@ await build({
   postBuild() {
     Deno.copyFileSync("LICENSE", "npm/LICENSE");
     Deno.copyFileSync("README.md", "npm/README.md");
+    Deno.copyFileSync("CHANGELOG.md", "npm/CHANGELOG.md");
 
     // dnt auto-adds peer deps to dependencies too — remove the duplicates
     const pkgPath = "npm/package.json";

@@ -16,7 +16,7 @@
     "./query-devtools": "./src/query-devtools.ts"
   },
   "publish": {
-    "include": ["src/", "LICENSE", "README.md", "deno.json"]
+    "include": ["src/", "LICENSE", "README.md", "CHANGELOG.md", "deno.json"]
   },
   "tasks": {
     "check": "npx @biomejs/biome check --write .",

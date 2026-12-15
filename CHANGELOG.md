@@ -4,7 +4,7 @@ All notable changes to katha are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and katha follows
 [Semantic Versioning](https://semver.org/) (pre-1.0, so minor versions may break).
 
-## [0.5.0] - Unreleased
+## [0.5.0] - 2026-12-15
 
 ### Added
 
@@ -32,4 +32,4 @@ All notable changes to katha are recorded here. The format follows
   in `willUpdate`, and no longer runs the selector before host properties are set
   ([#17](https://github.com/zaymonoid/katha/pull/17)).
 
-[0.5.0]: https://github.com/zaymonoid/katha/compare/v0.4.0...HEAD
+[0.5.0]: https://github.com/zaymonoid/katha/compare/v0.4.0...v0.5.0
