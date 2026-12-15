@@ -155,10 +155,7 @@ Deno.test({
     Effect.gen(function* () {
       type MultiState = { count: number; label: string };
       type MultiAction =
-        | { id: "inc" }
-        | { id: "dec" }
-        | { id: "reset" }
-        | { id: "relabel"; label: string };
+        { id: "inc" } | { id: "dec" } | { id: "reset" } | { id: "relabel"; label: string };
 
       const store = yield* makeStore<MultiState, MultiAction, never>({
         initialState: { count: 0, label: "hello" },

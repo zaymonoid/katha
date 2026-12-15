@@ -43,9 +43,7 @@ import { Context, Effect, Layer, ManagedRuntime } from "effect";
 
 // 1. Define your state and actions
 type State = { query: string; results: string[] };
-type Action =
-  | { id: "search"; data: string }
-  | { id: "results"; data: string[] };
+type Action = { id: "search"; data: string } | { id: "results"; data: string[] };
 
 // 2. Bind combinators to your types once
 const { takeLatest } = combinators<State, Action>();
@@ -151,7 +149,7 @@ attach(store); // flushes buffered actions, replays subscribers
 
 ### Reducers
 
-Reducers are pure functions that take the current state and an action and return the next state. Actions describe *what happened*; the reducer decides *what it means*. Let's build a simple toast notification system:
+Reducers are pure functions that take the current state and an action and return the next state. Actions describe _what happened_; the reducer decides _what it means_. Let's build a simple toast notification system:
 
 ```ts
 import type { Reducer } from "@zaymonoid/katha";
@@ -164,9 +162,7 @@ const makeToast = (message: string, duration = 3000): Toast => ({
   duration,
 });
 
-type ToastAction =
-  | { id: "toast/show"; data: Toast }
-  | { id: "toast/clear"; data: { id: string } };
+type ToastAction = { id: "toast/show"; data: Toast } | { id: "toast/clear"; data: { id: string } };
 
 interface ToastState {
   readonly toasts: readonly Toast[];
@@ -186,7 +182,7 @@ const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
 };
 ```
 
-Notice that `Toast` arrives fully formed — the `id` is generated *before* it reaches the reducer. Reducers must be pure and deterministic, so side-effects like ID generation belong in a helper like `makeToast` above:
+Notice that `Toast` arrives fully formed — the `id` is generated _before_ it reaches the reducer. Reducers must be pure and deterministic, so side-effects like ID generation belong in a helper like `makeToast` above:
 
 ```ts
 // at the call site
@@ -207,7 +203,7 @@ const rootReducer = combineReducers({
   posts: postsReducer,
 });
 
-type AppState = StateOf<typeof rootReducer>;   // { toasts: ToastState; users: ...; posts: ... }
+type AppState = StateOf<typeof rootReducer>; // { toasts: ToastState; users: ...; posts: ... }
 type AppAction = ActionsOf<typeof rootReducer>; // ToastAction | UsersAction | PostsAction
 ```
 
@@ -232,12 +228,12 @@ const toastProcess = takeEvery(["toast/show"], (action, ctx) =>
 
 Each process receives a `StoreContext`:
 
-| Member            | Type                       | Purpose                                                            |
-| ----------------- | -------------------------- | ------------------------------------------------------------------ |
-| `ctx.put`         | `(A) => Effect<void>`      | Reduce action into state, then publish its transition              |
-| `ctx.select`      | `() => Effect<S>`          | Read the current state snapshot                                    |
-| `ctx.state`       | `SubscriptionRef<S>`       | Reactive state (`SubscriptionRef.changes`)                         |
-| `ctx.transitions` | `PubSub<Transition<S, A>>` | Event stream: each action with the state its reduction produced    |
+| Member            | Type                       | Purpose                                                         |
+| ----------------- | -------------------------- | --------------------------------------------------------------- |
+| `ctx.put`         | `(A) => Effect<void>`      | Reduce action into state, then publish its transition           |
+| `ctx.select`      | `() => Effect<S>`          | Read the current state snapshot                                 |
+| `ctx.state`       | `SubscriptionRef<S>`       | Reactive state (`SubscriptionRef.changes`)                      |
+| `ctx.transitions` | `PubSub<Transition<S, A>>` | Event stream: each action with the state its reduction produced |
 
 `ctx.transitions` is the store's single event stream — every put action is published to it once, in reducer order, paired with the state that action's own reduction produced. The combinators subscribe to it; to listen by hand, subscribe and take `.action`:
 
@@ -356,9 +352,7 @@ import { fromStore } from "@zaymonoid/katha/lit";
 
 class MyComponent extends LitElement {
   private count = fromStore(this, store, (s) => s.count);
-  private active = fromStore(this, store, (s) =>
-    s.items.filter((i) => i.active),
-  );
+  private active = fromStore(this, store, (s) => s.items.filter((i) => i.active));
 
   render() {
     return html`
@@ -384,13 +378,13 @@ import { useSelector } from "@zaymonoid/katha/react";
 
 function MyComponent() {
   const count = useSelector(store, (s) => s.count);
-  const active = useSelector(store, (s) =>
-    s.items.filter((i) => i.active),
-  );
+  const active = useSelector(store, (s) => s.items.filter((i) => i.active));
 
   return (
     <div>
-      <p>Count: {count}, Active: {active.length}</p>
+      <p>
+        Count: {count}, Active: {active.length}
+      </p>
       <button onClick={() => store.put({ id: "increment" })}>+1</button>
     </div>
   );
@@ -429,7 +423,7 @@ A query is defined by a `derive` function that runs on every state change. `deri
 
 Each entry is cached at `state.queries.cache[name][key]` — nested by query name, then key, so no character is reserved in either. Read it through the query's selectors rather than directly: they fold in [optimistic overlays](#mutations).
 
-The query process reconciles derived entries against what's already cached or in-flight. An entry is *fresh* when it exists and is not marked stale:
+The query process reconciles derived entries against what's already cached or in-flight. An entry is _fresh_ when it exists and is not marked stale:
 
 | Entry  | In-flight | Action                                                       |
 | ------ | --------- | ------------------------------------------------------------ |
@@ -450,11 +444,7 @@ Invalidation comes in two flavours, both built by the definition's own `makeInva
 - **Multi query** — return an array of `{ key, fetch }` entries. Each is independently cached and fetched. Read individual entries with `query.selectByKey(state, key)`.
 
 ```ts
-import {
-  defineQuery,
-  queriesReducer,
-  initialQueriesState,
-} from "@zaymonoid/katha/query";
+import { defineQuery, queriesReducer, initialQueriesState } from "@zaymonoid/katha/query";
 
 // Single: one user at a time
 const userQuery = defineQuery<User, AppState>("user", (state) =>
@@ -462,13 +452,11 @@ const userQuery = defineQuery<User, AppState>("user", (state) =>
 );
 
 // Multi: many entries derived from state
-const categoryTxQuery = defineQuery<Transaction[], AppState>(
-  "categoryTx",
-  (state) =>
-    state.expandedCategories.map((cat) => ({
-      key: cat,
-      fetch: fetchTransactions(cat),
-    })),
+const categoryTxQuery = defineQuery<Transaction[], AppState>("categoryTx", (state) =>
+  state.expandedCategories.map((cat) => ({
+    key: cat,
+    fetch: fetchTransactions(cat),
+  })),
 );
 ```
 
@@ -565,11 +553,11 @@ A few details:
 
 Mutations are the write side of the data layer. `defineMutation` builds one from the same primitives as queries — the queries reducer plus a process — and the definition hands back everything a caller needs:
 
-| Member                         | Purpose                                                                                      |
-| ------------------------------ | -------------------------------------------------------------------------------------------- |
+| Member                        | Purpose                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
 | `updateUser.makeAction(vars)` | Build the trigger action for one run (plain data). Dispatch it with `store.put` / `ctx.put`. |
-| `updateUser.select(state)`     | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error. |
-| `updateUser.process(ctx)`      | The process that runs it. Register it next to your query processes.           |
+| `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.            |
+| `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                          |
 
 Mutation state lives in the same `queries` slice and the trigger is a queries action (`katha/mutation/run`, carrying the mutation name), so there is no new reducer or action type to add.
 
@@ -596,14 +584,14 @@ const addTransaction = defineMutation("addTransaction", {
 });
 ```
 
-| Option        | Purpose                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------- |
+| Option        | Purpose                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `query`       | The query the mutation writes to. Overlaid while the run is pending, soft-invalidated when it ends (on error only if overlaid). |
-| `key`         | Multi-key targets only: which entry (`cache[name][key]`) a run touches, resolved from its variables.     |
-| `run`         | The mutation effect. Its success value is unused; failures and defects alike become `katha/mutation/error`. |
-| `optimistic`  | `(data, variables) => data`, folded over the target's cached data while the run is in flight.            |
-| `invalidates` | Extra queries to soft-invalidate (every key) on success. The target query is always included.            |
-| `concurrency` | `"every"` (default) runs every trigger concurrently; `"leading"` ignores triggers while one is in flight. |
+| `key`         | Multi-key targets only: which entry (`cache[name][key]`) a run touches, resolved from its variables.                            |
+| `run`         | The mutation effect. Its success value is unused; failures and defects alike become `katha/mutation/error`.                     |
+| `optimistic`  | `(data, variables) => data`, folded over the target's cached data while the run is in flight.                                   |
+| `invalidates` | Extra queries to soft-invalidate (every key) on success. The target query is always included.                                   |
+| `concurrency` | `"every"` (default) runs every trigger concurrently; `"leading"` ignores triggers while one is in flight.                       |
 
 Register the process alongside the query processes and the mutation is live:
 
@@ -615,7 +603,7 @@ const rootProcess: Process<AppState, AppAction> = (ctx) =>
   });
 ```
 
-**Optimism lives on the read path.** The canonical cache is never optimistically written. Dispatching `updateUser.makeAction(vars)` records a pending *intent* — plain data in `state.queries.overlays` — and the target query's own `select`/`selectByKey` fold pending intents over cached data. Every consumer sees the optimistic view without importing anything mutation-related, and rollback is a non-event: on error the intent is removed, and the next select derives the pre-mutation view. No snapshots, no compensating actions, and interleaved mutations stay correct by construction — each surviving intent simply re-derives over the canonical data.
+**Optimism lives on the read path.** The canonical cache is never optimistically written. Dispatching `updateUser.makeAction(vars)` records a pending _intent_ — plain data in `state.queries.overlays` — and the target query's own `select`/`selectByKey` fold pending intents over cached data. Every consumer sees the optimistic view without importing anything mutation-related, and rollback is a non-event: on error the intent is removed, and the next select derives the pre-mutation view. No snapshots, no compensating actions, and interleaved mutations stay correct by construction — each surviving intent simply re-derives over the canonical data.
 
 **Success always reconciles with the server.** The optimistic function only has to be approximately right for the pending window: on success the mutation soft-invalidates its target queries and the overlay is held ("settling") until the refetched data lands. Both happen in the single `katha/mutation/success` transition, and the reducer releases the overlay in the same action that writes the fresh data, so the optimistic view hands off to server truth with no flash at either edge. A response that was already in flight when the mutation succeeded never releases the overlay — the reconciler refetches and that data settles it. If the refetch itself fails, the overlay is released and the last data the cache trusted shows with the entry's error. That data was read before the mutation, so the change disappears from view until you re-invalidate to retry.
 
@@ -638,7 +626,11 @@ const complexMutation = defineMutation("complexMutation", {
   run: (vars: Vars) => api.complex(vars),
   optimistic: [
     onQuery(userQuery, (data, vars: Vars) => ({ ...data, name: vars.name })),
-    onQueryKey(categoryTxQuery, (vars: Vars) => vars.category, (data, vars) => [...data, vars.tx]),
+    onQueryKey(
+      categoryTxQuery,
+      (vars: Vars) => vars.category,
+      (data, vars) => [...data, vars.tx],
+    ),
   ],
 });
 ```
