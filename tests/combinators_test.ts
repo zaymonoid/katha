@@ -1,9 +1,16 @@
 /// <reference lib="deno.ns" />
 
 import { assertEquals } from "@std/assert";
-import { Effect } from "effect";
+import { Context, Effect, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { debounce, take, takeEvery, takeLatest, takeLeading } from "../src/combinators.ts";
+import {
+  combinators,
+  debounce,
+  take,
+  takeEvery,
+  takeLatest,
+  takeLeading,
+} from "../src/combinators.ts";
 import { makeStore } from "../src/makeStore.ts";
 import {
   letProcessSubscribe,
@@ -251,3 +258,94 @@ Deno.test("multiple combinators on the same store", () =>
     // Verify all three combinators fired
     assertEquals(log, ["every:inc", "every:inc", "latest:dec", "debounce:reset"]);
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+// ---------------------------------------------------------------------------
+// Requirements: a handler's services reach the store; its Scope is the store's
+// ---------------------------------------------------------------------------
+
+class Greeter extends Context.Service<Greeter, { readonly greet: Effect.Effect<string> }>()(
+  "test/Greeter",
+) {}
+
+Deno.test("a handler reads a service provided to the store", () =>
+  Effect.gen(function* () {
+    const heard: string[] = [];
+    const store = yield* makeStore({
+      initialState: { count: 0 } as State,
+      reduce,
+      process: takeEvery<State, TestAction, "inc", Greeter>(["inc"], () =>
+        Effect.gen(function* () {
+          const greeter = yield* Greeter;
+          heard.push(yield* greeter.greet);
+        }),
+      ),
+    });
+    yield* letProcessSubscribe;
+
+    store.handle.put({ id: "inc" });
+    yield* settle(() => heard.length === 1);
+    assertEquals(heard, ["hello"]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.succeed(Greeter, { greet: Effect.succeed("hello") })),
+    Effect.runPromise,
+  ));
+
+Deno.test("a process started from a handler keeps running after the handler returns", () =>
+  Effect.gen(function* () {
+    let decs = 0;
+    // The handler's Scope is the store's: the listener `onDec` forks into it
+    // outlives the handler that started it.
+    const onDec = takeEvery<State, TestAction, "dec", never>(["dec"], () =>
+      Effect.sync(() => {
+        decs++;
+      }),
+    );
+    const store = yield* makeStore({
+      initialState: { count: 0 } as State,
+      reduce,
+      process: takeEvery<State, TestAction, "inc", Scope.Scope>(["inc"], (_action, ctx) =>
+        onDec(ctx),
+      ),
+    });
+    yield* letProcessSubscribe;
+
+    store.handle.put({ id: "inc" });
+    yield* settle(() => store.handle.getState().count === 1);
+    yield* letProcessSubscribe;
+
+    store.handle.put({ id: "dec" });
+    yield* settle(() => decs === 1);
+    assertEquals(decs, 1);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+// Compile-time only: type-checked, never run.
+type Equals<X, Y> =
+  (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
+const assertType = <_T extends true>(): void => {};
+
+const _types = () => {
+  const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, TestAction>();
+  const usesGreeter = () => Effect.asVoid(Effect.flatMap(Greeter, (g) => g.greet));
+
+  // Every combinator passes a handler's requirements on to its process…
+  const processes = [
+    takeEvery(["inc"], usesGreeter),
+    takeLatest(["inc"], usesGreeter),
+    takeLeading(["inc"], usesGreeter),
+    debounce("1 millis", ["inc"], usesGreeter),
+  ] as const;
+  type Required = Effect.Services<ReturnType<(typeof processes)[number]>>;
+  assertType<Equals<Required, Greeter | Scope.Scope>>();
+
+  // …and on to the store, combined across processes.
+  const store = makeStore({
+    initialState: { count: 0 } as State,
+    reduce,
+    process: (ctx) =>
+      Effect.gen(function* () {
+        for (const process of processes) yield* process(ctx);
+      }),
+  });
+  assertType<Equals<Effect.Services<typeof store>, Greeter | Scope.Scope>>();
+};

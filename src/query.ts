@@ -602,10 +602,14 @@ export const queriesReducer: Reducer<QueriesState, QueriesAction> = (state, acti
 // QueryEntry
 // ---------------------------------------------------------------------------
 
-/** A query key paired with the Effect that fetches its data. */
-export type QueryEntry<T> = {
+/**
+ * A query key paired with the Effect that fetches its data. Whatever the
+ * fetch requires (`R`) becomes a requirement of the query's `process`, and so
+ * of the store: provide it where you build the store.
+ */
+export type QueryEntry<T, R = never> = {
   readonly key: string;
-  readonly fetch: Effect.Effect<T, unknown, never>;
+  readonly fetch: Effect.Effect<T, unknown, R>;
 };
 
 // ---------------------------------------------------------------------------
@@ -633,7 +637,7 @@ const reportExit = <A>(
 // defineQuery
 // ---------------------------------------------------------------------------
 
-interface QueryDefinitionBase<S extends { queries: QueriesState }> {
+interface QueryDefinitionBase<S extends { queries: QueriesState }, R = never> {
   readonly name: string;
   /**
    * Build the action that invalidates this query — hard by default (entries
@@ -642,21 +646,22 @@ interface QueryDefinitionBase<S extends { queries: QueriesState }> {
    * or `ctx.put`.
    */
   readonly makeInvalidateAction: (options?: InvalidateOptions) => QueryInvalidateAction;
+  /** Requires `R` — what the query's fetches require — from the store's environment. */
   readonly process: <A extends Action>(
     ctx: StoreContext<S, A>,
-  ) => Effect.Effect<void, never, Scope.Scope>;
+  ) => Effect.Effect<void, never, R | Scope.Scope>;
 }
 
 /** Definition returned by {@linkcode defineQuery} for single-key queries. */
-export interface SingleQueryDefinition<T, S extends { queries: QueriesState }>
-  extends QueryDefinitionBase<S> {
+export interface SingleQueryDefinition<T, S extends { queries: QueriesState }, R = never>
+  extends QueryDefinitionBase<S, R> {
   readonly select: (state: S) => QueryState<T> | undefined;
   readonly selectByKey?: "Use .select() for single-key queries";
 }
 
 /** Definition returned by {@linkcode defineQuery} for multi-key queries. */
-export interface MultiQueryDefinition<T, S extends { queries: QueriesState }>
-  extends QueryDefinitionBase<S> {
+export interface MultiQueryDefinition<T, S extends { queries: QueriesState }, R = never>
+  extends QueryDefinitionBase<S, R> {
   readonly select?: "Use .selectByKey(state, key) for multi-key queries";
   readonly selectByKey: (state: S, key: string) => QueryState<T> | undefined;
 }
@@ -667,20 +672,55 @@ export interface MultiQueryDefinition<T, S extends { queries: QueriesState }>
  * Return a single {@linkcode QueryEntry} (or `null`) for a single-key query,
  * or an array of entries for a multi-key query. The returned definition includes
  * a `process` to register in your root process.
+ *
+ * A fetch may require services: the requirements of every entry `derive` can
+ * return are unioned onto the definition's `process`, so they surface on the
+ * store and are provided once, where the store is built. To have them
+ * inferred, annotate `derive`'s parameter instead of passing type arguments —
+ * `defineQuery("user", (state: AppState) => …)`. With explicit `<T, S>` the
+ * fetch must require nothing, as TypeScript cannot infer the rest; to stay
+ * explicit, pass the entry type too —
+ * `defineQuery<User, AppState, QueryEntry<User, ApiClient>>(…)`.
+ *
+ * Each fetch runs in its own scope, closed when the fetch ends, so a fetch
+ * may acquire scoped resources without leaking them into the store's scope.
+ * Interrupting a fetch waits for its finalizers, so keep them quick.
  */
-export function defineQuery<T, S extends { queries: QueriesState }>(
+// `T` is there for explicit `<T, S>` callers. When the type arguments are
+// inferred, the data type and the requirements are both read off the entry `E`.
+export function defineQuery<
+  T,
+  S extends { queries: QueriesState },
+  E extends QueryEntry<T, unknown> = QueryEntry<T>,
+>(
   name: string,
-  derive: (state: S) => QueryEntry<T> | null,
-): SingleQueryDefinition<T, S>;
-export function defineQuery<T, S extends { queries: QueriesState }>(
+  derive: (state: S) => E | null,
+): SingleQueryDefinition<
+  Effect.Success<E["fetch"]>,
+  S,
+  Exclude<Effect.Services<E["fetch"]>, Scope.Scope>
+>;
+export function defineQuery<
+  T,
+  S extends { queries: QueriesState },
+  E extends QueryEntry<T, unknown> = QueryEntry<T>,
+>(
   name: string,
-  derive: (state: S) => Array<QueryEntry<T>>,
-): MultiQueryDefinition<T, S>;
-export function defineQuery<T, S extends { queries: QueriesState }>(
+  derive: (state: S) => Array<E>,
+): MultiQueryDefinition<
+  Effect.Success<E["fetch"]>,
+  S,
+  Exclude<Effect.Services<E["fetch"]>, Scope.Scope>
+>;
+export function defineQuery<T, S extends { queries: QueriesState }, R>(
   name: string,
-  derive: (state: S) => QueryEntry<T> | Array<QueryEntry<T>> | null,
-): SingleQueryDefinition<T, S> | MultiQueryDefinition<T, S> {
-  const normalise = (result: QueryEntry<T> | Array<QueryEntry<T>> | null): Array<QueryEntry<T>> => {
+  derive: (state: S) => QueryEntry<T, R> | Array<QueryEntry<T, R>> | null,
+):
+  | SingleQueryDefinition<T, S, Exclude<R, Scope.Scope>>
+  | MultiQueryDefinition<T, S, Exclude<R, Scope.Scope>> {
+  const normalise = (
+    result: QueryEntry<T, R> | Array<QueryEntry<T, R>> | null,
+  ): Array<QueryEntry<T, R>> => {
     if (result === null) return [];
     if (Array.isArray(result)) return result;
     return [result];
@@ -745,9 +785,7 @@ export function defineQuery<T, S extends { queries: QueriesState }>(
       key,
     );
 
-  const process = <A extends Action>(
-    ctx: StoreContext<S, A>,
-  ): Effect.Effect<void, never, Scope.Scope> =>
+  const process = <A extends Action>(ctx: StoreContext<S, A>) =>
     Effect.gen(function* () {
       // Keyed by entry key alone: this map is per query, so the name is implied.
       const inflight = yield* Ref.make(new Map<string, Fiber.Fiber<void, never>>());
@@ -765,9 +803,11 @@ export function defineQuery<T, S extends { queries: QueriesState }>(
           return next;
         });
 
-      const doFetch = (key: string, fetchEffect: Effect.Effect<T, unknown, never>) =>
+      // Scoped per fetch: a resource the fetch acquires is released when the
+      // fetch ends, not held in the store's scope until the store closes.
+      const doFetch = (key: string, fetchEffect: Effect.Effect<T, unknown, R>) =>
         Effect.gen(function* () {
-          const exit = yield* fetchEffect.pipe(Effect.exit);
+          const exit = yield* fetchEffect.pipe(Effect.scoped, Effect.exit);
 
           yield* reportExit(
             exit,
@@ -851,9 +891,13 @@ export function defineQuery<T, S extends { queries: QueriesState }>(
   // The implementation has both select and selectByKey as real functions.
   // The overload signatures hide the wrong one behind a string literal type.
   // If you add properties to Single/MultiQueryDefinition, update the object above.
+  // `process` is left to Effect's inference; checked here because the cast
+  // below would otherwise hide a mismatch with the declared requirements.
+  process satisfies QueryDefinitionBase<S, Exclude<R, Scope.Scope>>["process"];
+
   return { name, select, selectByKey, makeInvalidateAction, process } as unknown as
-    | SingleQueryDefinition<T, S>
-    | MultiQueryDefinition<T, S>;
+    | SingleQueryDefinition<T, S, Exclude<R, Scope.Scope>>
+    | MultiQueryDefinition<T, S, Exclude<R, Scope.Scope>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -886,12 +930,12 @@ const isRunOf = (action: Action, name: string): action is MutationRunAction<stri
  * second payload-matched listener appears, lift a predicate combinator into
  * combinators.ts instead of copying this.
  */
-const onMutationRun = <S, A extends Action>(
+const onMutationRun = <S, A extends Action, R>(
   ctx: StoreContext<S, A>,
   name: string,
   concurrency: "every" | "leading",
-  handler: (variables: unknown, state: S) => Effect.Effect<void>,
-): Effect.Effect<void, never, Scope.Scope> =>
+  handler: (variables: unknown, state: S) => Effect.Effect<void, never, R>,
+): Effect.Effect<void, never, R | Scope.Scope> =>
   Effect.gen(function* () {
     const queue = yield* PubSub.subscribe(ctx.transitions);
     let inflight: Fiber.Fiber<void> | null = null;
@@ -912,15 +956,21 @@ const onMutationRun = <S, A extends Action>(
   });
 
 /** Definition returned by {@linkcode defineMutation}. */
-export interface MutationDefinition<Name extends string, V, S extends { queries: QueriesState }> {
+export interface MutationDefinition<
+  Name extends string,
+  V,
+  S extends { queries: QueriesState },
+  R = never,
+> {
   readonly name: Name;
   /** Build the trigger action for a run — plain data. Dispatch it with `store.put` or `ctx.put`. */
   readonly makeAction: (variables: V) => MutationRunAction<Name, V>;
   /** Lifecycle of the most recent run — `status: "idle"` before the first. */
   readonly select: (state: S) => MutationState<V>;
+  /** Requires `R` — what `run` requires — from the store's environment. */
   readonly process: <A extends Action>(
     ctx: StoreContext<S, A>,
-  ) => Effect.Effect<void, never, Scope.Scope>;
+  ) => Effect.Effect<void, never, R | Scope.Scope>;
 }
 
 /**
@@ -951,7 +1001,7 @@ export type MutationTarget<V> =
 /** Overlay a single-key query from a multi-query mutation (escape hatch). */
 export function onQuery<T, V>(
   // biome-ignore lint/suspicious/noExplicitAny: the app state type is irrelevant for overlay registration
-  query: SingleQueryDefinition<T, any>,
+  query: SingleQueryDefinition<T, any, unknown>,
   apply: (data: T, variables: V) => T,
 ): MutationTarget<V> {
   return {
@@ -964,7 +1014,7 @@ export function onQuery<T, V>(
 /** Overlay one key of a multi-key query from a multi-query mutation (escape hatch). */
 export function onQueryKey<T, V>(
   // biome-ignore lint/suspicious/noExplicitAny: the app state type is irrelevant for overlay registration
-  query: MultiQueryDefinition<T, any>,
+  query: MultiQueryDefinition<T, any, unknown>,
   keyOf: (variables: V) => string,
   apply: (data: T, variables: V) => T,
 ): MutationTarget<V> {
@@ -1047,9 +1097,12 @@ export const resolveTargets = <V>(
   return { targets: intentTargets, invalidations };
 };
 
-interface MutationConfigBase<V> {
-  /** The mutation effect. Its success value is unused; failures and defects alike become `katha/mutation/error`. */
-  readonly run: (variables: V) => Effect.Effect<unknown, unknown, never>;
+interface MutationConfigBase<V, R = never> {
+  /**
+   * The mutation effect. Its success value is unused; failures and defects alike become `katha/mutation/error`.
+   * What it requires (`R`) becomes a requirement of the mutation's `process`. Each run gets a scope of its own.
+   */
+  readonly run: (variables: V) => Effect.Effect<unknown, unknown, R>;
   /**
    * Extra queries to soft-invalidate on success, by definition or name.
    * The overlay target query is always included automatically.
@@ -1081,37 +1134,58 @@ interface MutationConfigBase<V> {
  * Wire `updateUser.process(ctx)` into your root process alongside the query
  * processes. The trigger is a {@linkcode QueriesAction}, so `queriesReducer`
  * already puts it in your app's action union.
+ *
+ * `run` may require services: its requirements land on the mutation's
+ * `process`, and so on the store. They are independent of the target query's
+ * — a mutation never runs its target's fetch.
  */
-export function defineMutation<Name extends string, T, V, S extends { queries: QueriesState }>(
+export function defineMutation<
+  Name extends string,
+  T,
+  V,
+  S extends { queries: QueriesState },
+  R = never,
+>(
   name: Name,
-  config: MutationConfigBase<V> & {
-    readonly query: SingleQueryDefinition<T, S>;
+  config: MutationConfigBase<V, R> & {
+    readonly query: SingleQueryDefinition<T, S, unknown>;
     readonly optimistic?: (data: T, variables: V) => T;
   },
-): MutationDefinition<Name, V, S>;
-export function defineMutation<Name extends string, T, V, S extends { queries: QueriesState }>(
+): MutationDefinition<Name, V, S, Exclude<R, Scope.Scope>>;
+export function defineMutation<
+  Name extends string,
+  T,
+  V,
+  S extends { queries: QueriesState },
+  R = never,
+>(
   name: Name,
-  config: MutationConfigBase<V> & {
-    readonly query: MultiQueryDefinition<T, S>;
+  config: MutationConfigBase<V, R> & {
+    readonly query: MultiQueryDefinition<T, S, unknown>;
     /** Which key of the multi-key query this mutation targets. */
     readonly key: (variables: V) => string;
     readonly optimistic?: (data: T, variables: V) => T;
   },
-): MutationDefinition<Name, V, S>;
-export function defineMutation<Name extends string, V, S extends { queries: QueriesState }>(
+): MutationDefinition<Name, V, S, Exclude<R, Scope.Scope>>;
+export function defineMutation<
+  Name extends string,
+  V,
+  S extends { queries: QueriesState },
+  R = never,
+>(
   name: Name,
-  config: MutationConfigBase<V> & {
+  config: MutationConfigBase<V, R> & {
     readonly optimistic?: ReadonlyArray<MutationTarget<V>>;
   },
-): MutationDefinition<Name, V, S>;
-export function defineMutation<Name extends string, T, V, S extends { queries: QueriesState }>(
+): MutationDefinition<Name, V, S, Exclude<R, Scope.Scope>>;
+export function defineMutation<Name extends string, T, V, S extends { queries: QueriesState }, R>(
   name: Name,
-  config: MutationConfigBase<V> & {
-    readonly query?: SingleQueryDefinition<T, S> | MultiQueryDefinition<T, S>;
+  config: MutationConfigBase<V, R> & {
+    readonly query?: SingleQueryDefinition<T, S, unknown> | MultiQueryDefinition<T, S, unknown>;
     readonly key?: (variables: V) => string;
     readonly optimistic?: ((data: T, variables: V) => T) | ReadonlyArray<MutationTarget<V>>;
   },
-): MutationDefinition<Name, V, S> {
+): MutationDefinition<Name, V, S, Exclude<R, Scope.Scope>> {
   const targets = mutationTargets<V>(config);
 
   // Register this mutation's overlays on each query it overlays, as a set per
@@ -1147,9 +1221,7 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
   const select = (state: S): MutationState<V> =>
     (state.queries.mutations[name] as MutationRun<V> | undefined) ?? idle;
 
-  const process = <A extends Action>(
-    ctx: StoreContext<S, A>,
-  ): Effect.Effect<void, never, Scope.Scope> => {
+  const process = <A extends Action>(ctx: StoreContext<S, A>) => {
     // Mutation actions are always part of the store's action union via
     // queriesReducer in combineReducers. The double cast is needed because A
     // is generic — TS can't verify the membership at the definition site
@@ -1180,8 +1252,10 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
 
         // Suspended so a run that throws before returning its Effect becomes a
         // defect reportExit sees, rather than stranding the intent as pending.
+        // Scoped here, around the run alone: what the run acquires is released
+        // before its outcome is put, and never held in the store's scope.
         const exit = Exit.isSuccess(resolved)
-          ? yield* Effect.suspend(() => config.run(variables)).pipe(Effect.exit)
+          ? yield* Effect.suspend(() => config.run(variables)).pipe(Effect.scoped, Effect.exit)
           : resolved;
 
         yield* reportExit(

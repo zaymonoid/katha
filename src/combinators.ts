@@ -5,7 +5,8 @@
  * handlers with a specific concurrency strategy. A handler gets its trigger
  * action and the state that action's own reduction produced. Handlers are
  * isolated: one that throws or fails is logged and ends only its own fiber,
- * never the listener.
+ * never the listener. Whatever a handler requires becomes a requirement of the
+ * returned {@link Process}, and so of the store.
  *
  * NOTE: The standalone functions and the {@link CombinatorSet} interface expose
  * the same operations. Keep their JSDoc in sync when editing.
