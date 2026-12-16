@@ -5,7 +5,7 @@ commits and imports, and what should happen. Every behaviour below is pinned by 
 [`tests/devtools_query_test.ts`](../tests/devtools_query_test.ts). Tests named `currently: …` pin
 behaviour we believe is wrong and haven't fixed.
 
-**Status.** Recommendations 1–3 below are fixed (see [What was fixed](#what-was-fixed)). Sections 1–7
+**Status.** Recommendations 1–3 and 5 below are fixed (see [What was fixed](#what-was-fixed)). Sections 1–7
 describe what the spike observed; where a fix changed the outcome, the section says so.
 
 The test app has a `nav.userId` slice, a single-key `user` query derived from it, and a `rename`
@@ -195,7 +195,8 @@ Effect-typed data (`Option`, `DateTime`, …) at the Schema codec from research 
 - **Reconciler puts carry no cause.** The refetch after a `mutation/success` is unlinked in the
   panel, because the reconciler reacts to a state change, not under a trigger. Running `reconcile`
   under the triggering transition's action (it could subscribe to `ctx.transitions` instead of
-  `ctx.state`) would link `invalidate → started → success` chains.
+  `ctx.state`) would link `invalidate → started → success` chains. **Fixed** (fix 4), without
+  changing what drives the reconciler.
 
 ## What was fixed
 
@@ -285,6 +286,87 @@ Skipping a `mutation/success` (not import or commit) still strands its intent, b
 skip could not tell a stranded intent from one whose handler is still running. Without `restore` on the
 config, import and commit behave as before, apart from fix 2.
 
+### 4. Causes and handler runs for fetches and mutations (`trace.ts`, `instrument.ts`, `query.ts`)
+
+**Causes.** With a debugger attached, a fetch's `started`, `success` and `error` link to the action
+whose reduction produced the state the reconciler fetched for: `nav/select → started, success`, or
+`mutation/success → started, success` for the refetch a mutation causes. State changes still decide
+_when_ the reconciler runs; only _which action_ is new.
+
+`HandlerTracer` gains an optional `causeOf(state)`. The debugger answers it from a `WeakMap` from
+state object to action, filled where states are made: in the instrumented reducer (live, and the
+frozen view while travelling), and when going live releases held actions (their states come from the
+debugger's fold, not the store's reducer). The first producer wins, since an action that returns the
+state unchanged didn't cause it. The reconciler reads `ctx.select()` as before, looks up its cause and,
+if there is one, runs that reconcile under `withTrigger(cause)`. The fetch fiber it forks inherits the
+trigger, so `success` / `error` link too.
+
+States the debugger shows while live with no transition have no cause, even when the object is an older
+state some action did produce (skipping a `success` resurfaces the `started` state). These are a skip,
+an edit, a restore, and a commit. The instrument remembers the state the last live override set, and
+`causeOf` returns nothing for it until going live releases held actions. So the orphan refetch after a
+skip, and the refetch after a commit's `restored` step, are unlinked: the debugger operation caused
+them, not an action. An invalidation held while travelling and released on going live does cause its
+refetch.
+
+**Why not subscribe to transitions in the reconciler** (the first idea above). Its state stream and a
+transitions subscription are two queues with no ordering between them. Under the debugger,
+`processState` is set before the matching transition is published, and `select()` reads the store,
+which can be ahead of both. The reconciler would often reconcile before learning the action, and fork
+the fetch with no cause or the previous one. The cause it needs is that of the exact state it acts on.
+The reducer is the only place that knows it synchronously, and the debugger owns the reducer.
+
+**Why not publish the debugger's state-only changes as transitions** (the alternative). The reconciler
+would need a second, transitions-driven mode under the debugger. Every process, not just katha/query,
+would see a synthetic override action on `ctx.transitions` (loggers, `take`, custom listeners). And
+`select()` can still be ahead of the transition being handled, so the race above remains. A skip would
+also look like an action caused the refetch.
+
+**Handler runs.** `HandlerKind` gains `query` and `mutation`, and run events an optional `label`
+(`query:key`, the mutation's name), which the panel shows next to the kind and in the timeline bar's
+title (`runName`).
+
+- A **fetch** is a `query` run from fork to end: `completed`, `failed` (its `error` was put), or
+  `interrupted` (the reconciler interrupted it, or it interrupted itself). Its trigger is the cause, or
+  the fetch's own `started` when there is none, so it lands on that step in the panel.
+- A **mutation run** is a `mutation` run triggered by its `run` action: `completed`, `failed` (the run
+  failed and `error` was put), or `interrupted`. A `leading` mutation's trigger dropped while busy is
+  a `dropped` run.
+
+The machinery is `forkReported` in `trace.ts`: `started` before the fork, `ended` from a fiber
+observer, the same shape as `forkTraced` in the combinators.
+
+**Only with a debugger.** Both processes read `CurrentHandlerTracer` once, when they start (a process's
+environment is fixed then). Without a tracer the reconciler runs as before: `select`, then reconcile,
+with no trigger provided, no lookup and no run events. The mutation listener forks the handler as
+before, and now skips the per-run reference read `withTriggerIfTraced` used to make (that helper is
+removed). Per fetch, `doFetch` returns its outcome: one extra branch. A benchmark of 20 000 puts
+against a query deriving 1, 50 and 200 keys, no debugger, alternating old and new over 15 rounds,
+measured medians of 93.3/90.6 ms, 147.5/150.2 ms and 344.7/347.1 ms (old/new). Every round made
+exactly 20 000 reconcile passes and M fetches in both. That is no difference beyond noise.
+
+**A debugger fix it needed.** `syncStore` overrode the store whenever a debugger action other than
+`devtools/recorded` left the debugger's visible state different from the store's. A handler event
+(`devtools/handler`) arriving before the store's latest transition was recorded did exactly that: it
+overrode the store with the debugger's not-yet-current live state and took the transition back for
+good. It now overrides only when the action changed the visible state or the travelling flag. A plain
+`takeEvery` handler that puts and then ends was enough to hit it: 20 puts left `count: 2` where `0`
+was right. Test: `a handler that puts and ends doesn't take the store back`
+(`devtools_instrument_test.ts`, fails on the old `syncStore`). Fetch runs' `ended` events hit it
+every time, which is how it surfaced.
+
+Tests (`8: …` in `devtools_query_test.ts`): the select → started → success chain and its completed
+`query` run; a failed fetch; the refetch after a mutation linked to `mutation/success`, with the
+`mutation` run; a fetch the reconciler interrupts shows as `interrupted`, its refetch linked to the
+invalidation; an invalidation held while travelling causes its refetch on going live; skip and commit
+recovery fetches have no cause and run on their `started`; a `leading` mutation's dropped trigger;
+without a debugger, fetches and mutation runs see no `CurrentTrigger`. The fix 2 and 3 tests pass
+unchanged.
+
+**Limits.** A cause is per reconcile, not per entry. If two state-changing actions are reduced before
+one reconcile reads the state, the fetch links to the later one, though the earlier may be why the key
+is wanted. Primitive states (not objects) get no cause.
+
 ### Sweep
 
 `sweep: …` in `devtools_query_test.ts` runs 30 interleavings of state churn around a fetch landing
@@ -295,7 +377,7 @@ turn it into a double fetch. Fix 1 makes it impossible rather than unlikely.
 
 ## Ranked recommendations
 
-1–3 are done (above); 4–7 remain.
+1–3 and 5 are done (above); 4, 6 and 7 remain.
 
 1. ✅ **Make `processCtx.select` read-your-writes while live** (`instrument.ts`, a few lines). It is the
    precondition for 2, and keeps the debugger from changing how processes behave.
@@ -305,7 +387,8 @@ turn it into a double fetch. Fix 1 makes it impossible rather than unlikely.
    stranded intents and pending mutations, which (2) can't.
 4. **Freeze or flag app input while travelling.** Show held actions and offer release or discard on
    going live, so mutations don't fire later, out of context.
-5. **Give reconciler puts a cause**, for the panel's chains.
+5. ✅ **Give reconciler puts a cause**, for the panel's chains. Done with fetch and mutation handler
+   runs (fix 4).
 6. **Measure "updated N ago" against the viewed step** in `query-devtools.ts`, and document that
    staleness must stay out of the reducer if `staleTime` arrives.
 7. **Document serialisability**: query data and mutation variables must be JSON, or go through the

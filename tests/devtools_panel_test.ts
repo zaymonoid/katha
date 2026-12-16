@@ -35,6 +35,7 @@ import {
   reducePanel,
   roleIn,
   runDuration,
+  runName,
   statusCounts,
   stepLabel,
   timeWindow,
@@ -297,6 +298,8 @@ Deno.test("handler runs: counts, durations and timeline lanes", () => {
   assertEquals(statusCounts(runs), { interrupted: 1, completed: 1, running: 1, dropped: 1 });
   assertEquals(runDuration(runs[0], 999), 50);
   assertEquals(runDuration(runs[2], 160), 100);
+  assertEquals(runName(runs[0]), "takeLatest");
+  assertEquals(runName({ ...runs[0], kind: "query", label: "user:1" }), "query user:1");
   const bars = layoutRuns(runs, 0, 200).map((b) => [b.run.id, b.lane, b.left, b.width]);
   // #2 overlaps #1 so takes lane 1; #3 starts after #1 ended; #4 after #2.
   assertEquals(bars, [

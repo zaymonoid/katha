@@ -55,12 +55,14 @@ export type Step<S, A extends Action> = ActionStep<A> | SetStep<S>;
 /** Where a handler run is: running, how it ended, or never run at all. */
 export type HandlerStatus = "running" | HandlerOutcome | "dropped";
 
-/** One handler a combinator forked — or a trigger it dropped. */
+/** One handler a combinator (or katha/query) forked — or a trigger it dropped. */
 export interface HandlerRun {
   readonly id: number;
   readonly kind: HandlerKind;
   /** The action that triggered it. */
   readonly trigger: Action;
+  /** What the run is for, when the kind and trigger don't say (`query:key`). */
+  readonly label?: string;
   /** `seq` of the trigger's step, once recorded. */
   readonly triggerSeq?: number;
   readonly status: HandlerStatus;
@@ -338,6 +340,7 @@ const reduceHandler = <S, A extends Action>(
     id: event.id,
     kind: event.kind,
     trigger: event.trigger,
+    ...(event.label !== undefined && { label: event.label }),
     ...(triggerSeq !== undefined && { triggerSeq }),
     status: event.type === "started" ? "running" : "dropped",
     startedAt: at,

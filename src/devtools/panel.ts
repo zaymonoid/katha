@@ -179,6 +179,10 @@ export const statusCounts = (
   return out;
 };
 
+/** A run's name: its kind, and what it is for when it says (`query tt-user:1`). */
+export const runName = (run: HandlerRun): string =>
+  run.label === undefined ? run.kind : `${run.kind} ${run.label}`;
+
 /** How long a run took, or has taken by `now`. */
 export const runDuration = (run: HandlerRun, now: number): number =>
   (run.endedAt ?? now) - run.startedAt;

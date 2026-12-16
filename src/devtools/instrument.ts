@@ -140,9 +140,32 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     // Handler lifecycle events go through the handle: synchronous (the
     // combinators report from fiber observers) and buffered until boot.
     let lastHandlerId = 0;
+    // The action whose reduction produced each state object processes can
+    // read: set where the state is made (the reducer, the fold that releases
+    // held actions), so it is there before any process can read the state.
+    // The first producer wins: an action that leaves the state as it was did
+    // not cause it. States the debugger builds itself (a skip's refold, a
+    // restore) have no entry, so what a process does about them has no cause.
+    const causes = new WeakMap<object, Action>();
+    const noteCause = (state: unknown, action: Action) => {
+      if (typeof state === "object" && state !== null && !causes.has(state)) {
+        causes.set(state, action);
+      }
+    };
+    // The state the debugger last showed the store while live (a skip, an
+    // edit, a restore, a commit) — reached with no transition, so it has no
+    // cause, even when it is an older state some action did produce (skipping
+    // a step can resurface its predecessor's). Cleared when going live
+    // releases held actions: those are transitions, and their states have
+    // causes.
+    let shownByDebugger: unknown;
     const tracer: HandlerTracer = {
       nextId: () => ++lastHandlerId,
       emit: (event) => ref.put({ id: "devtools/handler", data: { event, at: now() } }),
+      causeOf: (state) =>
+        typeof state === "object" && state !== null && state !== shownByDebugger
+          ? causes.get(state)
+          : undefined,
     };
 
     // What processes read through `select` while the store is held — the
@@ -160,16 +183,22 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     const reduce = (state: S, action: A): S | undefined => {
       if (isOverride<S>(action)) {
         frozen = action.travelling ? (frozen ?? { state }) : undefined;
+        if (!action.travelling) shownByDebugger = action.state;
         return action.state;
       }
       if (frozen === undefined) {
         const next = userReduce(state, action);
+        if (next !== undefined && next !== state) noteCause(next, action);
         heldFlags.push(false);
         return next;
       }
       // Hold the store at the cursor while travelling. A process still reads
       // its own writes.
-      if (fromProcess.has(action)) frozen.state = userReduce(frozen.state, action) ?? frozen.state;
+      if (fromProcess.has(action)) {
+        const next = userReduce(frozen.state, action) ?? frozen.state;
+        if (next !== frozen.state) noteCause(next, action);
+        frozen.state = next;
+      }
       heldFlags.push(true);
       return state;
     };
@@ -201,10 +230,19 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
             yield* SubscriptionRef.set(processState, state);
             yield* PubSub.publish(processTransitions, { action, state });
           });
-        const release = (h: DevtoolsState<S, A>) =>
-          Effect.forEach(held.splice(0), (a) => forward(a, stateOfAction(h, a) ?? liveState(h)), {
-            discard: true,
-          });
+        const release = (h: DevtoolsState<S, A>) => {
+          if (held.length > 0) shownByDebugger = undefined;
+          return Effect.forEach(
+            held.splice(0),
+            (a) => {
+              // Folded by the debugger, not the store's reducer: note it here.
+              const state = stateOfAction(h, a) ?? liveState(h);
+              noteCause(state, a);
+              return forward(a, state);
+            },
+            { discard: true },
+          );
+        };
 
         // One fiber records and forwards, so a held action is always recorded
         // before it is released with its recorded state.
