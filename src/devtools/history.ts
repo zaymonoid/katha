@@ -13,8 +13,8 @@
  */
 
 import type { Reducer } from "../reducer.ts";
+import type { HandlerEvent, HandlerKind, HandlerOutcome } from "../trace.ts";
 import type { Action } from "../types.ts";
-import type { HandlerEvent, HandlerKind, HandlerOutcome } from "./trace.ts";
 
 // ---------------------------------------------------------------------------
 // State

@@ -14,7 +14,7 @@
 
 import { type Duration, Effect, Exit, Fiber, PubSub, type Scope } from "effect";
 import { forkHandler, isFailure } from "./defects.ts";
-import { CurrentHandlerTracer, type HandlerKind, withTrigger } from "./devtools/trace.ts";
+import { CurrentHandlerTracer, type HandlerKind, withTrigger } from "./trace.ts";
 import type { Action, ActionOf, Process, StoreContext } from "./types.ts";
 
 const isOneOf = <A extends Action, K extends A["id"]>(ids: K[], action: A): boolean =>

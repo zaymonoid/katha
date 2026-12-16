@@ -30,7 +30,6 @@ import {
   SubscriptionRef,
 } from "effect";
 import { forkHandler, isolateDeduped } from "./defects.ts";
-import { withTriggerIfTraced } from "./devtools/trace.ts";
 import {
   type QueryOverlay,
   registerOverlays,
@@ -38,6 +37,7 @@ import {
   requireQuery,
 } from "./query-registry.ts";
 import type { Reducer } from "./reducer.ts";
+import { withTriggerIfTraced } from "./trace.ts";
 import type { Action, ActionOf, StoreContext } from "./types.ts";
 
 // ---------------------------------------------------------------------------

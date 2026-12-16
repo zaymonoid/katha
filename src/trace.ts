@@ -6,12 +6,17 @@
  * read it back, so the debugger can draw "A → saga → B" chains the way
  * redux-saga's monitor does — without the user annotating anything.
  *
+ * These are the hooks core leaves for tooling: Effect references that cost one
+ * read when nothing is listening. They live in core, not under `devtools/`, so
+ * the dependency runs one way — the debugger (`@zaymonoid/katha/devtools`)
+ * imports core, and an app that never imports it never bundles it.
+ *
  * @module
  */
 
 import { Context, Effect } from "effect";
-import { PACKAGE_NAME } from "../package.ts";
-import type { Action } from "../types.ts";
+import { PACKAGE_NAME } from "./package.ts";
+import type { Action } from "./types.ts";
 
 /** The action whose handler the current fiber is running, if any. */
 export const CurrentTrigger: Context.Reference<Action | undefined> = Context.Reference<

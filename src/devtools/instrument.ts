@@ -23,6 +23,7 @@
 import { Effect, Layer, PubSub, SubscriptionRef } from "effect";
 import { makeStore, StoreInstrument } from "../makeStore.ts";
 import { createStoreRef } from "../ref.ts";
+import { CurrentTrigger, type HandlerTracer, withHandlerTracer } from "../trace.ts";
 import type {
   Action,
   Store,
@@ -42,7 +43,6 @@ import {
   stateOfAction,
   visibleState,
 } from "./history.ts";
-import { CurrentTrigger, type HandlerTracer, withHandlerTracer } from "./trace.ts";
 
 /** Id of the action the debugger puts to set the store's state. */
 export const OVERRIDE = "@@katha/devtools/override";

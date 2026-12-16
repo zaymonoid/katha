@@ -55,10 +55,10 @@ export type {
   HandlerKind,
   HandlerOutcome,
   HandlerTracer,
-} from "./devtools/trace.ts";
+} from "./trace.ts";
 export {
   CurrentHandlerTracer,
   CurrentTrigger,
   withHandlerTracer,
   withTrigger,
-} from "./devtools/trace.ts";
+} from "./trace.ts";
