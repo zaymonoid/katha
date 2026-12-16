@@ -2,11 +2,18 @@
 
 import { assert, assertEquals } from "@std/assert";
 import { Context, Effect, Layer, ManagedRuntime, PubSub, Stream, SubscriptionRef } from "effect";
+import { takeEvery } from "../src/combinators.ts";
 import { makeDevtools, visibleState, withTrigger } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
 import { createStoreRef } from "../src/ref.ts";
 import type { Store, StoreContext } from "../src/types.ts";
-import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
+import {
+  letProcessSubscribe,
+  reduce,
+  type State,
+  settle,
+  type TestAction,
+} from "./test-helpers.ts";
 
 const setup = <R>(process: Parameters<typeof makeStore<State, TestAction, R>>[0]["process"]) =>
   Effect.gen(function* () {
@@ -66,6 +73,22 @@ Deno.test("tags process puts and the trigger they ran under", () =>
     assertEquals(inc.kind === "action" && inc.source, "handle");
     assertEquals(dec.kind === "action" && [dec.source, dec.cause], ["process", inc.seq]);
     assertEquals(app.getState(), { count: 0 });
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("a handler that puts and ends doesn't take the store back", () =>
+  Effect.gen(function* () {
+    // The handler's `ended` event can reach the debugger before its put is
+    // recorded. The debugger must not then override the store with its
+    // not-yet-current live state, taking the put back.
+    const { dbg, app } = yield* setup((ctx) =>
+      takeEvery<State, TestAction, "inc", never>(["inc"], (_a, c) => c.put({ id: "dec" }))(ctx),
+    );
+    yield* letProcessSubscribe;
+    for (let i = 0; i < 20; i++) app.put({ id: "inc" });
+    yield* settle(() => dbg.getState().steps.length === 40);
+    yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+    assertEquals(app.getState(), { count: 0 });
+    assertEquals(visibleState(dbg.getState()), { count: 0 });
   }).pipe(Effect.scoped, Effect.runPromise));
 
 Deno.test("a hand-edited state reaches the store", () =>

@@ -67,6 +67,7 @@ import {
   reducePanel,
   roleIn,
   runDuration,
+  runName,
   statusCounts,
   stepLabel,
   type Tab,
@@ -644,7 +645,7 @@ export class KathaDevtools extends LitElement {
   private _renderRunMarks(runs: readonly HandlerRun[]) {
     if (runs.length === 0) return nothing;
     const counts = statusCounts(runs);
-    return html`<span class="marks" title=${runs.map((r) => `${r.kind} — ${r.status}`).join("\n")}>
+    return html`<span class="marks" title=${runs.map((r) => `${runName(r)} — ${r.status}`).join("\n")}>
       ${STATUS_ORDER.filter((st) => counts[st]).map(
         (st) =>
           html`<span class="mark ${st}">${STATUS_GLYPH[st]}${(counts[st] ?? 0) > 1 ? counts[st] : ""}</span>`,
@@ -673,7 +674,7 @@ export class KathaDevtools extends LitElement {
 
   private _renderBar(b: LaneBar, now: number, selectedSeq: number | null) {
     const r = b.run;
-    const label = `${r.kind} ${r.trigger.id}${r.triggerSeq !== undefined ? ` #${r.triggerSeq}` : ""} — ${r.status} (${formatDuration(runDuration(r, now))})`;
+    const label = `${runName(r)} ← ${r.trigger.id}${r.triggerSeq !== undefined ? ` #${r.triggerSeq}` : ""} — ${r.status} (${formatDuration(runDuration(r, now))})`;
     return html`<span
       class="bar ${r.status} ${r.triggerSeq === selectedSeq ? "sel" : ""}"
       style="left:${b.left * 100}%;width:max(3px, ${b.width * 100}%);top:${b.lane * 7 + 1}px"
@@ -691,6 +692,7 @@ export class KathaDevtools extends LitElement {
         (r) => html`<div class="handler">
           <span class="mark ${r.status}">${STATUS_GLYPH[r.status]}</span>
           <span class="kind">${r.kind}</span>
+          ${r.label !== undefined ? html`<span class="label">${r.label}</span>` : nothing}
           <span class="status ${r.status}">${r.status}</span>
           <span class="grow"></span>
           <span class="time">${r.status === "dropped" ? "—" : formatDuration(runDuration(r, now))}</span>
@@ -884,6 +886,7 @@ export class KathaDevtools extends LitElement {
     .section { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
     .handler { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-bottom: 1px solid #ffffff08; }
     .handler .kind { font-family: ui-monospace, Menlo, monospace; }
+    .handler .label { font-family: ui-monospace, Menlo, monospace; color: var(--dim); }
     .editor { width: 100%; height: calc(100% - 34px); min-height: 140px; resize: none; }
   `;
 }

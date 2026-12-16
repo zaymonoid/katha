@@ -12,6 +12,8 @@ import { assert, assertEquals } from "@std/assert";
 import { Deferred, Effect } from "effect";
 import {
   type DevtoolsHandle,
+  handlerRuns,
+  handlersOf,
   liveState,
   makeDevtools,
   type Session,
@@ -29,6 +31,7 @@ import {
   queriesReducer,
   RESTORED_INTERRUPTED,
 } from "../src/query.ts";
+import { CurrentTrigger } from "../src/trace.ts";
 import type { Action } from "../src/types.ts";
 import { captureLogs, settle } from "./test-helpers.ts";
 
@@ -614,3 +617,213 @@ Deno.test("sweep: travelling around a fetch landing never fetches twice", () =>
       );
     }
   }).pipe(Effect.runPromise));
+
+// ---------------------------------------------------------------------------
+// 8. Causes and handler runs (recommendation 5)
+// ---------------------------------------------------------------------------
+
+/** The last recorded step matching `pred`. */
+const stepWhere = (t: Setup, pred: (a: AppAction) => boolean) => {
+  const step = t.dbg
+    .getState()
+    .steps.findLast((s) => s.kind === "action" && pred(s.action as AppAction));
+  assert(step?.kind === "action", "no such step");
+  return step;
+};
+
+/** The runs of `kind`, oldest first, as [trigger id, label, status]. */
+const runsOf = (t: Setup, kind: "query" | "mutation") =>
+  handlerRuns(t.dbg.getState())
+    .filter((r) => r.kind === kind)
+    .map((r) => [r.trigger.id, r.label, r.status]);
+
+Deno.test("8: a fetch's started and success link to the action that changed what the query wants", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    yield* loadUser(t, "1", "Ada");
+    yield* settle(() => t.steps() === 3);
+    const select = stepWhere(t, isSelect("1"));
+    assertEquals(stepWhere(t, is("katha/query/started", "1")).cause, select.seq);
+    assertEquals(stepWhere(t, is("katha/query/success", "1")).cause, select.seq);
+    // The fetch is a handler run the select triggered.
+    yield* settle(() => runsOf(t, "query")[0]?.[2] === "completed");
+    assertEquals(runsOf(t, "query"), [["nav/select", "tt-user:1", "completed"]]);
+    assertEquals(
+      handlersOf(t.dbg.getState(), select.seq).map((r) => r.kind),
+      ["query"],
+    );
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("8: a failed fetch is a failed run, its error linked to the cause", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    t.app.put({ id: "nav/select", data: "2" });
+    yield* settle(() => t.server.pending.length === 1);
+    yield* t.server.respond("2", { error: "boom" });
+    yield* settle(() => t.steps() === 3);
+    yield* settle(() => runsOf(t, "query")[0]?.[2] === "failed");
+    assertEquals(stepWhere(t, is("katha/query/error", "2")).cause, stepWhere(t, isSelect("2")).seq);
+  }).pipe(Effect.scoped, Effect.provide(captureLogs().layer), Effect.runPromise));
+
+Deno.test("8: the refetch after a mutation links to its success; the run is a mutation run", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    yield* loadUser(t, "1", "Ada");
+    t.app.put(t.rename.makeAction("Bob"));
+    yield* settle(() => t.server.writes.length === 1);
+    yield* settle(() => runsOf(t, "mutation").length === 1);
+    assertEquals(runsOf(t, "mutation"), [["katha/mutation/run", "tt-rename", "running"]]);
+
+    yield* t.server.ack;
+    yield* settle(() => t.server.calls.length === 2);
+    yield* t.server.respond("1", { name: "Bob" });
+    yield* settle(() => t.app.getState().queries.overlays.length === 0);
+    yield* settle(() => t.steps() === 8);
+
+    const run = stepWhere(t, is("katha/mutation/run"));
+    const success = stepWhere(t, is("katha/mutation/success"));
+    assertEquals(stepWhere(t, is("katha/mutation/started")).cause, run.seq);
+    assertEquals(success.cause, run.seq);
+    assertEquals(stepWhere(t, is("katha/query/started", "1")).cause, success.seq);
+    assertEquals(stepWhere(t, is("katha/query/success", "1")).cause, success.seq);
+    yield* settle(() => runsOf(t, "query")[1]?.[2] === "completed");
+    assertEquals(runsOf(t, "mutation"), [["katha/mutation/run", "tt-rename", "completed"]]);
+    assertEquals(runsOf(t, "query"), [
+      ["nav/select", "tt-user:1", "completed"],
+      ["katha/mutation/success", "tt-user:1", "completed"],
+    ]);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("8: a fetch the reconciler interrupts is an interrupted run; the refetch links to the invalidation", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    t.app.put({ id: "nav/select", data: "1" });
+    yield* settle(() => t.server.pending.length === 1);
+    // Hard-invalidated mid-flight: the reconciler interrupts and refetches.
+    t.app.put(t.user.makeInvalidateAction());
+    yield* settle(() => t.server.interrupted.length === 1 && t.server.calls.length === 2);
+    yield* t.server.respond("1", { name: "Ada" }); // the interrupted fetch's: nobody waits
+    yield* t.server.respond("1", { name: "Ada" });
+    yield* settle(() => t.shown()?.status === "success");
+    yield* settle(() => runsOf(t, "query")[1]?.[2] === "completed");
+    assertEquals(runsOf(t, "query"), [
+      ["nav/select", "tt-user:1", "interrupted"],
+      ["katha/query/invalidate", "tt-user:1", "completed"],
+    ]);
+    const invalidate = stepWhere(t, is("katha/query/invalidate"));
+    assertEquals(stepWhere(t, is("katha/query/success", "1")).cause, invalidate.seq);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("8: an invalidation held while travelling still causes the refetch on going live", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    yield* loadUser(t, "1", "Ada");
+    yield* t.jump(t.seqOf(is("katha/query/started")));
+    t.app.put(t.user.makeInvalidateAction());
+    yield* settle(() => t.steps() === 4);
+    yield* t.goLive;
+    yield* settle(() => t.server.calls.length === 2);
+    yield* t.server.respond("1", { name: "Ada 2" });
+    yield* settle(() => t.shown()?.data?.name === "Ada 2");
+    yield* settle(() => t.steps() === 6);
+    const invalidate = stepWhere(t, is("katha/query/invalidate"));
+    assertEquals(stepWhere(t, is("katha/query/started", "1")).cause, invalidate.seq);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("8: a recovery fetch the debugger caused (skip, commit) has no cause and runs on its started", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    yield* loadUser(t, "1", "Ada");
+    t.dbg.put({ id: "devtools/skipToggled", data: { seq: t.seqOf(is("katha/query/success")) } });
+    yield* settle(() => t.server.calls.length === 2);
+    yield* t.server.respond("1", { name: "Ada 2" });
+    yield* settle(() => t.shown()?.data?.name === "Ada 2");
+    yield* settle(() => t.steps() === 5);
+    // No action produced the skipped state, so the refetch has no cause.
+    const started = stepWhere(t, is("katha/query/started", "1"));
+    assertEquals(started.cause, undefined);
+    assertEquals(stepWhere(t, is("katha/query/success", "1")).cause, undefined);
+    yield* settle(() => runsOf(t, "query")[1]?.[2] === "completed");
+    assertEquals(runsOf(t, "query")[1], ["katha/query/started", "tt-user:1", "completed"]);
+    assertEquals(handlerRuns(t.dbg.getState())[1].triggerSeq, started.seq);
+
+    // Commit at a loading step: restored, then refetched, also without a cause.
+    yield* t.jump(t.seqOf(is("katha/query/started")));
+    t.dbg.put({ id: "devtools/committed" });
+    yield* settle(() => t.server.calls.length === 3);
+    yield* t.server.respond("1", { name: "Ada 3" });
+    yield* settle(() => t.shown()?.data?.name === "Ada 3");
+    yield* settle(() => stepWhere(t, is("katha/query/success", "1")).action !== undefined);
+    assertEquals(stepWhere(t, is("katha/query/started", "1")).cause, undefined);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("8: a leading mutation's dropped trigger is a dropped run", () =>
+  Effect.gen(function* () {
+    const server = makeServer();
+    const user = defineQuery("tt-lead-user", (s: AppState) =>
+      s.nav.userId === null ? null : { key: s.nav.userId, fetch: server.fetch(s.nav.userId) },
+    );
+    const save = defineMutation("tt-lead-save", {
+      query: user,
+      concurrency: "leading",
+      run: (name: string) => server.write(name),
+    });
+    const devtools = makeDevtools();
+    const store = yield* makeStore(
+      devtools.instrument<AppState, AppAction, never>({
+        initialState,
+        reduce,
+        process: (ctx) =>
+          Effect.gen(function* () {
+            yield* user.process(ctx);
+            yield* save.process(ctx);
+          }),
+      }),
+    );
+    const runs = () =>
+      handlerRuns(devtools.handle.getState()).map((r) => [r.kind, r.label, r.status]);
+    yield* quiet;
+    store.handle.put(save.makeAction("a"));
+    yield* settle(() => server.writes.length === 1);
+    store.handle.put(save.makeAction("b")); // busy: dropped
+    yield* settle(() => runs().length === 2);
+    yield* server.ack;
+    yield* settle(() => runs()[0]?.[2] === "completed");
+    assertEquals(runs(), [
+      ["mutation", "tt-lead-save", "completed"],
+      ["mutation", "tt-lead-save", "dropped"],
+    ]);
+    assertEquals(server.writes, ["a"]);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("8: without a debugger, fetches and mutation runs carry no trigger", () =>
+  Effect.gen(function* () {
+    // What a fetch and a mutation run see of CurrentTrigger: nothing is
+    // provided when no tracer is installed.
+    const seen: (Action | undefined)[] = [];
+    const peek = CurrentTrigger.pipe(Effect.tap((a) => Effect.sync(() => seen.push(a))));
+    const user = defineQuery("tt-plain-user", (s: AppState) =>
+      s.nav.userId === null ? null : { key: s.nav.userId, fetch: Effect.as(peek, { name: "Ada" }) },
+    );
+    const save = defineMutation("tt-plain-save", {
+      query: user,
+      run: (_name: string) => Effect.asVoid(peek),
+    });
+    const store = yield* makeStore<AppState, AppAction, never>({
+      initialState,
+      reduce,
+      process: (ctx) =>
+        Effect.gen(function* () {
+          yield* user.process(ctx);
+          yield* save.process(ctx);
+        }),
+    });
+    yield* quiet;
+    store.handle.put({ id: "nav/select", data: "1" });
+    yield* settle(() => user.select(store.handle.getState())?.status === "success");
+    store.handle.put(save.makeAction("Bob"));
+    yield* settle(() => save.select(store.handle.getState()).status === "success");
+    yield* quiet;
+    // The fetch, the mutation, and the refetch its success caused.
+    assertEquals(seen, [undefined, undefined, undefined]);
+  }).pipe(Effect.scoped, Effect.runPromise));

@@ -37,7 +37,7 @@ import {
   requireQuery,
 } from "./query-registry.ts";
 import type { Reducer } from "./reducer.ts";
-import { withTriggerIfTraced } from "./trace.ts";
+import { CurrentHandlerTracer, forkReported, type HandlerOutcome, withTrigger } from "./trace.ts";
 import type { Action, ActionOf, StoreContext } from "./types.ts";
 
 // ---------------------------------------------------------------------------
@@ -862,8 +862,11 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
 
   const process = <A extends Action>(ctx: StoreContext<S, A>) =>
     Effect.gen(function* () {
+      // Read once: a process's environment is fixed when it starts. Unset
+      // (no debugger), nothing below costs more than this read.
+      const tracer = yield* CurrentHandlerTracer;
       // Keyed by entry key alone: this map is per query, so the name is implied.
-      const inflight = yield* Ref.make(new Map<string, Fiber.Fiber<void, never>>());
+      const inflight = yield* Ref.make(new Map<string, Fiber.Fiber<HandlerOutcome, never>>());
       // Keys whose last fetch interrupted itself: it reports nothing, so its
       // entry keeps `isFetching`. Not orphans — refetching them on every state
       // change would retry a fetch that gave up. Cleared on the next fetch.
@@ -884,10 +887,12 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
 
       // Scoped per fetch: a resource the fetch acquires is released when the
       // fetch ends, not held in the store's scope until the store closes.
+      // Returns how the fetch ended, for the debugger's process monitor.
       const doFetch = (key: string, fetchEffect: Effect.Effect<T, unknown, R>) =>
         Effect.gen(function* () {
           const exit = yield* fetchEffect.pipe(Effect.scoped, Effect.exit);
-          if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) abandoned.add(key);
+          const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
+          if (interrupted) abandoned.add(key);
 
           yield* reportExit(
             exit,
@@ -902,7 +907,36 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
                 yield* put({ id: QueryActionId.error, data: { query: name, key, error } });
               }),
           );
+          const outcome: HandlerOutcome = Exit.isSuccess(exit)
+            ? "completed"
+            : interrupted
+              ? "interrupted"
+              : "failed";
+          return outcome;
         }).pipe(Effect.ensuring(removeFromInflight(key)));
+
+      // With a debugger, each fetch is a handler run of kind `query`,
+      // triggered by the reconcile's cause or, with none, by its `started`.
+      const forkFetch = (
+        key: string,
+        fetchEffect: Effect.Effect<T, unknown, R>,
+        started: QueriesAction,
+        cause: Action | undefined,
+      ) => {
+        const fork = Effect.forkScoped(doFetch(key, fetchEffect));
+        if (tracer === undefined) return fork;
+        return forkReported(
+          tracer,
+          { kind: "query", trigger: cause ?? started, label: `${name}:${key}` },
+          fork,
+          (exit) =>
+            Exit.isSuccess(exit)
+              ? exit.value
+              : Cause.hasInterruptsOnly(exit.cause)
+                ? "interrupted"
+                : "failed",
+        );
+      };
 
       /**
        * Reconciler. An entry is "fresh" when it exists and is not stale.
@@ -925,9 +959,9 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
        */
       // The stream is only a trigger: a streamed snapshot may predate this
       // fiber's own `started` puts, so decide on the latest state instead.
-      const reconcile = () =>
+      // `cause` is the action that produced `state`, when a debugger knows it.
+      const reconcile = (state: S, cause?: Action) =>
         Effect.gen(function* () {
-          const state = yield* ctx.select();
           const entries = normalise(derive(state));
           const currentInflight = yield* Ref.get(inflight);
 
@@ -960,9 +994,13 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
 
             // `started` is put here, not in the fetch fiber, so every state
             // this reconciler sees afterwards already has the loading entry.
-            yield* put({ id: QueryActionId.started, data: { query: name, key } });
+            const started: QueriesAction = {
+              id: QueryActionId.started,
+              data: { query: name, key },
+            };
+            yield* put(started);
             abandoned.delete(key);
-            const fiber = yield* Effect.forkScoped(doFetch(key, entry.fetch));
+            const fiber = yield* forkFetch(key, entry.fetch, started, cause);
             yield* Ref.update(inflight, (m) => new Map(m).set(key, fiber));
           }
         });
@@ -973,8 +1011,24 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
       // keeps throwing logs once, then again only after a reconcile succeeds
       // or the failure changes.
       const isolateReconcile = isolateDeduped(`Query ${name} reconcile failed`);
+      const causeOf = tracer?.causeOf;
+      // With a debugger, reconcile under the action that produced the state
+      // it acts on, so `started` — and, through the forked fetch, `success` /
+      // `error` — link back to it. The state changes still decide *when*: some
+      // reach processes with no transition (going live, a skip, a restore),
+      // and those have no cause.
+      const next =
+        causeOf === undefined
+          ? () => Effect.flatMap(ctx.select(), (state) => reconcile(state))
+          : () =>
+              Effect.flatMap(ctx.select(), (state) => {
+                const cause = causeOf(state);
+                return cause === undefined
+                  ? reconcile(state)
+                  : withTrigger(cause)(reconcile(state, cause));
+              });
       yield* SubscriptionRef.changes(ctx.state).pipe(
-        Stream.runForEach(() => isolateReconcile(reconcile())),
+        Stream.runForEach(() => isolateReconcile(next())),
         Effect.forkScoped,
       );
     });
@@ -1025,10 +1079,13 @@ const onMutationRun = <S, A extends Action, R>(
   ctx: StoreContext<S, A>,
   name: string,
   concurrency: "every" | "leading",
-  handler: (variables: unknown, state: S) => Effect.Effect<void, never, R>,
+  handler: (variables: unknown, state: S) => Effect.Effect<HandlerOutcome, never, R>,
 ): Effect.Effect<void, never, R | Scope.Scope> =>
   Effect.gen(function* () {
     const queue = yield* PubSub.subscribe(ctx.transitions);
+    // Read once: a process's environment is fixed when it starts.
+    const tracer = yield* CurrentHandlerTracer;
+    const label = `Mutation ${name} handler failed`;
     let inflight: Fiber.Fiber<void> | null = null;
     yield* Effect.forkScoped(
       Effect.forever(
@@ -1036,12 +1093,34 @@ const onMutationRun = <S, A extends Action, R>(
           const { action, state } = yield* PubSub.take(queue);
           if (!isRunOf(action, name)) return;
           if (concurrency === "leading" && inflight !== null) {
-            if (inflight.pollUnsafe() === undefined) return; // still running — drop this trigger
+            if (inflight.pollUnsafe() === undefined) {
+              // Still running: drop this trigger.
+              tracer?.emit({
+                type: "dropped",
+                id: tracer.nextId(),
+                kind: "mutation",
+                trigger: action,
+                label: name,
+              });
+              return;
+            }
           }
-          inflight = yield* forkHandler(`Mutation ${name} handler failed`, () =>
-            // Run under its trigger so the debugger links the mutation's
-            // started / success / error puts back to the run action.
-            handler(action.data.variables, state).pipe(withTriggerIfTraced(action)),
+          if (tracer === undefined) {
+            inflight = yield* forkHandler(label, () => handler(action.data.variables, state));
+            return;
+          }
+          // With a debugger: run under its trigger, so the mutation's started /
+          // success / error puts link back to the run action, and report the
+          // run. A handler that dies before reporting is isolated: failed.
+          let outcome: HandlerOutcome = "failed";
+          const recorded = Effect.map(handler(action.data.variables, state), (o) => {
+            outcome = o;
+          });
+          inflight = yield* forkReported(
+            tracer,
+            { kind: "mutation", trigger: action, label: name },
+            forkHandler(label, () => withTrigger(action)(recorded)),
+            (exit) => (Exit.isFailure(exit) ? "interrupted" : outcome),
           );
         }),
       ),
@@ -1366,6 +1445,12 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
               yield* put({ id: MutationActionId.error, data: { name, intentId, error } });
             }),
         );
+        // How the run ended, for the debugger's process monitor.
+        return Exit.isSuccess(exit)
+          ? "completed"
+          : Cause.hasInterruptsOnly(exit.cause)
+            ? "interrupted"
+            : "failed";
       });
 
     return onMutationRun(ctx, name, config.concurrency ?? "every", (variables, state) =>
