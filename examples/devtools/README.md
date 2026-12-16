@@ -1,8 +1,14 @@
 # katha devtools demo
 
 A todo list, a fruit search and a favourites list wired through
-`makeDevtools().instrument(...)`, with the `<katha-devtools>` panel docked at
-the bottom. The search and favourites use `katha/query`: the search is a query
+`makeDevtools().instrument(...)`, with two panels: the store debugger
+`<katha-devtools>` (toggle bottom-right, docked at the bottom) and the query
+cache `<query-devtools>` (toggle top-left, docked at the top). Each owns an
+edge, so both can be open at once.
+
+![Both panels open](../../docs/devtools-panels-both.png)
+
+The search and favourites use `katha/query`: the search is a query
 keyed by its text (every text is fetched once and cached), favourites are a
 second query changed by an optimistic mutation.
 
@@ -23,6 +29,9 @@ port). Things to try:
 - jump back to a loading or failed step: the store shows it, but nothing
   refetches. A fetch landing while you travel is recorded and shown when you
   go live. A star clicked while travelling is held until you go live;
+- open the query cache (top-left toggle): every search text is an entry under
+  `fruitSearch`, favourites under `favourites`. Select one to see its data;
+  Invalidate refetches it, and the debugger logs the `katha/query/…` actions;
 - add a todo (a three-deep saga chain: added → saved → notice → cleared),
   select a step and open the Trace tab, skip a `todos/added`, play history
   back with ▶, ←/→ to step, Esc to go live, export and re-import the session.
@@ -44,4 +53,4 @@ member without a `name`, it is never published (JSR) and the npm build
 
 Set `devtoolsEnabled` in the Boot section of `app.ts` to `false` to run the
 same app without devtools: they are created and attached only when enabled,
-and the panel is loaded as a separate chunk only then.
+and both panels are separate chunks, loaded only then.
