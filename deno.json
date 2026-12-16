@@ -14,7 +14,8 @@
     "./react": "./src/react.ts",
     "./query": "./src/query.ts",
     "./query-devtools": "./src/query-devtools.ts",
-    "./devtools": "./src/devtools.ts"
+    "./devtools": "./src/devtools.ts",
+    "./devtools-panel": "./src/devtools-panel.ts"
   },
   "publish": {
     "include": ["src/", "LICENSE", "README.md", "CHANGELOG.md", "deno.json"]

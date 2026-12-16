@@ -1,0 +1,265 @@
+/// <reference lib="deno.ns" />
+
+import { Window } from "happy-dom";
+
+// A minimal DOM before Lit loads — it reads these globals at import time.
+const win = new Window();
+Object.assign(globalThis, {
+  window: win,
+  document: win.document,
+  navigator: win.navigator,
+  HTMLElement: win.HTMLElement,
+  customElements: win.customElements,
+});
+
+import { assert, assertEquals } from "@std/assert";
+import { Effect } from "effect";
+import type { DevtoolsAction, DevtoolsState } from "../src/devtools.ts";
+import { makeDevtools, makeDevtoolsReducer, makeDevtoolsState } from "../src/devtools.ts";
+import {
+  ancestorsOf,
+  chainOf,
+  filterSteps,
+  flattenTree,
+  formatDelta,
+  formatDuration,
+  labelCounts,
+  makePanelProcess,
+  makePanelState,
+  type PanelAction,
+  type PanelState,
+  parseAction,
+  parseSession,
+  pathKey,
+  playbackTick,
+  previewValue,
+  reducePanel,
+  roleIn,
+  stepLabel,
+  traceTree,
+} from "../src/devtools/panel.ts";
+import { makeStore } from "../src/makeStore.ts";
+import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
+
+const sanitize = { sanitizeResources: false, sanitizeOps: false };
+
+type H = DevtoolsState<State, TestAction>;
+type DA = DevtoolsAction<State, TestAction>;
+
+const step = makeDevtoolsReducer<State, TestAction>(reduce);
+const run = (h: H, ...actions: DA[]): H => actions.reduce((acc, a) => step(acc, a) ?? acc, h);
+
+/** Record `action`, optionally put by `trigger`'s handler, at time `at`. */
+const rec = (h: H, action: TestAction, at: number, trigger?: TestAction): H =>
+  run(h, {
+    id: "devtools/recorded",
+    data: {
+      action,
+      state: reduce(h.states.at(-1) ?? h.base, action),
+      at,
+      source: trigger ? "process" : "handle",
+      ...(trigger && { trigger }),
+    },
+  });
+
+/**
+ * #1 inc (ui) → #2 dec → #4 reset; #1 → #3 inc; #5 dec (ui, unrelated).
+ */
+const makeHistory = (): H => {
+  const a1: TestAction = { id: "inc" };
+  const a2: TestAction = { id: "dec" };
+  const a3: TestAction = { id: "inc" };
+  const a4: TestAction = { id: "reset" };
+  const a5: TestAction = { id: "dec" };
+  let h = makeDevtoolsState<State, TestAction>({ count: 0 });
+  h = rec(h, a1, 1000);
+  h = rec(h, a2, 1010, a1);
+  h = rec(h, a3, 1012, a1);
+  h = rec(h, a4, 1500, a2);
+  h = rec(h, a5, 3000);
+  return h;
+};
+
+Deno.test("stepLabel and labelCounts", () => {
+  const h = run(makeHistory(), {
+    id: "devtools/stateSet",
+    data: { state: { count: 9 }, label: "edited", at: 4000 },
+  });
+  assertEquals(h.steps.map(stepLabel), ["inc", "dec", "inc", "reset", "dec", "edited"]);
+  assertEquals(labelCounts(h.steps), [
+    { label: "inc", count: 2 },
+    { label: "dec", count: 2 },
+    { label: "reset", count: 1 },
+    { label: "edited", count: 1 },
+  ]);
+  assertEquals(
+    stepLabel({ kind: "set", seq: 1, at: 0, state: {}, label: "paused", count: 3 }),
+    "paused (3 actions)",
+  );
+});
+
+Deno.test("filterSteps by text and hidden labels", () => {
+  const h = makeHistory();
+  const seqs = (text: string, hidden: string[] = []) =>
+    filterSteps(h.steps, text, hidden).map((s) => s.seq);
+  assertEquals(seqs(""), [1, 2, 3, 4, 5]);
+  assertEquals(seqs("DE"), [2, 5]);
+  assertEquals(seqs("  inc "), [1, 3]);
+  assertEquals(seqs("", ["inc", "dec"]), [4]);
+  assertEquals(seqs("e", ["reset"]), [2, 5]);
+});
+
+Deno.test("ancestors, chains and roles", () => {
+  const h = makeHistory();
+  assertEquals(ancestorsOf(h, 4), [2, 1]);
+  assertEquals(ancestorsOf(h, 1), []);
+  assertEquals(chainOf(h, 1), { ancestors: [], effects: [2, 3, 4] });
+  assertEquals(chainOf(h, 2), { ancestors: [1], effects: [4] });
+  const chain = chainOf(h, 2);
+  assertEquals(
+    [1, 2, 3, 4, 5].map((s) => roleIn(chain, 2, s)),
+    ["ancestor", "selected", "none", "effect", "none"],
+  );
+});
+
+Deno.test("traceTree draws the whole causal tree from the root trigger", () => {
+  const h = makeHistory();
+  const rows = traceTree(h, 4).map((r) => [r.seq, r.depth, r.role, r.source]);
+  assertEquals(rows, [
+    [1, 0, "ancestor", "handle"],
+    [2, 1, "ancestor", "process"],
+    [4, 2, "selected", "process"],
+    [3, 1, "none", "process"],
+  ]);
+  assertEquals(
+    traceTree(h, 5).map((r) => r.seq),
+    [5],
+  );
+  assertEquals(traceTree(h, 99), []);
+});
+
+Deno.test("flattenTree expands to autoDepth and flips toggled nodes", () => {
+  const value = { todos: [{ text: "a" }], n: 1 };
+  const rows = (toggled: string[], depth = 1) =>
+    flattenTree(value, new Set(toggled), depth).map(
+      (r) => `${"  ".repeat(r.depth)}${r.name ?? "$"}${r.expanded ? "" : `=${r.preview}`}`,
+    );
+  assertEquals(rows([]), ["$", "  todos=Array(1)", "  n=1"]);
+  assertEquals(rows([pathKey(["todos"])]), ["$", "  todos", "    0={text}", "  n=1"]);
+  assertEquals(rows([], 3), ["$", "  todos", "    0", '      text="a"', "  n=1"]);
+  // Toggling a node that is open by default closes it.
+  assertEquals(rows([pathKey(["todos"])], 3), ["$", "  todos=Array(1)", "  n=1"]);
+  // Empty containers aren't expandable.
+  assertEquals(flattenTree({}, new Set())[0].expandable, false);
+});
+
+Deno.test("previewValue and durations", () => {
+  assertEquals(previewValue("hi"), '"hi"');
+  assertEquals(previewValue(null), "null");
+  assertEquals(previewValue([1, 2]), "Array(2)");
+  assertEquals(previewValue({ a: 1, b: 2 }), "{a, b}");
+  assertEquals(previewValue("x".repeat(100), 10), `"xxxxxxxx…`);
+  assertEquals(formatDuration(12.4), "12ms");
+  assertEquals(formatDuration(1250), "1.25s");
+  assertEquals(formatDuration(125_000), "2m 05s");
+  assertEquals(formatDelta(1010, 1000), "+10ms");
+  assertEquals(formatDelta(1010, undefined), "");
+});
+
+Deno.test("parseAction and parseSession validate shape", () => {
+  assertEquals(parseAction('{"id":"inc"}'), { ok: true, value: { id: "inc" } });
+  assertEquals(parseAction('{"data":1}').ok, false);
+  assertEquals(parseAction("{nope").ok, false);
+  const session = { version: 1 as const, base: { count: 0 }, steps: [], skipped: [] };
+  assertEquals(parseSession(JSON.stringify(session)), { ok: true, value: session });
+  assertEquals(parseSession('{"version":2,"steps":[],"skipped":[]}').ok, false);
+});
+
+Deno.test("playbackTick starts at the first step, steps, then stops", () => {
+  const h = makeHistory();
+  assertEquals(playbackTick(h, true), { id: "devtools/jumped", data: { seq: 1 } });
+  assertEquals(playbackTick(h, false), "stop");
+  const travelling = run(h, { id: "devtools/jumped", data: { seq: 3 } });
+  assertEquals(playbackTick(travelling, false), { id: "devtools/stepped", data: { by: 1 } });
+  const atEnd = run(travelling, { id: "devtools/stepped", data: { by: 2 } });
+  assertEquals(playbackTick(atEnd, false), "stop");
+});
+
+Deno.test("reducePanel", () => {
+  const go = (s: PanelState, ...as: PanelAction[]) => as.reduce((acc, a) => reducePanel(acc, a) ?? acc, s);
+  const s = go(
+    makePanelState(),
+    { id: "panel/toggled" },
+    { id: "panel/selected", data: { seq: 3 } },
+    { id: "panel/nodeToggled", data: { key: "a" } },
+    { id: "panel/labelToggled", data: { label: "inc" } },
+    { id: "panel/labelToggled", data: { label: "dec" } },
+    { id: "panel/labelToggled", data: { label: "inc" } },
+  );
+  assertEquals([s.open, s.selected, s.toggled, s.hidden], [true, 3, ["a"], ["dec"]]);
+  // A tab switch resets tree toggles; playing follows the cursor.
+  const t = go(s, { id: "panel/tabSet", data: { tab: "state" } }, {
+    id: "panel/playSet",
+    data: { playing: true },
+  });
+  assertEquals([t.tab, t.toggled, t.playing, t.selected], ["state", [], true, null]);
+  // Closing the panel stops playback.
+  assertEquals(go(t, { id: "panel/toggled" }).playing, false);
+  assertEquals(reducePanel(t, { id: "panel/playSet", data: { playing: true } }), undefined);
+});
+
+Deno.test("the playback process steps the debugger to live, then stops", () =>
+  Effect.gen(function* () {
+    const devtools = makeDevtools<State, TestAction>();
+    const app = yield* makeStore(
+      devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
+    );
+    for (let i = 0; i < 4; i++) app.handle.put({ id: "inc" });
+    yield* settle(() => devtools.handle.getState().steps.length === 4);
+
+    const panel = yield* makeStore({
+      initialState: { ...makePanelState(), speed: 50 },
+      reduce: reducePanel,
+      process: makePanelProcess(devtools.handle),
+    });
+    const seen: number[] = [];
+    app.handle.subscribe((s) => seen.push(s.count));
+    panel.handle.put({ id: "panel/playSet", data: { playing: true } });
+    yield* settle(() => panel.handle.getState().playing);
+    yield* settle(() => !panel.handle.getState().playing);
+    assertEquals(devtools.handle.getState().cursor, null);
+    // It replayed from the first step up to live.
+    assert(seen.includes(1) && seen.at(-1) === 4, `seen ${seen}`);
+  }).pipe(Effect.scoped, Effect.runPromise),
+);
+
+Deno.test({
+  name: "<katha-devtools> renders the log and inspector",
+  ...sanitize,
+  fn: () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => import("../src/devtools-panel.ts"));
+      const devtools = makeDevtools<State, TestAction>();
+      const app = yield* makeStore(
+        devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
+      );
+      app.handle.put({ id: "inc" });
+      app.handle.put({ id: "dec" });
+      yield* settle(() => devtools.handle.getState().steps.length === 2);
+
+      const el = document.createElement("katha-devtools");
+      el.setAttribute("open", "");
+      el.devtools = devtools.handle as unknown as typeof el.devtools;
+      el.store = app.handle as unknown as typeof el.store;
+      document.body.appendChild(el);
+      yield* Effect.promise(() => el.updateComplete);
+      yield* settle(() => (el.shadowRoot?.querySelectorAll(".row").length ?? 0) === 2);
+
+      const root = el.shadowRoot as ShadowRoot;
+      const labels = [...root.querySelectorAll(".row .label")].map((n) => n.textContent);
+      assertEquals(labels, ["inc", "dec"]);
+      assertEquals(root.querySelector(".insp-head .label")?.textContent, "dec");
+      assert(root.querySelector(".badge.live"));
+      el.remove();
+    }).pipe(Effect.scoped, Effect.runPromise),
+});
