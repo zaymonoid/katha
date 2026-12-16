@@ -46,6 +46,31 @@ export {
 export type { Devtools, DevtoolsOptions } from "./devtools/instrument.ts";
 export { makeDevtools, OVERRIDE } from "./devtools/instrument.ts";
 export type {
+  ExtensionMessage,
+  Inbound,
+  KathaMeta,
+  LiftedState,
+  Outbound,
+  PerformAction,
+  ReduxAction,
+  ReduxDevtoolsConnection,
+  ReduxDevtoolsExtension,
+  ReduxDevtoolsOptions,
+} from "./devtools/redux-extension.ts";
+export {
+  connectReduxDevtools,
+  fromExtensionMessage,
+  fromLiftedState,
+  fromReduxAction,
+  INIT_TYPE,
+  parseActionString,
+  planSync,
+  SET_TYPE,
+  seqOfActionId,
+  toLiftedState,
+  toReduxAction,
+} from "./devtools/redux-extension.ts";
+export type {
   HandlerEvent,
   HandlerKind,
   HandlerOutcome,
