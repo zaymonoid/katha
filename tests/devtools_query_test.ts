@@ -318,7 +318,7 @@ Deno.test("3: a mutation's result landing while travelling settles on going live
     yield* settle(() =>
       t.dbg
         .getState()
-        .steps.some((s) => s.kind === "action" && s.action.id === "katha/mutation/success"),
+        .steps.some((s) => s.kind === "action" && s.action.id === "katha/query/mutation/success"),
     );
     yield* quiet;
     // The success soft-invalidates, but the reconciler is held: no refetch yet.
@@ -400,7 +400,7 @@ Deno.test("5: a past state with a pending intent renders its overlay from the li
     yield* t.server.respond("1", { name: "Bob" });
     yield* settle(() => t.app.getState().queries.overlays.length === 0);
 
-    yield* t.jump(t.seqOf(is("katha/mutation/started")));
+    yield* t.jump(t.seqOf(is("katha/query/mutation/started")));
     // The cache at that step still holds Ada; the overlay function (registered
     // on the query, not in state) folds Bob over it.
     assertEquals(t.app.getState().queries.cache["tt-user"]?.["1"]?.data, { name: "Ada" });
@@ -633,7 +633,7 @@ Deno.test("8: the refetch after a mutation links to its success; the run is a mu
     t.app.put(t.rename.makeAction("Bob"));
     yield* settle(() => t.server.writes.length === 1);
     yield* settle(() => runsOf(t, "mutation").length === 1);
-    assertEquals(runsOf(t, "mutation"), [["katha/mutation/run", "tt-rename", "running"]]);
+    assertEquals(runsOf(t, "mutation"), [["katha/query/mutation/run", "tt-rename", "running"]]);
 
     yield* t.server.ack;
     yield* settle(() => t.server.calls.length === 2);
@@ -641,17 +641,17 @@ Deno.test("8: the refetch after a mutation links to its success; the run is a mu
     yield* settle(() => t.app.getState().queries.overlays.length === 0);
     yield* settle(() => t.steps() === 8);
 
-    const run = stepWhere(t, is("katha/mutation/run"));
-    const success = stepWhere(t, is("katha/mutation/success"));
-    assertEquals(stepWhere(t, is("katha/mutation/started")).cause, run.seq);
+    const run = stepWhere(t, is("katha/query/mutation/run"));
+    const success = stepWhere(t, is("katha/query/mutation/success"));
+    assertEquals(stepWhere(t, is("katha/query/mutation/started")).cause, run.seq);
     assertEquals(success.cause, run.seq);
     assertEquals(stepWhere(t, is("katha/query/started", "1")).cause, success.seq);
     assertEquals(stepWhere(t, is("katha/query/success", "1")).cause, success.seq);
     yield* settle(() => runsOf(t, "query")[1]?.[2] === "completed");
-    assertEquals(runsOf(t, "mutation"), [["katha/mutation/run", "tt-rename", "completed"]]);
+    assertEquals(runsOf(t, "mutation"), [["katha/query/mutation/run", "tt-rename", "completed"]]);
     assertEquals(runsOf(t, "query"), [
       ["nav/select", "tt-user:1", "completed"],
-      ["katha/mutation/success", "tt-user:1", "completed"],
+      ["katha/query/mutation/success", "tt-user:1", "completed"],
     ]);
   }).pipe(Effect.scoped, Effect.runPromise));
 

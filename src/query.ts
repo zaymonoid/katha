@@ -168,10 +168,10 @@ export const QueryActionId = {
 
 /** Ids of the mutation actions. `run` is the trigger a definition's `makeAction(variables)` builds. */
 export const MutationActionId = {
-  run: "katha/mutation/run",
-  started: "katha/mutation/started",
-  success: "katha/mutation/success",
-  error: "katha/mutation/error",
+  run: "katha/query/mutation/run",
+  started: "katha/query/mutation/started",
+  success: "katha/query/mutation/success",
+  error: "katha/query/mutation/error",
 } as const;
 
 /**
@@ -1068,7 +1068,7 @@ const isRunOf = (action: Action, name: string): action is MutationRunAction<stri
  * concurrency policy. The handler gets the state the run action's own
  * reduction produced — not the store's current state, which by the time the
  * fiber runs may already reflect later actions (the user navigating away).
- * Every mutation shares the `katha/mutation/run` id and is told apart by
+ * Every mutation shares the `katha/query/mutation/run` id and is told apart by
  * `data.name`, so matching happens on the payload here rather than
  * through `takeEvery` / `takeLeading` — those match on id alone, and a
  * `"leading"` gate over the shared id would block unrelated mutations. If a
@@ -1271,7 +1271,7 @@ export const resolveTargets = <V>(
 
 interface MutationConfigBase<V, R = never> {
   /**
-   * The mutation effect. Its success value is unused; failures and defects alike become `katha/mutation/error`.
+   * The mutation effect. Its success value is unused; failures and defects alike become `katha/query/mutation/error`.
    * What it requires (`R`) becomes a requirement of the mutation's `process`. Each run gets a scope of its own.
    */
   readonly run: (variables: V) => Effect.Effect<unknown, unknown, R>;

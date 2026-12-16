@@ -66,7 +66,7 @@ The UI keeps running while you travel, so its puts reach the store.
 - An **invalidation** is recorded, folded onto live history and held. The store still shows the
   cursor. On going live the reconciler sees the entry gone and refetches. Test:
   `3: an invalidation put while travelling refetches only on going live`.
-- A **mutation** (`katha/mutation/run`) is also held. The click shows nothing: no write goes out, no
+- A **mutation** (`katha/query/mutation/run`) is also held. The click shows nothing: no write goes out, no
   optimistic overlay appears and the status stays `idle`. On going live the run is released, the write
   goes out, the overlay appears, and success then refetches. Test:
   `currently: a mutation triggered while travelling does nothing visible, then runs on going live`.

@@ -123,10 +123,15 @@ Deno.test("labelGroups: longest shared prefix on / boundaries", () => {
   ]);
   assertEquals(prefixes(["katha/query/started", "katha/query/success"]), ["katha/query/"]);
   // A shorter prefix covering more labels is its own group.
-  assertEquals(prefixes(["katha/query/started", "katha/mutation/started", "katha/query/success"]), [
-    "katha/",
-    "katha/query/",
+  assertEquals(prefixes(["app/query/started", "app/mutation/started", "app/query/success"]), [
+    "app/",
+    "app/query/",
   ]);
+  // Mutations sit under katha/query/: one katha/query/* group covers both, mutations nest inside.
+  assertEquals(
+    prefixes(["katha/query/started", "katha/query/mutation/run", "katha/query/mutation/started"]),
+    ["katha/query/", "katha/query/mutation/"],
+  );
   // Segments, not characters: no `to*` for `todos/a` and `topics/b`.
   assertEquals(prefixes(["todos/a", "topics/b", "inc", "dec"]), []);
   // A label equal to a prefix's stem isn't under it.

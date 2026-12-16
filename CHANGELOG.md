@@ -8,6 +8,12 @@ All notable changes to katha are recorded here. The format follows
 
 ### Changed
 
+- **Breaking:** mutation action ids move under `katha/query/`: `katha/mutation/run`, `started`,
+  `success` and `error` are now `katha/query/mutation/run`, `started`, `success` and `error`, so
+  everything katha/query dispatches shares one prefix. Code using the exported `MutationActionId`
+  constants needs no change; code matching the strings, and saved devtools sessions or logs holding
+  the old ids, do.
+
 - **Breaking:** the devtools share one frame. `@zaymonoid/katha/devtools-shell` adds
   `<katha-devtools-shell>`, a single trigger and docked, resizable, tabbed panel (Alt+Shift+D;
   open state, tab, height and edge persist), and `mountDevtoolsTab`. `mountQueryDevtools({ store })`

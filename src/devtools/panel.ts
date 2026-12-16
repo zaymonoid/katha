@@ -76,8 +76,8 @@ export const isLabelHidden = (hidden: readonly string[], label: string): boolean
  * `todos/added` and `todos/toggled` give `todos/*`. Each group is the longest
  * prefix for its members — `a/b/c/x` and `a/b/c/y` give only `a/b/c/*`, not
  * `a/*` — but a shorter prefix that covers more labels is its own group, so
- * `katha/query/started`, `katha/query/success` and `katha/mutation/started`
- * give `katha/query/*` and `katha/*`.
+ * `app/query/started`, `app/query/success` and `app/mutation/started` give
+ * `app/query/*` and `app/*`.
  */
 export const labelGroups = (labels: readonly string[]): LabelGroup[] => {
   const distinct = [...new Set(labels)];

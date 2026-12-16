@@ -247,7 +247,7 @@ Deno.test("select: output carries only QueryState fields, with or without an ove
       data: { query: "propShape", key: "1", result: 1, dataUpdatedAt: 1 },
     },
     {
-      id: "katha/mutation/started",
+      id: "katha/query/mutation/started",
       data: {
         name: "propShapeAdd",
         intentId: "i1",
@@ -262,7 +262,7 @@ Deno.test("select: output carries only QueryState fields, with or without an ove
       data: { query: "propShape", key: "1", result: 2, dataUpdatedAt: 2 },
     },
     {
-      id: "katha/mutation/success",
+      id: "katha/query/mutation/success",
       data: {
         name: "propShapeAdd",
         intentId: "i1",
@@ -399,7 +399,7 @@ const fuzzWindow = (
   const succeed = (m: (typeof muts)[number]) => {
     m.done = true;
     put({
-      id: "katha/mutation/success",
+      id: "katha/query/mutation/success",
       data: { name: "fuzzIncrement", intentId: m.intentId, invalidations: [target] },
     });
   };
@@ -433,7 +433,7 @@ const fuzzWindow = (
       const intentId = `i${muts.length}`;
       muts.push({ intentId, written: false, done: false });
       put({
-        id: "katha/mutation/started",
+        id: "katha/query/mutation/started",
         data: { name: "fuzzIncrement", intentId, variables: 1, targets: [target], submittedAt: 1 },
       });
     }
@@ -445,7 +445,7 @@ const fuzzWindow = (
     if (op === "mutFail" && allowFail && unwritten !== undefined) {
       unwritten.done = true;
       put({
-        id: "katha/mutation/error",
+        id: "katha/query/mutation/error",
         data: { name: "fuzzIncrement", intentId: unwritten.intentId, error: "denied" },
       });
     }
