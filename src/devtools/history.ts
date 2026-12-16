@@ -128,6 +128,11 @@ export type DevtoolsAction<S, A extends Action> =
         readonly source: Source;
         /** The action whose handler put this one. */
         readonly trigger?: Action;
+        /**
+         * The store held this action rather than reduce it (it was put while
+         * the store showed a past state), so `state` is not its result.
+         */
+        readonly held?: boolean;
       };
     }
   | { readonly id: "devtools/jumped"; readonly data: { readonly seq: number } }
@@ -346,20 +351,45 @@ const reduceHandler = <S, A extends Action>(
 // ---------------------------------------------------------------------------
 
 /**
+ * After an import or a commit, append a `"restored"` step when the store's
+ * `restore` changes the state the store goes live on. Recorded as a step, not
+ * folded in silently, so the panel shows what was reset and why — and
+ * skipping it shows the state as it was.
+ */
+const withRestored = <S, A extends Action>(
+  restore: ((state: S) => S) | undefined,
+  h: DevtoolsState<S, A>,
+  at: number,
+): DevtoolsState<S, A> => {
+  if (restore === undefined) return h;
+  const live = liveState(h);
+  const restored = restore(live);
+  if (restored === live) return h;
+  return append(
+    h,
+    { kind: "set", seq: h.nextSeq, at, state: restored, label: "restored", count: 0 },
+    restored,
+  );
+};
+
+/**
  * The debugger store's reducer, closed over the reducer of the store under
- * debug — which must be pure, since skipping and importing replay it.
+ * debug — which must be pure, since skipping and importing replay it — and
+ * the store's `restore`, if its config has one (`StoreConfig.restore`),
+ * applied to states imported or committed.
  */
 export const makeDevtoolsReducer =
-  <S, A extends Action>(reduce: Reducer<S, A>) =>
+  <S, A extends Action>(reduce: Reducer<S, A>, restore?: (state: S) => S) =>
   (h: DevtoolsState<S, A>, action: DevtoolsAction<S, A>): DevtoolsState<S, A> | undefined => {
     switch (action.id) {
       case "devtools/recorded": {
-        const { action: recorded, at, source, trigger } = action.data;
+        const { action: recorded, at, source, trigger, held } = action.data;
         // While live the store's own reduction is exact. While travelling the
         // store is frozen at the cursor, so fold the action onto live history.
-        const state = isTravelling(h)
-          ? (reduce(liveState(h), recorded) ?? liveState(h))
-          : action.data.state;
+        const state =
+          isTravelling(h) || held
+            ? (reduce(liveState(h), recorded) ?? liveState(h))
+            : action.data.state;
         if (!h.recording) {
           // Collapse into one trailing "paused" step, so the fold stays exact
           // without keeping each action.
@@ -412,7 +442,11 @@ export const makeDevtoolsReducer =
         return refold(reduce, { ...h, skipped }, index);
       }
       case "devtools/committed":
-        return { ...h, base: visibleState(h), steps: [], states: [], skipped: [], cursor: null };
+        return withRestored(
+          restore,
+          { ...h, base: visibleState(h), steps: [], states: [], skipped: [], cursor: null },
+          h.steps[viewedIndex(h)]?.at ?? 0,
+        );
       case "devtools/reverted":
         return { ...h, steps: [], states: [], skipped: [], cursor: null };
       case "devtools/swept": {
@@ -448,7 +482,11 @@ export const makeDevtoolsReducer =
       case "devtools/imported": {
         const { base, steps, skipped } = action.data;
         const nextSeq = steps.reduce((n, s) => Math.max(n, s.seq + 1), 1);
-        return refold(reduce, { ...h, base, steps, skipped, states: [], cursor: null, nextSeq });
+        return withRestored(
+          restore,
+          refold(reduce, { ...h, base, steps, skipped, states: [], cursor: null, nextSeq }),
+          steps.at(-1)?.at ?? 0,
+        );
       }
       case "devtools/handler":
         return reduceHandler(h, action.data.event, action.data.at);

@@ -160,3 +160,65 @@ Deno.test("diff reports changed, added and removed paths, skipping shared subtre
     ["changed todos[0].done", "added todos[1]", "removed gone", "added added"],
   );
 });
+
+// --- Restore ---------------------------------------------------------------
+
+/** A restore that takes back a negative count, as a module would a claim. */
+const clampAtZero = (s: State): State => (s.count < 0 ? { count: 0 } : s);
+const restoring = makeDevtoolsReducer<State, TestAction>(reduce, clampAtZero);
+const runRestoring = (h: H, ...actions: DA[]): H =>
+  actions.reduce((acc, a) => restoring(acc, a) ?? acc, h);
+
+Deno.test("an import the store's restore changes gets a restored step after it", () => {
+  const session = toSession(live(fresh(), { id: "dec" }, { id: "dec" }));
+  const h = runRestoring(fresh(), { id: "devtools/imported", data: session });
+  assertEquals(
+    h.steps.map((s) => (s.kind === "set" ? s.label : s.action.id)),
+    ["dec", "dec", "restored"],
+  );
+  assertEquals(visibleState(h), { count: 0 });
+  // Skipping the restored step shows the state as imported.
+  const restored = h.steps[2].seq;
+  assertEquals(
+    visibleState(runRestoring(h, { id: "devtools/skipToggled", data: { seq: restored } })),
+    { count: -2 },
+  );
+});
+
+Deno.test("an import or commit the restore leaves alone gets no step", () => {
+  const session = toSession(live(fresh(), { id: "inc" }));
+  const h = runRestoring(fresh(), { id: "devtools/imported", data: session });
+  assertEquals(h.steps.length, 1);
+  const committed = runRestoring(h, { id: "devtools/committed" });
+  assertEquals([committed.steps.length, committed.base], [0, { count: 1 }]);
+});
+
+Deno.test("committing at a step the restore changes restores the new base", () => {
+  const h = live(fresh(), { id: "dec" }, { id: "inc" }, { id: "inc" });
+  const at = run(h, { id: "devtools/jumped", data: { seq: 1 } });
+  const committed = runRestoring(at, { id: "devtools/committed" });
+  assertEquals(committed.base, { count: -1 });
+  assertEquals(
+    committed.steps.map((s) => s.kind === "set" && s.label),
+    ["restored"],
+  );
+  assertEquals(visibleState(committed), { count: 0 });
+  assertEquals(committed.cursor, null);
+});
+
+Deno.test("without a restore, import and commit are unchanged", () => {
+  const session = toSession(live(fresh(), { id: "dec" }));
+  const h = run(fresh(), { id: "devtools/imported", data: session });
+  assertEquals([h.steps.length, visibleState(h)], [1, { count: -1 }]);
+});
+
+Deno.test("an action the store held folds onto live history even when recorded live", () => {
+  // Put while the store still showed a past state, recorded after going live:
+  // its transition's state is the held one, not its result.
+  const h = live(fresh(), { id: "inc" }, { id: "inc" });
+  const next = run(h, {
+    id: "devtools/recorded",
+    data: { action: { id: "inc" }, state: { count: 1 }, at: 0, source: "handle", held: true },
+  });
+  assertEquals(visibleState(next), { count: 3 });
+});

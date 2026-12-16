@@ -1,11 +1,11 @@
 /// <reference lib="deno.ns" />
 
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { Context, Effect, Layer, ManagedRuntime, PubSub, Stream, SubscriptionRef } from "effect";
 import { makeDevtools, visibleState, withTrigger } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
 import { createStoreRef } from "../src/ref.ts";
-import type { Store } from "../src/types.ts";
+import type { Store, StoreContext } from "../src/types.ts";
 import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
 
 const setup = <R>(process: Parameters<typeof makeStore<State, TestAction, R>>[0]["process"]) =>
@@ -119,6 +119,97 @@ Deno.test("processes are held while travelling and catch up on going live", () =
     // Released with the state its fold produced, not the held one.
     assertEquals(seen[2], ["inc", 3]);
     yield* settle(() => stateChanges.at(-1) === 3);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+// --- What processes read --------------------------------------------------------
+
+/** A store whose process hands its ctx out, for the test to read and put through. */
+const withProcessCtx = Effect.gen(function* () {
+  let pctx: StoreContext<State, TestAction> | undefined;
+  const t = yield* setup((ctx) => Effect.sync(() => (pctx = ctx)));
+  assert(pctx);
+  return { ...t, pctx };
+});
+
+Deno.test("processes read their own writes while live", () =>
+  Effect.gen(function* () {
+    const { pctx } = yield* withProcessCtx;
+    for (let i = 1; i <= 5; i++) {
+      yield* pctx.put({ id: "inc" });
+      assertEquals((yield* pctx.select()).count, i);
+    }
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("while travelling, processes read the live state and their own puts, never the past", () =>
+  Effect.gen(function* () {
+    const { pctx, dbg, app } = yield* withProcessCtx;
+    app.put({ id: "inc" });
+    app.put({ id: "inc" });
+    app.put({ id: "inc" });
+    yield* settle(() => dbg.getState().steps.length === 3);
+
+    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    yield* settle(() => app.getState().count === 1);
+    assertEquals((yield* pctx.select()).count, 3);
+
+    yield* pctx.put({ id: "dec" }); // the process's own put: read back
+    assertEquals((yield* pctx.select()).count, 2);
+    app.put({ id: "inc" }); // the UI's: held from processes too
+    yield* settle(() => dbg.getState().steps.length === 5);
+    assertEquals((yield* pctx.select()).count, 2);
+    assertEquals(app.getState().count, 1);
+
+    dbg.put({ id: "devtools/live" });
+    yield* settle(() => app.getState().count === 3);
+    assertEquals((yield* pctx.select()).count, 3);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("committing at the cursor ends the hold", () =>
+  Effect.gen(function* () {
+    const { dbg, app, pctx } = yield* withProcessCtx;
+    app.put({ id: "inc" });
+    app.put({ id: "inc" });
+    yield* settle(() => dbg.getState().steps.length === 2);
+    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    yield* settle(() => app.getState().count === 1);
+    // The store already shows the committed state; only the hold changes.
+    dbg.put({ id: "devtools/committed" });
+    yield* settle(() => dbg.getState().steps.length === 0);
+    app.put({ id: "inc" });
+    yield* settle(() => app.getState().count === 2);
+    assertEquals((yield* pctx.select()).count, 2);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("one action object put while held and again live is held only once", () =>
+  Effect.gen(function* () {
+    const seen: number[] = [];
+    const { dbg, app } = yield* setup((ctx) =>
+      Effect.gen(function* () {
+        const q = yield* PubSub.subscribe(ctx.transitions);
+        yield* Effect.forkScoped(
+          Effect.forever(
+            Effect.gen(function* () {
+              const { state } = yield* PubSub.take(q);
+              seen.push(state.count);
+            }),
+          ),
+        );
+      }),
+    );
+    const inc: TestAction = { id: "inc" };
+    app.put(inc);
+    app.put(inc);
+    yield* settle(() => seen.length === 2);
+    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    yield* settle(() => app.getState().count === 1);
+    app.put(inc);
+    yield* settle(() => dbg.getState().steps.length === 3);
+    dbg.put({ id: "devtools/live" });
+    yield* settle(() => seen.length === 3);
+    app.put(inc);
+    yield* settle(() => seen.length === 4);
+    assertEquals(seen, [1, 2, 3, 4]);
+    assertEquals(app.getState().count, 4);
   }).pipe(Effect.scoped, Effect.runPromise));
 
 // --- Attaching through a layer ------------------------------------------------

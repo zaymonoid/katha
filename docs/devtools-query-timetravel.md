@@ -3,7 +3,10 @@
 What happens to the query cache, the reconciler and mutations when the store debugger travels, skips,
 commits and imports, and what should happen. Every behaviour below is pinned by a test in
 [`tests/devtools_query_test.ts`](../tests/devtools_query_test.ts). Tests named `currently: …` pin
-behaviour we believe is wrong.
+behaviour we believe is wrong and haven't fixed.
+
+**Status.** Recommendations 1–3 below are fixed (see [What was fixed](#what-was-fixed)). Sections 1–7
+describe what the spike observed; where a fix changed the outcome, the section says so.
 
 The test app has a `nav.userId` slice, a single-key `user` query derived from it, and a `rename`
 mutation with an optimistic overlay. A fake server answers fetches and writes only when the test says
@@ -21,7 +24,8 @@ so, so every interleaving is deterministic.
   mutations contribute. It is code, registered at definition time, and does not change with the UI.
 - **Processes are held while travelling** (`instrument.ts`): the reconciler and mutation listeners see
   neither the override nor actions put during travel. Those actions are released on going live, each
-  with the state its fold produced.
+  with the state its fold produced. Since the fixes, `select` still reads a process's own writes while
+  travelling, and reads the store itself while live.
 
 Two premises in the brief don't match the code. There is no `useQuery` / `fromQuery` (the UI reads
 `query.select` through `useSelector` / `fromStore`). There is also no time-based staleness
@@ -134,6 +138,11 @@ Also (from reading, not tested): after an import, fetches and mutations still ru
 _previous_ session land on the imported state. A `mutation/success` for an unknown `intentId` leaves
 lifecycle alone but still applies its invalidations.
 
+**Fixed.** The four stuck cases above now recover. Skipping a `query/success` refetches the entry it
+leaves loading (fix 2). A commit at a loading step, an import mid-fetch and an import with a pending
+mutation get a `restored` step, after which the reconciler refetches (fix 3). The tests are renamed
+`6: …` and assert the recovery.
+
 **Right?** Stuck entries are wrong. The debugger can produce states the app can't reach on its own
 ("fetching" with nothing fetching, an intent no handler will settle). The refetch after skipping
 `started` is defensible: the app reacting to the state you made is the Redux DevTools model.
@@ -150,7 +159,7 @@ lifecycle alone but still applies its invalidations.
    ```
 
    I tried this. The whole suite passes, and exactly the stuck-loading `currently:` tests flip. It also
-   covers state restored from storage or SSR. It is _not_ applied, because of the `select` lag below:
+   covers state restored from storage or SSR. The spike didn't apply it, because of the `select` lag below:
    with a lagging `ctx.select`, the reconciler could see the `isFetching` state after the fetch fiber
    has already left `inflight`, and fetch twice. Land the lag fix first.
 2. **A restore hook for what the session can't carry.** Pending intents need the mutation handler that
@@ -182,19 +191,117 @@ Effect-typed data (`Option`, `DateTime`, …) at the Schema codec from research 
   sees afterwards already has the loading entry"). A 30-interleaving sweep didn't produce a double
   fetch, but the invariant isn't guaranteed. **Recommend**, in `instrument.ts`: while live, `select`
   reads the store (`ctx.select()`); while travelling it reads the held state. Rule: _instrumentation
-  must not weaken a process's read-your-writes_.
+  must not weaken a process's read-your-writes_. **Fixed** (fix 1).
 - **Reconciler puts carry no cause.** The refetch after a `mutation/success` is unlinked in the
   panel, because the reconciler reacts to a state change, not under a trigger. Running `reconcile`
   under the triggering transition's action (it could subscribe to `ctx.transitions` instead of
   `ctx.state`) would link `invalidate → started → success` chains.
 
+## What was fixed
+
+### 1. Read-your-writes under the debugger (`instrument.ts`)
+
+The store's reducer keeps the processes' view, `frozen`. It is `undefined` while live and set while
+travelling. Overrides set it in the same reduction as the store's state, because each override now says
+whether it starts or ends travel. Processes' `select`:
+
+- **live**: reads the store (`ctx.select()`), so a put is visible to the next read, exactly as without
+  the debugger;
+- **travelling**: reads the live state as it was when travel began, plus the process's own puts since.
+  Processes never read a past state, and never miss their own write. The UI's puts stay held.
+
+The store's hold now uses the same flag instead of the debugger handle's (asynchronously updated)
+`cursor`. So the store, `select` and the transitions processes receive all switch at one point in the
+reducer. Because of this, a recorded action carries `held: true` when the store held it rather than
+reducing it, and the debugger folds it onto live history even if it is recorded after going live.
+Before, an action put in the gap between `devtools/live` and the override was recorded with the past
+state as its result. `syncStore` also sends an override when only the hold changes: a commit at the
+cursor leaves the store's state as it is but must end the hold.
+
+`ctx.state` and `ctx.transitions` still lag `select`, as they may in any store. Tests:
+`processes read their own writes while live`, `while travelling, processes read the live state and
+their own puts, never the past`, `committing at the cursor ends the hold`, `one action object put while
+held and again live is held only once` (`devtools_instrument_test.ts`). The first two fail on the old
+`instrument.ts`. The existing "processes are held while travelling and catch up on going live" test
+passes unchanged.
+
+### 2. Orphaned fetching entries (`query.ts`, reconciler)
+
+An entry marked `isFetching` with no fiber of this reconciler's behind it counts as stale, so it is
+fetched. Fix 1 makes this safe: a fetch puts its outcome before it leaves `inflight`, and `select` now
+shows that outcome.
+
+**Without the debugger**, an orphan comes from:
+
+- **An initial or hydrated state taken mid-fetch.** Before, it stayed loading forever. Now it is fetched
+  once. That is correct. Test: `process: an initial state claiming a fetch is fetched once`.
+- **A fetch that interrupts itself.** It reports nothing, so its entry keeps `isFetching`. A bare
+  orphan rule would refetch it on every later state change; a probe measured 6 fetches over 5 changes
+  instead of 1. The reconciler therefore remembers such keys (`abandoned`, cleared on the key's next
+  fetch) and does not count them as orphans, so behaviour is exactly as before: stuck until
+  invalidated. Test: `process: a fetch that interrupts itself is not retried …`.
+- **A fetch in flight** is never an orphan: its fiber is in `inflight` until after its outcome is put.
+  Test: `process: a fetch in flight is not taken for an orphan, however often state changes`.
+- **The same query's `process` run twice in one store** (a wiring mistake): each reconciler has its own
+  `inflight`, so each takes the other's fetch for an orphan and can fetch it again, up to 2× the fetches.
+  Before, the second one mostly saw a loading entry and skipped it.
+
+No new per-put work. Each reconcile does one more `Set.has` and property read per derived entry, and
+each fetch one `Exit` check and one `Set.delete`. A benchmark of 20 000 puts against a query deriving
+1, 50 and 200 keys, alternating old and new over 15 rounds, measured medians of 92.0/91.2 ms,
+194.7/194.4 ms and 684.9/668.2 ms (old/new). That is no difference beyond noise.
+
+### 3. Restore (`types.ts`, `history.ts`, `query.ts`)
+
+A store config can now carry `restore?: (state: S) => S`, which turns a state this store's processes
+didn't produce into one they can resume from. `makeStore` ignores it. The debugger applies it to imported
+and committed states. katha/query supplies it:
+
+```ts
+makeStore({ initialState, reduce, process, restore: makeRestoredState });
+```
+
+`makeRestoredQueries(queries)` turns `isFetching` entries into stale ones, keeping their data. It drops
+`pending` intents with their targets made stale, as `mutation/error` does, and turns pending runs into
+errors (`RESTORED_INTERRUPTED`). It keeps `settling` intents, which only wait on the refetch the
+reconciler makes. It returns the same state when nothing is in progress. `makeRestoredState` applies it
+to the `queries` slice.
+
+In the debugger, `makeDevtoolsReducer(reduce, restore)` appends a `set` step labelled `restored` after an
+import or commit when `restore` changes the live state. It is not folded in silently: the panel shows
+what was taken back, and skipping the step shows the state as imported. The step is added in the same
+reduction as the import, so no process ever sees the unrestored state.
+
+**Why on the store config.** The hook is generic and typed by `S`. It describes the store (its reducer
+and processes), not the debugger. It reaches the debugger through `instrument`, which already gets the
+config, so attaching the debugger through `layer` needs no extra wiring. The debugger core never imports
+katha/query. It is also where hydration/SSR would look for it later. Putting it on `makeDevtools`
+options instead would need an untyped `(state: unknown) => unknown`, and a store could not declare it
+once for every tool.
+
+**Limits.** A commit while a fetch is really in flight restores the entry stale, so the reconciler
+interrupts and refetches it: one extra request. Committing is a debugger action, so this is acceptable.
+Skipping a `mutation/success` (not import or commit) still strands its intent, because restoring on a
+skip could not tell a stranded intent from one whose handler is still running. Without `restore` on the
+config, import and commit behave as before, apart from fix 2.
+
+### Sweep
+
+`sweep: …` in `devtools_query_test.ts` runs 30 interleavings of state churn around a fetch landing
+while live, and 30 of a jump into the past before and after a fetch lands, then going live. All 60
+assert exactly one fetch, and the suite passed 8 runs in a row. As in the spike, the sweep also passes
+without fix 1. The lag is real, and the read-your-writes tests show it, but these interleavings don't
+turn it into a double fetch. Fix 1 makes it impossible rather than unlikely.
+
 ## Ranked recommendations
 
-1. **Make `processCtx.select` read-your-writes while live** (`instrument.ts`, a few lines). It is the
+1–3 are done (above); 4–7 remain.
+
+1. ✅ **Make `processCtx.select` read-your-writes while live** (`instrument.ts`, a few lines). It is the
    precondition for 2, and keeps the debugger from changing how processes behave.
-2. **Refetch orphaned `isFetching` entries in the reconciler** (`query.ts`, one line, tried and
+2. ✅ **Refetch orphaned `isFetching` entries in the reconciler** (`query.ts`, one line, tried and
    green). It fixes stuck loading after skip, commit, import and restore.
-3. **Add a restore hook plus `makeRestoredQueries`** for imported and committed states. It fixes
+3. ✅ **Add a restore hook plus `makeRestoredQueries`** for imported and committed states. It fixes
    stranded intents and pending mutations, which (2) can't.
 4. **Freeze or flag app input while travelling.** Show held actions and offer release or discard on
    going live, so mutations don't fire later, out of context.

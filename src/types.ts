@@ -71,6 +71,18 @@ export interface StoreConfig<S, A extends Action, R> {
   readonly initialState: S;
   readonly reduce?: (state: S, action: A) => S | undefined;
   readonly process: Process<S, A, R>;
+  /**
+   * Make a state this store's processes did not produce safe to resume from.
+   * Processes keep memory outside state — in-flight fetches, running
+   * handlers — so a state from elsewhere (a saved session, a commit at a past
+   * step) can claim work is under way that nothing is doing. `restore` takes
+   * back such claims, e.g. `restoreQueries` from `@zaymonoid/katha/query`.
+   * Pure; return the same state when there is nothing to take back.
+   *
+   * `makeStore` never calls it. Tooling does: the debugger (`makeDevtools`)
+   * applies it to the states it imports or commits.
+   */
+  readonly restore?: (state: S) => S;
 }
 
 /** Plain JS handle — no Effect types. Safe for UI code to import and use. */

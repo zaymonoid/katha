@@ -50,6 +50,8 @@ export const OVERRIDE = "@@katha/devtools/override";
 interface Override<S> {
   readonly id: typeof OVERRIDE;
   readonly state: S;
+  /** Whether the store holds at `state` (time travel) or follows live history. */
+  readonly travelling: boolean;
 }
 
 const isOverride = <S>(a: Action): a is Override<S> => a.id === OVERRIDE;
@@ -143,11 +145,33 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
       emit: (event) => ref.put({ id: "devtools/handler", data: { event, at: now() } }),
     };
 
+    // What processes read through `select` while the store is held — the
+    // live state when travel began, plus their own puts since — or
+    // `undefined` while live, when they read the store itself. Set by the
+    // overrides, in the reducer, so it switches in the same reduction as the
+    // store's state: a process never reads a past state, and never misses its
+    // own write.
+    let frozen: { state: S } | undefined;
+    // Whether the store held each action rather than reduce it, in reducer
+    // order — the order the recorder takes their transitions in. (Not keyed
+    // by action: the same object may be put twice, once held and once not.)
+    const heldFlags: boolean[] = [];
+
     const reduce = (state: S, action: A): S | undefined => {
-      if (isOverride<S>(action)) return action.state;
-      // Hold the store at the cursor while travelling.
-      if (isTravelling(ref.getState())) return state;
-      return userReduce(state, action);
+      if (isOverride<S>(action)) {
+        frozen = action.travelling ? (frozen ?? { state }) : undefined;
+        return action.state;
+      }
+      if (frozen === undefined) {
+        const next = userReduce(state, action);
+        heldFlags.push(false);
+        return next;
+      }
+      // Hold the store at the cursor while travelling. A process still reads
+      // its own writes.
+      if (fromProcess.has(action)) frozen.state = userReduce(frozen.state, action) ?? frozen.state;
+      heldFlags.push(true);
+      return state;
     };
 
     const process = (ctx: StoreContext<S, A>) =>
@@ -158,7 +182,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         // Not instrumented itself: this fiber may run under `layer`.
         const debuggerStore = yield* makeStore({
           initialState: makeDevtoolsState<S, A>(config.initialState, options.maxAge),
-          reduce: makeDevtoolsReducer<S, A>(userReduce),
+          reduce: makeDevtoolsReducer<S, A>(userReduce, config.restore),
           process: (dctx) => syncStore(dctx, ctx),
         }).pipe(Effect.provideService(StoreInstrument, identity));
         attach(debuggerStore);
@@ -189,8 +213,8 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
             Effect.gen(function* () {
               const { action, state } = yield* PubSub.take(transitions);
               if (isOverride<S>(action)) {
+                if (action.travelling) return;
                 const h = yield* debuggerStore.select();
-                if (isTravelling(h)) return;
                 // Going live, or a skip / edit while live: catch up, then
                 // show processes the new state (without the override action).
                 yield* release(h);
@@ -199,6 +223,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
               }
               const traced = fromProcess.get(action);
               const source: Source = traced ? "process" : "handle";
+              const wasHeld = heldFlags.shift() === true;
               yield* debuggerStore.put({
                 id: "devtools/recorded",
                 data: {
@@ -207,13 +232,15 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
                   at: now(),
                   source,
                   ...(traced?.trigger && { trigger: traced.trigger }),
+                  ...(wasHeld && { held: true }),
                 },
               });
-              const h = yield* debuggerStore.select();
-              if (isTravelling(h)) {
+              // Processes are held exactly while the store is.
+              if (wasHeld) {
                 held.push(action);
                 return;
               }
+              const h = yield* debuggerStore.select();
               yield* release(h);
               yield* forward(action, state);
             }),
@@ -230,13 +257,19 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         const processCtx: StoreContext<S, A> = {
           transitions: processTransitions,
           state: processState,
-          select: () => SubscriptionRef.get(processState),
+          // Read-your-writes, as without the debugger: the store's own state
+          // while live, the frozen view while travelling. `state` above may
+          // lag it, as a store's state stream may lag its `select`.
+          select: () =>
+            Effect.suspend(() =>
+              frozen === undefined ? ctx.select() : Effect.succeed(frozen.state),
+            ),
           put: tracedPut,
         };
         yield* config.process(processCtx).pipe(withHandlerTracer(tracer));
       });
 
-    return { initialState: config.initialState, reduce, process };
+    return { ...config, reduce, process };
   };
 
   return { handle, instrument, layer: Layer.succeed(StoreInstrument, instrument) };
@@ -252,6 +285,7 @@ const syncStore = <S, A extends Action>(
 ) =>
   Effect.gen(function* () {
     const queue = yield* PubSub.subscribe(dctx.transitions);
+    let shownTravelling = false;
     yield* Effect.forkScoped(
       Effect.forever(
         Effect.gen(function* () {
@@ -261,8 +295,12 @@ const syncStore = <S, A extends Action>(
           // the store's reducer holds it anyway.
           if (action.id === "devtools/recorded") return;
           const wanted = visibleState(state);
-          if (wanted === (yield* target.select())) return;
-          const override: Override<S> = { id: OVERRIDE, state: wanted };
+          const travelling = isTravelling(state);
+          // Going live onto the state already shown (a commit at the cursor)
+          // still needs an override, to release the hold.
+          if (wanted === (yield* target.select()) && travelling === shownTravelling) return;
+          shownTravelling = travelling;
+          const override: Override<S> = { id: OVERRIDE, state: wanted, travelling };
           yield* target.put(override as unknown as A);
         }),
       ),

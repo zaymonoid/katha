@@ -4,7 +4,8 @@
  * Time travel × katha/query: what happens to the query cache, the reconciler
  * and mutations when the debugger travels, skips and imports. See
  * docs/devtools-query-timetravel.md for the write-up; each test there is named
- * after a case. Tests named "currently: …" pin behaviour we believe is wrong.
+ * after a case. Tests named "currently: …" pin behaviour we believe is wrong
+ * and have not fixed yet.
  */
 
 import { assert, assertEquals } from "@std/assert";
@@ -22,9 +23,11 @@ import {
   defineMutation,
   defineQuery,
   initialQueriesState,
+  makeRestoredState,
   type QueriesAction,
   type QueriesState,
   queriesReducer,
+  RESTORED_INTERRUPTED,
 } from "../src/query.ts";
 import type { Action } from "../src/types.ts";
 import { captureLogs, settle } from "./test-helpers.ts";
@@ -107,6 +110,7 @@ const setup = Effect.gen(function* () {
     devtools.instrument<AppState, AppAction, never>({
       initialState,
       reduce,
+      restore: makeRestoredState,
       process: (ctx) =>
         Effect.gen(function* () {
           yield* user.process(ctx);
@@ -413,18 +417,22 @@ Deno.test("5: a past state with a pending intent renders its overlay from the li
 // 6. Skipping and importing
 // ---------------------------------------------------------------------------
 
-Deno.test("currently: skipping a query/success leaves the entry loading forever, with nothing fetching", () =>
+Deno.test("6: skipping a query/success refetches the entry it leaves loading", () =>
   Effect.gen(function* () {
     const t = yield* setup;
     yield* loadUser(t, "1", "Ada");
     t.dbg.put({ id: "devtools/skipToggled", data: { seq: t.seqOf(is("katha/query/success")) } });
-    yield* settle(() => t.shown()?.status === "loading");
+    // The entry says it is fetching, but no fiber of the reconciler's is: an
+    // orphan, so it fetches — once.
+    yield* settle(() => t.server.calls.length === 2);
     yield* quiet;
-    assertEquals(t.shown()?.isFetching, true);
-    // The reconciler counts an existing, non-stale entry as fresh — it does
-    // not know no fiber is behind this one.
-    assertEquals(t.server.calls, ["1"]);
-    assertEquals(t.server.pending.length, 0);
+    assertEquals(t.server.calls, ["1", "1"]);
+    assertEquals(t.shown()?.status, "loading");
+    yield* t.server.respond("1", { name: "Ada (refetched)" });
+    yield* settle(() => t.shown()?.data?.name === "Ada (refetched)");
+    yield* quiet;
+    assertEquals(t.shown()?.isFetching, false);
+    assertEquals(t.server.calls.length, 2);
   }).pipe(Effect.scoped, Effect.runPromise));
 
 Deno.test("6: skipping a query/started writes the success as stale, and the reconciler refetches", () =>
@@ -440,16 +448,21 @@ Deno.test("6: skipping a query/started writes the success as stale, and the reco
     yield* settle(() => t.shown()?.data?.name === "Ada (refetched)");
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("currently: committing at a loading step leaves the entry loading forever", () =>
+Deno.test("6: committing at a loading step restores the entry stale and refetches it", () =>
   Effect.gen(function* () {
     const t = yield* setup;
     yield* loadUser(t, "1", "Ada");
     yield* t.jump(t.seqOf(is("katha/query/started")));
     t.dbg.put({ id: "devtools/committed" });
-    yield* settle(() => t.dbg.getState().steps.length === 0);
+    // The commit is restored in a step of its own: no longer fetching, stale.
+    yield* settle(() => t.server.calls.length === 2);
+    const [restored] = t.dbg.getState().steps;
+    assertEquals(restored.kind === "set" && restored.label, "restored");
+    assertEquals(t.dbg.getState().cursor, null);
+    yield* t.server.respond("1", { name: "Ada 2" });
+    yield* settle(() => t.shown()?.data?.name === "Ada 2");
     yield* quiet;
-    assertEquals(t.shown()?.status, "loading");
-    assertEquals(t.server.calls, ["1"]);
+    assertEquals(t.server.calls, ["1", "1"]);
   }).pipe(Effect.scoped, Effect.runPromise));
 
 /** A fresh instrumented app importing `session`. */
@@ -458,7 +471,9 @@ const importInto = (session: Session<unknown, Action>) =>
     const t = yield* setup;
     yield* quiet;
     t.dbg.put({ id: "devtools/imported", data: session });
-    yield* settle(() => t.dbg.getState().steps.length === session.steps.length);
+    // The session's steps, then possibly a "restored" step and what the app
+    // does about it.
+    yield* settle(() => t.dbg.getState().steps[0]?.seq === session.steps[0]?.seq);
     yield* settle(() => t.app.getState() === liveState(t.dbg.getState()));
     yield* quiet;
     return t;
@@ -476,18 +491,21 @@ Deno.test("6: importing a settled session fetches nothing", () =>
     assertEquals(t.server.calls, []);
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("currently: importing a session exported mid-fetch leaves the entry loading forever", () =>
+Deno.test("6: importing a session exported mid-fetch fetches the loading entry", () =>
   Effect.gen(function* () {
     const a = yield* setup;
     a.app.put({ id: "nav/select", data: "1" });
     yield* settle(() => a.steps() === 2);
     const t = yield* importInto(exportFrom(a.dbg));
+    yield* settle(() => t.server.calls.length === 1);
     assertEquals(t.shown()?.status, "loading");
-    assertEquals(t.shown()?.isFetching, true);
-    assertEquals(t.server.calls, []);
+    yield* t.server.respond("1", { name: "Ada" });
+    yield* settle(() => t.shown()?.data?.name === "Ada");
+    yield* quiet;
+    assertEquals(t.server.calls, ["1"]);
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("currently: importing a session with a pending mutation strands its overlay and discards refetches", () =>
+Deno.test("6: importing a session with a pending mutation drops its overlay and refetches truth", () =>
   Effect.gen(function* () {
     const a = yield* setup;
     yield* loadUser(a, "1", "Ada");
@@ -495,17 +513,19 @@ Deno.test("currently: importing a session with a pending mutation strands its ov
     yield* settle(() => a.server.writes.length === 1);
     yield* settle(() => a.steps() === 5);
     const t = yield* importInto(exportFrom(a.dbg));
-    assertEquals(t.rename.select(t.app.getState()).status, "pending");
-    assertEquals(t.shown()?.data, { name: "Bob" });
-    assertEquals(t.server.writes, []); // nothing will ever settle the intent
+    // No handler will settle the intent, so the restore ends it as an error
+    // would: overlay dropped, run errored, its target stale and refetched.
+    const run = t.rename.select(t.app.getState());
+    assertEquals(run.status === "error" && run.error, RESTORED_INTERRUPTED);
+    assertEquals(t.app.getState().queries.overlays, []);
+    assertEquals(t.server.writes, []);
+    assert(t.dbg.getState().steps.some((s) => s.kind === "set" && s.label === "restored"));
 
-    // A refetch is discarded as untrusted while the intent is open.
-    t.app.put(t.user.makeInvalidateAction({ soft: true }));
+    // The refetch is trusted: no intent is open on the entry.
     yield* settle(() => t.server.calls.length === 1);
     yield* t.server.respond("1", { name: "Server truth" });
-    yield* settle(() => t.shown()?.isFetching === false);
-    assertEquals(t.app.getState().queries.cache["tt-user"]?.["1"]?.data, { name: "Ada" });
-    assertEquals(t.shown()?.data, { name: "Bob" });
+    yield* settle(() => t.shown()?.data?.name === "Server truth");
+    assertEquals(t.app.getState().queries.cache["tt-user"]?.["1"]?.data, { name: "Server truth" });
   }).pipe(Effect.scoped, Effect.runPromise));
 
 // ---------------------------------------------------------------------------
@@ -533,3 +553,64 @@ Deno.test("7: a session with a query cache and mutations survives a JSON round t
     assertEquals(t.server.calls, []);
     assertEquals(t.server.writes, []);
   }).pipe(Effect.scoped, Effect.runPromise));
+
+// ---------------------------------------------------------------------------
+// Sweep: no double fetch under the debugger
+// ---------------------------------------------------------------------------
+//
+// The reconciler refetches an entry marked fetching with no fiber behind it,
+// so it must read its own writes: a fetch puts its result, then leaves
+// `inflight`. If the debugger made `select` lag, a reconcile in between would
+// see "fetching, no fiber" and fetch again. Sweep where the reconcile lands.
+
+Deno.test("sweep: state churn around a fetch landing never fetches twice", () =>
+  Effect.gen(function* () {
+    for (let offset = 0; offset < 30; offset++) {
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const t = yield* setup;
+          t.app.put({ id: "nav/select", data: "1" });
+          yield* settle(() => t.server.pending.length === 1);
+          for (let i = 0; i < offset; i++) {
+            t.app.put({ id: "nav/tick" });
+            yield* Effect.yieldNow;
+          }
+          yield* t.server.respond("1", { name: "Ada" });
+          for (let i = 0; i < 30; i++) {
+            t.app.put({ id: "nav/tick" });
+            if (i % (offset + 1) === 0) yield* Effect.yieldNow;
+          }
+          yield* settle(() => t.shown()?.status === "success");
+          yield* quiet;
+          assertEquals(t.server.calls, ["1"], `offset ${offset}`);
+        }),
+      );
+    }
+  }).pipe(Effect.runPromise));
+
+Deno.test("sweep: travelling around a fetch landing never fetches twice", () =>
+  Effect.gen(function* () {
+    for (let offset = 0; offset < 30; offset++) {
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const t = yield* setup;
+          t.app.put({ id: "nav/select", data: "1" });
+          yield* settle(() => t.server.pending.length === 1);
+          yield* settle(() => t.steps() === 2);
+          const respond = t.server.respond("1", { name: "Ada" });
+          // Jump to before `started` some yields before or after the response.
+          t.app.put({ id: "nav/tick" });
+          if (offset % 2 === 0) yield* respond;
+          for (let i = 0; i < offset >> 1; i++) yield* Effect.yieldNow;
+          t.dbg.put({ id: "devtools/jumped", data: { seq: t.seqOf(is("nav/select")) } });
+          for (let i = 0; i < offset >> 1; i++) yield* Effect.yieldNow;
+          if (offset % 2 === 1) yield* respond;
+          yield* quiet;
+          yield* t.goLive;
+          yield* settle(() => t.shown()?.status === "success");
+          yield* quiet;
+          assertEquals(t.server.calls, ["1"], `offset ${offset}`);
+        }),
+      );
+    }
+  }).pipe(Effect.runPromise));
