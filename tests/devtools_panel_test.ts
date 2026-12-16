@@ -257,8 +257,8 @@ Deno.test({
 
       const el = document.createElement("katha-devtools");
       el.setAttribute("open", "");
-      el.devtools = devtools.handle as unknown as typeof el.devtools;
-      el.store = app.handle as unknown as typeof el.store;
+      el.devtools = devtools.handle;
+      el.store = app.handle;
       document.body.appendChild(el);
       yield* Effect.promise(() => el.updateComplete);
       yield* settle(() => (el.shadowRoot?.querySelectorAll(".row").length ?? 0) === 2);
