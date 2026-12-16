@@ -462,6 +462,40 @@ export const playbackTick = <S, A extends Action>(
 };
 
 // ---------------------------------------------------------------------------
+// The log/inspector split
+// ---------------------------------------------------------------------------
+
+/** Narrowest the action log can be dragged, in px. */
+export const MIN_LOG_WIDTH = 240;
+/** Narrowest the drag leaves the inspector, in px. */
+export const MIN_INSPECTOR_WIDTH = 280;
+
+/**
+ * A dragged log width kept between `MIN_LOG_WIDTH` and what leaves the
+ * inspector `MIN_INSPECTOR_WIDTH` of `total`; the log's minimum wins when
+ * both can't fit.
+ */
+export const clampLogWidth = (width: number, total: number): number =>
+  Math.round(Math.max(MIN_LOG_WIDTH, Math.min(width, total - MIN_INSPECTOR_WIDTH)));
+
+/**
+ * The body grid's columns: the log at its dragged width (or 44% when never
+ * dragged), then the inspector. The log re-clamps as the panel narrows, and
+ * the inspector's track has a 0 minimum so wide content scrolls inside it
+ * rather than pushing the split.
+ */
+export const splitColumns = (logWidth: number | null): string =>
+  logWidth === null
+    ? "minmax(320px, 44%) minmax(0, 1fr)"
+    : `minmax(${MIN_LOG_WIDTH}px, min(${Math.round(logWidth)}px, 100% - ${MIN_INSPECTOR_WIDTH}px)) minmax(0, 1fr)`;
+
+/** A stored log width, or `null` (the default split) when absent or malformed. */
+export const parseLogWidth = (raw: string | null): number | null => {
+  const n = raw === null ? Number.NaN : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+// ---------------------------------------------------------------------------
 // The panel's own store
 // ---------------------------------------------------------------------------
 
@@ -488,9 +522,11 @@ export interface PanelState {
   readonly speed: number;
   readonly dispatchText: string;
   readonly error: string | null;
+  /** The log column's dragged width in px; `null` is the default split. */
+  readonly logWidth: number | null;
 }
 
-export const makePanelState = (open = false): PanelState => ({
+export const makePanelState = (open = false, logWidth: number | null = null): PanelState => ({
   open,
   selected: null,
   reveal: true,
@@ -502,6 +538,7 @@ export const makePanelState = (open = false): PanelState => ({
   speed: 400,
   dispatchText: '{ "id": "" }',
   error: null,
+  logWidth,
 });
 
 export type PanelAction =
@@ -518,7 +555,8 @@ export type PanelAction =
   | { readonly id: "panel/playSet"; readonly data: { readonly playing: boolean } }
   | { readonly id: "panel/speedSet"; readonly data: { readonly ms: number } }
   | { readonly id: "panel/dispatchTextSet"; readonly data: { readonly text: string } }
-  | { readonly id: "panel/errorSet"; readonly data: { readonly error: string | null } };
+  | { readonly id: "panel/errorSet"; readonly data: { readonly error: string | null } }
+  | { readonly id: "panel/logWidthSet"; readonly data: { readonly width: number | null } };
 
 const toggle = <T>(xs: readonly T[], x: T): T[] =>
   xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x];
@@ -557,6 +595,8 @@ export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefin
       return { ...s, dispatchText: a.data.text };
     case "panel/errorSet":
       return { ...s, error: a.data.error };
+    case "panel/logWidthSet":
+      return s.logWidth === a.data.width ? undefined : { ...s, logWidth: a.data.width };
   }
 };
 
