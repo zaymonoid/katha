@@ -1,6 +1,7 @@
 /**
  * katha devtools demo — a todo list and a fruit search, instrumented with
- * `makeDevtools` and inspected with `<katha-devtools>` and `<query-devtools>`.
+ * `makeDevtools` and inspected with the store debugger and the query devtools,
+ * two tabs of katha's shared devtools frame.
  *
  * Something for the debugger to show:
  * - the fruit search is a `katha/query` query keyed by the search text: the
@@ -398,24 +399,19 @@ class DemoApp extends LitElement {
 customElements.define("demo-app", DemoApp);
 
 if (devtools) {
-  // Both panels, loaded as chunks of their own only when enabled. Each owns
-  // an edge so both can be open at once: the store debugger docks at the
-  // bottom with its toggle bottom-right, the query cache panel docks at the
-  // top with its toggle top-left.
-  const [, { QueryDevtools }] = await Promise.all([
-    import("@zaymonoid/katha/devtools-panel"),
-    import("@zaymonoid/katha/query-devtools"),
+  // Each tool mounts a tab into the one shared devtools frame; whichever
+  // loads first creates it, and either works alone: `?tools=store` or
+  // `?tools=query` mounts just one. Each is a chunk of its own, loaded only
+  // when enabled.
+  const tools = new URLSearchParams(location.search).get("tools")?.split(",") ?? ["store", "query"];
+  await Promise.all([
+    tools.includes("store") &&
+      import("@zaymonoid/katha/devtools-panel").then(({ mountStoreDevtools }) =>
+        mountStoreDevtools({ devtools: devtools.handle, store }),
+      ),
+    tools.includes("query") &&
+      import("@zaymonoid/katha/query-devtools").then(({ mountQueryDevtools }) =>
+        mountQueryDevtools({ store }),
+      ),
   ]);
-
-  const panel = document.createElement("katha-devtools");
-  panel.setAttribute("open", "");
-  panel.devtools = devtools.handle;
-  panel.store = store;
-
-  const queryPanel = new QueryDevtools();
-  queryPanel.buttonPosition = "top-left";
-  queryPanel.position = "top";
-  queryPanel.store = store;
-
-  document.body.append(panel, queryPanel);
 }

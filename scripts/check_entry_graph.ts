@@ -1,7 +1,7 @@
 /**
  * Guards the line between core and tooling: an app that imports only the core
  * entries (`.`, `/query`, `/lit`, `/react`) must never reach the debugger, its
- * panel or the query devtools, nor a UI library it didn't ask for.
+ * panel, the devtools frame or the query devtools, nor a UI library it didn't ask for.
  *
  * Walks each core entry's module graph with `deno info --json` (static
  * imports, type-only ones included, so it is stricter than a bundler) and
@@ -20,6 +20,7 @@ const TOOLING: readonly RegExp[] = [
   /\/src\/devtools\//,
   /\/src\/devtools\.ts$/,
   /\/src\/devtools-panel\.ts$/,
+  /\/src\/devtools-shell\.ts$/,
   /\/src\/query-devtools\.ts$/,
 ];
 const LIT = /\/node_modules\/(\.deno\/)?lit[@/]/;
