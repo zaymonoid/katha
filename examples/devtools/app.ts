@@ -21,6 +21,7 @@ import {
   defineMutation,
   defineQuery,
   initialQueriesState,
+  makeRestoredState,
   type QueriesAction,
   queriesReducer,
 } from "@zaymonoid/katha/query";
@@ -243,7 +244,12 @@ const process: Process<State, Action> = (ctx) =>
 class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
 
 // The app's store layer, exactly as without devtools.
-const AppStoreLive = Layer.effect(AppStore, makeStore({ initialState, reduce, process }));
+// `restore` cleans up queries and mutations caught mid-flight when the
+// debugger imports or commits a state.
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({ initialState, reduce, process, restore: makeRestoredState }),
+);
 
 // Devtools are optional twice over: made only when enabled, and attached only
 // by providing their layer. Imported dynamically so a build without them
