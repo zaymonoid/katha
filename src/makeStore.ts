@@ -39,11 +39,12 @@ export const StoreInstrument: Context.Reference<StoreInstrument> =
   });
 
 export function makeStore<S, A extends Action, R>(
-  storeConfig: StoreConfig<S, A, R>,
+  config: StoreConfig<S, A, R>,
 ): Effect.Effect<Store<S, A>, never, R | Scope.Scope> {
   return Effect.gen(function* () {
-    const config = (yield* StoreInstrument)(storeConfig);
-    const state = yield* SubscriptionRef.make<S>(config.initialState);
+    const instrument = yield* StoreInstrument;
+    const instrumented = instrument(config);
+    const state = yield* SubscriptionRef.make<S>(instrumented.initialState);
     const transitions = yield* PubSub.unbounded<Transition<S, A>>();
 
     // Reduce + publish must be atomic: serialised so the transition stream's
@@ -57,7 +58,7 @@ export function makeStore<S, A extends Action, R>(
     // runs in a forked fiber whose death Effect would not report — and
     // re-raised so Effect callers still see it.
     const putLock = yield* Semaphore.make(1);
-    const reduce = config.reduce;
+    const reduce = instrumented.reduce;
     const put = (action: A): Effect.Effect<void> =>
       Semaphore.withPermit(
         putLock,
@@ -76,7 +77,7 @@ export function makeStore<S, A extends Action, R>(
     const ctx: StoreContext<S, A> = { transitions, state, put, select };
 
     // Imperative broadcaster for the handle
-    let current: S = config.initialState;
+    let current: S = instrumented.initialState;
     const listeners = new Set<(state: S) => void>();
     const isolateListener = isolate("Store listener failed");
 
@@ -118,7 +119,7 @@ export function makeStore<S, A extends Action, R>(
     // Effect-side store.put right after makeStore: that reduces and publishes
     // in the caller's fiber, so only the root's initial synchronous slice is
     // guaranteed to have subscribed.
-    yield* Effect.forkScoped(config.process(ctx), { startImmediately: true });
+    yield* Effect.forkScoped(instrumented.process(ctx), { startImmediately: true });
 
     const commandQueue = yield* Queue.bounded<A>(COMMAND_QUEUE_CAPACITY);
 
