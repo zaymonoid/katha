@@ -2,17 +2,29 @@
  * katha devtools demo — a todo list and a fruit search, instrumented with
  * `makeDevtools` and inspected with `<katha-devtools>`.
  *
- * The processes are there to give the debugger something to show:
- * - `search/queryChanged` → takeLatest → a fake API with random latency, so
- *   typing fast interrupts in-flight searches;
+ * Something for the debugger to show:
+ * - the fruit search is a `katha/query` query keyed by the search text: the
+ *   reconciler fetches each new text from a fake API with random latency, and
+ *   caches every result (retype an old search: no fetch). A text containing
+ *   "!" fails; Retry invalidates the entry;
+ * - favourites are a second query, changed by an optimistic mutation — the
+ *   star flips at once, then the server confirms and the query refetches.
+ *   Berries fail to save, to show the rollback;
  * - `todos/added` → takeEvery → a fake save → `todos/saved` → `notice/shown`
  *   → debounce → `notice/cleared`: a three-deep saga chain.
  */
 
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import { html, LitElement } from "lit";
-import { combinators, createStoreRef, makeStore } from "../../src/index.ts";
+import { combinators, combineReducers, createStoreRef, makeStore } from "../../src/index.ts";
 import { fromStore } from "../../src/lit.ts";
+import {
+  defineMutation,
+  defineQuery,
+  initialQueriesState,
+  type QueriesAction,
+  queriesReducer,
+} from "../../src/query.ts";
 import type { Process, Store, StoreHandle } from "../../src/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -26,76 +38,83 @@ interface Todo {
   readonly saved: boolean;
 }
 
-interface State {
-  readonly todos: readonly Todo[];
+interface Todos {
+  readonly items: readonly Todo[];
   readonly nextId: number;
-  readonly search: {
-    readonly query: string;
-    readonly status: "idle" | "loading" | "done" | "error";
-    readonly results: readonly string[];
-    readonly error: string | null;
-  };
-  readonly notice: string | null;
 }
 
-type Action =
+type TodosAction =
   | { readonly id: "todos/added"; readonly data: { readonly text: string } }
   | { readonly id: "todos/toggled"; readonly data: { readonly id: number } }
   | { readonly id: "todos/removed"; readonly data: { readonly id: number } }
-  | { readonly id: "todos/saved"; readonly data: { readonly id: number } }
-  | { readonly id: "search/queryChanged"; readonly data: { readonly query: string } }
-  | { readonly id: "search/succeeded"; readonly data: { readonly results: readonly string[] } }
-  | { readonly id: "search/failed"; readonly data: { readonly error: string } }
-  | { readonly id: "notice/shown"; readonly data: { readonly text: string } }
-  | { readonly id: "notice/cleared" };
+  | { readonly id: "todos/saved"; readonly data: { readonly id: number } };
 
-const initialState: State = {
-  todos: [
-    { id: 1, text: "Try time travel", done: false, saved: true },
-    { id: 2, text: "Skip an action", done: false, saved: true },
-  ],
-  nextId: 3,
-  search: { query: "", status: "idle", results: [], error: null },
-  notice: null,
-};
-
-const reduce = (s: State, a: Action): State | undefined => {
+const reduceTodos = (s: Todos, a: TodosAction): Todos | undefined => {
   switch (a.id) {
     case "todos/added":
       return {
-        ...s,
         nextId: s.nextId + 1,
-        todos: [...s.todos, { id: s.nextId, text: a.data.text, done: false, saved: false }],
+        items: [...s.items, { id: s.nextId, text: a.data.text, done: false, saved: false }],
       };
     case "todos/toggled":
       return {
         ...s,
-        todos: s.todos.map((t) => (t.id === a.data.id ? { ...t, done: !t.done } : t)),
+        items: s.items.map((t) => (t.id === a.data.id ? { ...t, done: !t.done } : t)),
       };
     case "todos/removed":
-      return { ...s, todos: s.todos.filter((t) => t.id !== a.data.id) };
+      return { ...s, items: s.items.filter((t) => t.id !== a.data.id) };
     case "todos/saved":
       return {
         ...s,
-        todos: s.todos.map((t) => (t.id === a.data.id ? { ...t, saved: true } : t)),
+        items: s.items.map((t) => (t.id === a.data.id ? { ...t, saved: true } : t)),
       };
-    case "search/queryChanged":
-      return {
-        ...s,
-        search: { ...s.search, query: a.data.query, status: a.data.query ? "loading" : "idle" },
-      };
-    case "search/succeeded":
-      return {
-        ...s,
-        search: { ...s.search, status: "done", results: a.data.results, error: null },
-      };
-    case "search/failed":
-      return { ...s, search: { ...s.search, status: "error", results: [], error: a.data.error } };
-    case "notice/shown":
-      return { ...s, notice: a.data.text };
-    case "notice/cleared":
-      return { ...s, notice: null };
+    default:
+      return undefined;
   }
+};
+
+/** The search text; its results live in the query cache. */
+type SearchAction = { readonly id: "search/changed"; readonly data: { readonly text: string } };
+
+const reduceSearch = (_s: string, a: SearchAction): string | undefined =>
+  a.id === "search/changed" ? a.data.text : undefined;
+
+type NoticeAction =
+  | { readonly id: "notice/shown"; readonly data: { readonly text: string } }
+  | { readonly id: "notice/cleared" };
+
+const reduceNotice = (_s: string | null, a: NoticeAction): string | null | undefined => {
+  switch (a.id) {
+    case "notice/shown":
+      return a.data.text;
+    case "notice/cleared":
+      return null;
+    default:
+      return undefined;
+  }
+};
+
+const reduce = combineReducers({
+  todos: reduceTodos,
+  search: reduceSearch,
+  notice: reduceNotice,
+  queries: queriesReducer,
+});
+
+type State = Parameters<typeof reduce>[0];
+type Action = TodosAction | SearchAction | NoticeAction | QueriesAction;
+
+const initialState: State = {
+  todos: {
+    items: [
+      { id: 1, text: "Try time travel", done: false, saved: true },
+      { id: 2, text: "Skip an action", done: false, saved: true },
+    ],
+    nextId: 3,
+  },
+  search: "",
+  notice: null,
+  queries: initialQueriesState,
 };
 
 // ---------------------------------------------------------------------------
@@ -138,35 +157,64 @@ const FRUIT = [
   "tangerine",
 ];
 
-/** Search with 250–850ms of latency; a query containing "!" fails. */
-const searchFruit = (query: string) =>
+/** Search with 250–850ms of latency; a text containing "!" fails. */
+const searchFruit = (text: string) =>
   Effect.gen(function* () {
     yield* Effect.sleep(250 + Math.random() * 600);
-    if (query.includes("!")) return yield* Effect.fail(`Bad query: ${query}`);
-    return FRUIT.filter((f) => f.includes(query.toLowerCase()));
+    if (text.includes("!")) return yield* Effect.fail(`Bad search: ${text}`);
+    return FRUIT.filter((f) => f.includes(text.toLowerCase()));
   });
+
+/** The server's favourites. */
+let serverFavourites: readonly string[] = ["mango"];
+
+const fetchFavourites = Effect.gen(function* () {
+  yield* Effect.sleep(200 + Math.random() * 300);
+  return serverFavourites;
+});
+
+/** Toggle a favourite after 600ms; berries fail. */
+const saveFavourite = (fruit: string) =>
+  Effect.gen(function* () {
+    yield* Effect.sleep(600);
+    if (fruit.includes("berry")) return yield* Effect.fail(`Can't save ${fruit}`);
+    serverFavourites = toggled(serverFavourites, fruit);
+  });
+
+const toggled = (list: readonly string[], fruit: string): readonly string[] =>
+  list.includes(fruit) ? list.filter((f) => f !== fruit) : [...list, fruit].sort();
+
+// ---------------------------------------------------------------------------
+// Queries
+// ---------------------------------------------------------------------------
+
+/** Results for the current search text, cached per text. */
+const fruitSearch = defineQuery("fruitSearch", (s: State) =>
+  s.search === "" ? null : { key: s.search, fetch: searchFruit(s.search) },
+);
+
+const favourites = defineQuery("favourites", (_s: State) => ({
+  key: "all",
+  fetch: fetchFavourites,
+}));
+
+/** Flips the star at once; on success favourites refetch, on failure it flips back. */
+const toggleFavourite = defineMutation("toggleFavourite", {
+  query: favourites,
+  optimistic: toggled,
+  run: saveFavourite,
+});
 
 // ---------------------------------------------------------------------------
 // Processes
 // ---------------------------------------------------------------------------
 
-const { takeLatest, takeEvery, debounce } = combinators<State, Action>();
-
-const search = takeLatest(["search/queryChanged"], (action, ctx) =>
-  action.data.query === ""
-    ? Effect.void
-    : searchFruit(action.data.query).pipe(
-        Effect.matchEffect({
-          onSuccess: (results) => ctx.put({ id: "search/succeeded", data: { results } }),
-          onFailure: (error) => ctx.put({ id: "search/failed", data: { error } }),
-        }),
-      ),
-);
+const { takeEvery, debounce } = combinators<State, Action>();
 
 const save = takeEvery(["todos/added"], (_action, ctx, state) =>
   Effect.gen(function* () {
     yield* Effect.sleep(300);
-    yield* ctx.put({ id: "todos/saved", data: { id: state.nextId - 1 } });
+    yield* ctx.put({ id: "todos/saved", data: { id: state.todos.nextId - 1 } });
   }),
 );
 
@@ -180,7 +228,9 @@ const clearNotice = debounce("1500 millis", ["notice/shown"], (_action, ctx) =>
 
 const process: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
-    yield* search(ctx);
+    yield* fruitSearch.process(ctx);
+    yield* favourites.process(ctx);
+    yield* toggleFavourite.process(ctx);
     yield* save(ctx);
     yield* notify(ctx);
     yield* clearNotice(ctx);
@@ -242,7 +292,7 @@ class DemoApp extends LitElement {
             <button>Add</button>
           </form>
           <ul class="todos">
-            ${s.todos.map(
+            ${s.todos.items.map(
               (t) => html`<li class=${t.done ? "done" : ""}>
                 <label>
                   <input
@@ -258,24 +308,84 @@ class DemoApp extends LitElement {
             )}
           </ul>
         </section>
-        <section>
-          <h2>Fruit search <small>(takeLatest — type fast; "!" fails)</small></h2>
-          <input
-            class="search"
-            placeholder="Search fruit…"
-            @input=${(e: Event) =>
-              store.put({
-                id: "search/queryChanged",
-                data: { query: (e.target as HTMLInputElement).value },
-              })}
-          />
-          <div class="status ${s.search.status}">“${s.search.query}” — ${s.search.status}${s.search.error ? `: ${s.search.error}` : ""}</div>
-          <ul class="results">
-            ${s.search.results.map((r) => html`<li>${r}</li>`)}
-          </ul>
-        </section>
+        ${this.renderSearch(s)}
+        ${this.renderFavourites(s)}
       </main>
     `;
+  }
+
+  private renderSearch(s: State) {
+    const entry = fruitSearch.select(s);
+    const favs = favourites.select(s)?.data ?? [];
+    const status =
+      s.search === ""
+        ? "idle"
+        : entry === undefined
+          ? "loading"
+          : entry.isFetching
+            ? `${entry.status}, fetching`
+            : entry.status;
+    return html`<section>
+      <h2>Fruit search <small>(katha/query — cached per text; "!" fails)</small></h2>
+      <input
+        class="search"
+        placeholder="Search fruit…"
+        .value=${s.search}
+        @input=${(e: Event) =>
+          store.put({ id: "search/changed", data: { text: (e.target as HTMLInputElement).value } })}
+      />
+      <div class="status ${entry?.status ?? ""}">
+        “${s.search}” — ${status}${entry?.error ? `: ${entry.error}` : ""}
+        ${
+          entry?.status === "error"
+            ? html`<button class="link" @click=${() => store.put(fruitSearch.makeInvalidateAction({ key: s.search }))}>Retry</button>`
+            : ""
+        }
+      </div>
+      <ul class="results">
+        ${(entry?.data ?? []).map(
+          (fruit) => html`<li>
+            <button
+              class="star"
+              title="Toggle favourite"
+              @click=${() => store.put(toggleFavourite.makeAction(fruit))}
+            >${favs.includes(fruit) ? "★" : "☆"}</button>${fruit}
+          </li>`,
+        )}
+      </ul>
+    </section>`;
+  }
+
+  private renderFavourites(s: State) {
+    const entry = favourites.select(s);
+    const run = toggleFavourite.select(s);
+    const status =
+      entry === undefined
+        ? "loading"
+        : [
+            entry.status,
+            entry.isFetching && "fetching",
+            entry.isStale && "stale",
+            run.status === "pending" && `saving ${run.variables}…`,
+          ]
+            .filter(Boolean)
+            .join(", ");
+    return html`<section>
+      <h2>Favourites <small>(optimistic mutation — berries fail)</small></h2>
+      <div class="status">
+        ${status}${run.status === "error" ? html` — <span class="error">${run.error}</span>` : ""}
+        <button class="link" @click=${() => store.put(favourites.makeInvalidateAction({ soft: true }))}>
+          Refetch
+        </button>
+      </div>
+      <ul class="results">
+        ${(entry?.data ?? []).map(
+          (fruit) => html`<li>
+            <button class="star" title="Unfavourite" @click=${() => store.put(toggleFavourite.makeAction(fruit))}>★</button>${fruit}
+          </li>`,
+        )}
+      </ul>
+    </section>`;
   }
 }
 
