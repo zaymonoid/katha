@@ -8,7 +8,7 @@
  * - records every transition into the debugger store, with where it was put
  *   from and which action's handler put it;
  * - honours an override action, so the debugger can set its state — the only
- *   way time travel, skipping and import reach the store;
+ *   way time travel, commit and import reach the store;
  * - reports the lifecycle of every combinator handler (started, ended,
  *   dropped) to the debugger's process monitor;
  * - while the debugger is travelling, holds its state at the cursor: new
@@ -144,7 +144,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     // read: set where the state is made (the reducer, the fold that releases
     // held actions), so it is there before any process can read the state.
     // The first producer wins: an action that leaves the state as it was did
-    // not cause it. States the debugger builds itself (a skip's refold, a
+    // not cause it. States the debugger builds itself (an import's fold, a
     // restore) have no entry, so what a process does about them has no cause.
     const causes = new WeakMap<object, Action>();
     const noteCause = (state: unknown, action: Action) => {
@@ -152,10 +152,10 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         causes.set(state, action);
       }
     };
-    // The state the debugger last showed the store while live (a skip, a
-    // restore, a commit) — reached with no transition, so it has no
-    // cause, even when it is an older state some action did produce (skipping
-    // a step can resurface its predecessor's). Cleared when going live
+    // The state the debugger last showed the store while live (a restore, a
+    // commit, an import) — reached with no transition, so it has no cause,
+    // even when it is an older state some action did produce (committing at
+    // a past step makes that step's state live again). Cleared when going live
     // releases held actions: those are transitions, and their states have
     // causes.
     let shownByDebugger: unknown;
@@ -253,7 +253,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
               if (isOverride<S>(action)) {
                 if (action.travelling) return;
                 const h = yield* debuggerStore.select();
-                // Going live, or a skip while live: catch up, then
+                // Going live, or a commit or import while live: catch up, then
                 // show processes the new state (without the override action).
                 yield* release(h);
                 yield* SubscriptionRef.set(processState, action.state);

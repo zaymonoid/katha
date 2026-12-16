@@ -5,6 +5,9 @@ commits and imports, and what should happen. Every behaviour below is pinned by 
 [`tests/devtools_query_test.ts`](../tests/devtools_query_test.ts). Tests named `currently: …` pin
 behaviour we believe is wrong and haven't fixed.
 
+> **Note:** skipping actions was later removed from the debugger. The cases below that skip a step
+> are kept as a record; commit and import still exercise the same recovery paths.
+
 **Status.** Recommendations 1–3 and 5 below are fixed (see [What was fixed](#what-was-fixed)). Sections 1–7
 describe what the spike observed; where a fix changed the outcome, the section says so.
 

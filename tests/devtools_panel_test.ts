@@ -171,9 +171,9 @@ Deno.test("parseAction and parseSession validate shape", () => {
   assertEquals(parseAction('{"id":"inc"}'), { ok: true, value: { id: "inc" } });
   assertEquals(parseAction('{"data":1}').ok, false);
   assertEquals(parseAction("{nope").ok, false);
-  const session = { version: 1 as const, base: { count: 0 }, steps: [], skipped: [] };
+  const session = { version: 1 as const, base: { count: 0 }, steps: [] };
   assertEquals(parseSession(JSON.stringify(session)), { ok: true, value: session });
-  assertEquals(parseSession('{"version":2,"steps":[],"skipped":[]}').ok, false);
+  assertEquals(parseSession('{"version":2,"steps":[]}').ok, false);
 });
 
 Deno.test("playbackTick starts at the first step, steps, then stops", () => {

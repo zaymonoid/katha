@@ -67,21 +67,8 @@ Deno.test("actions recorded while travelling fold onto live history", () => {
   assertEquals(visibleState(h), { count: 3 });
 });
 
-Deno.test("skipping re-folds the reducer over later steps", () => {
-  let h = live(fresh(), { id: "inc" }, { id: "inc" }, { id: "dec" });
-  h = run(h, { id: "devtools/skipToggled", data: { seq: 2 } });
-  assertEquals(h.states, [{ count: 1 }, { count: 1 }, { count: 0 }]);
-  h = run(h, { id: "devtools/skipToggled", data: { seq: 2 } });
-  assertEquals(visibleState(h), { count: 1 });
-});
-
-Deno.test("sweep drops skipped steps; commit folds history into the base", () => {
-  let h = live(fresh(), { id: "inc" }, { id: "inc" }, { id: "inc" });
-  h = run(h, { id: "devtools/skipToggled", data: { seq: 2 } }, { id: "devtools/swept" });
-  assertEquals(
-    h.steps.map((s) => s.seq),
-    [1, 3],
-  );
+Deno.test("commit folds history into the base; revert drops back to it", () => {
+  let h = live(fresh(), { id: "inc" }, { id: "inc" });
   assertEquals(visibleState(h), { count: 2 });
   h = run(h, { id: "devtools/committed" });
   assertEquals([h.steps.length, h.base], [0, { count: 2 }]);
@@ -106,16 +93,13 @@ Deno.test("paused recording collapses actions into one set step", () => {
   const last = h.steps.at(-1);
   assertEquals(last?.kind === "set" && last.count, 2);
   assertEquals(visibleState(h), { count: 3 });
-  // Skipping an earlier step still replays the paused stretch as its state.
-  h = run(h, { id: "devtools/skipToggled", data: { seq: 1 } });
-  assertEquals(visibleState(h), { count: 3 });
+  // An import replays the paused stretch as its state.
+  const imported = run(fresh(), { id: "devtools/imported", data: toSession(h) });
+  assertEquals(imported.states, h.states);
 });
 
 Deno.test("a session round-trips through import, replayed by the reducer", () => {
-  const h = run(live(fresh(), { id: "inc" }, { id: "inc" }), {
-    id: "devtools/skipToggled",
-    data: { seq: 1 },
-  });
+  const h = live(fresh(), { id: "inc" }, { id: "inc" });
   const session = JSON.parse(JSON.stringify(toSession(h)));
   const imported = run(fresh(), { id: "devtools/imported", data: session });
   assertEquals(imported.states, h.states);
@@ -166,12 +150,10 @@ Deno.test("an import the store's restore changes gets a restored step after it",
     ["dec", "dec", "restored"],
   );
   assertEquals(visibleState(h), { count: 0 });
-  // Skipping the restored step shows the state as imported.
-  const restored = h.steps[2].seq;
-  assertEquals(
-    visibleState(runRestoring(h, { id: "devtools/skipToggled", data: { seq: restored } })),
-    { count: -2 },
-  );
+  // Stepping back one shows the state as imported.
+  assertEquals(visibleState(runRestoring(h, { id: "devtools/stepped", data: { by: -1 } })), {
+    count: -2,
+  });
 });
 
 Deno.test("an import or commit the restore leaves alone gets no step", () => {

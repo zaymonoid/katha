@@ -46,10 +46,7 @@ Deno.test("records handle puts and travels the store's state", () =>
 
     dbg.put({ id: "devtools/live" });
     yield* settle(() => app.getState().count === 4);
-
-    dbg.put({ id: "devtools/skipToggled", data: { seq: 2 } });
-    yield* settle(() => app.getState().count === 3);
-    assertEquals(visibleState(dbg.getState()), { count: 3 });
+    assertEquals(visibleState(dbg.getState()), { count: 4 });
   }).pipe(Effect.scoped, Effect.runPromise));
 
 Deno.test("tags process puts and the trigger they ran under", () =>

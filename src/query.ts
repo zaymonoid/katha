@@ -980,7 +980,7 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
             const existingFiber = currentInflight.get(key);
             // An entry claiming a fetch with no fiber of ours behind it was
             // put there by something other than this reconciler: an initial
-            // or hydrated state, or a debugger skip, commit or import.
+            // or hydrated state, or a debugger commit or import.
             // Nothing will ever settle it, so fetch it.
             const orphaned =
               cached?.isFetching === true && existingFiber === undefined && !abandoned.has(key);
@@ -1015,7 +1015,7 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
       // With a debugger, reconcile under the action that produced the state
       // it acts on, so `started` — and, through the forked fetch, `success` /
       // `error` — link back to it. The state changes still decide *when*: some
-      // reach processes with no transition (going live, a skip, a restore),
+      // reach processes with no transition (going live, a commit, a restore),
       // and those have no cause.
       const next =
         causeOf === undefined

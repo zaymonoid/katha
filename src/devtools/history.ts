@@ -7,7 +7,7 @@
  *
  * The model is Redux DevTools' "lifted state": a base state, a list of steps
  * recorded after it, and the state each step produced. Time travel moves a
- * cursor; skipping a step re-folds the user's (pure) reducer over the rest.
+ * cursor; importing a session re-folds the user's (pure) reducer over it.
  *
  * @module
  */
@@ -76,10 +76,8 @@ export interface DevtoolsState<S, A extends Action> {
   /** State before the first step. */
   readonly base: S;
   readonly steps: readonly Step<S, A>[];
-  /** `states[i]` is the state after `steps[i]`, skips applied. */
+  /** `states[i]` is the state after `steps[i]`. */
   readonly states: readonly S[];
-  /** Seqs of steps left out of the fold. */
-  readonly skipped: readonly number[];
   /** Seq of the step being viewed; `null` follows the latest (live). */
   readonly cursor: number | null;
   readonly recording: boolean;
@@ -100,7 +98,6 @@ export const makeDevtoolsState = <S, A extends Action>(
   base,
   steps: [],
   states: [],
-  skipped: [],
   cursor: null,
   recording: true,
   nextSeq: 1,
@@ -117,7 +114,6 @@ export interface Session<S, A extends Action> {
   readonly version: 1;
   readonly base: S;
   readonly steps: readonly Step<S, A>[];
-  readonly skipped: readonly number[];
 }
 
 export type DevtoolsAction<S, A extends Action> =
@@ -141,10 +137,8 @@ export type DevtoolsAction<S, A extends Action> =
   | { readonly id: "devtools/jumped"; readonly data: { readonly seq: number } }
   | { readonly id: "devtools/stepped"; readonly data: { readonly by: number } }
   | { readonly id: "devtools/live" }
-  | { readonly id: "devtools/skipToggled"; readonly data: { readonly seq: number } }
   | { readonly id: "devtools/committed" }
   | { readonly id: "devtools/reverted" }
-  | { readonly id: "devtools/swept" }
   | { readonly id: "devtools/recordingSet"; readonly data: { readonly recording: boolean } }
   | { readonly id: "devtools/imported"; readonly data: Session<S, A> }
   | {
@@ -178,9 +172,6 @@ export const visibleState = <S, A extends Action>(h: DevtoolsState<S, A>): S =>
 export const isTravelling = <S, A extends Action>(h: DevtoolsState<S, A>): boolean =>
   h.cursor !== null;
 
-export const isSkipped = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): boolean =>
-  h.skipped.includes(seq);
-
 /** The steps a given step caused, transitively — the saga chain it set off. */
 export const effectsOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): number[] => {
   const out: number[] = [];
@@ -211,7 +202,6 @@ export const toSession = <S, A extends Action>(h: DevtoolsState<S, A>): Session<
   version: 1,
   base: h.base,
   steps: h.steps,
-  skipped: h.skipped,
 });
 
 // ---------------------------------------------------------------------------
@@ -221,20 +211,19 @@ export const toSession = <S, A extends Action>(h: DevtoolsState<S, A>): Session<
 const applyStep = <S, A extends Action>(reduce: Reducer<S, A>, state: S, step: Step<S, A>): S =>
   step.kind === "set" ? step.state : (reduce(state, step.action) ?? state);
 
-/** Re-fold `states` from `from` on, with the user's reducer and skips. */
-const refold = <S, A extends Action>(
+/** The state after each of `steps`, folding the user's reducer from `base`. */
+const foldStates = <S, A extends Action>(
   reduce: Reducer<S, A>,
-  h: DevtoolsState<S, A>,
-  from = 0,
-): DevtoolsState<S, A> => {
-  const states = h.states.slice(0, from);
-  let prev = stateAtIndex(h, from - 1);
-  for (let i = from; i < h.steps.length; i++) {
-    const step = h.steps[i];
-    if (!h.skipped.includes(step.seq)) prev = applyStep(reduce, prev, step);
+  base: S,
+  steps: readonly Step<S, A>[],
+): S[] => {
+  const states: S[] = [];
+  let prev = base;
+  for (const step of steps) {
+    prev = applyStep(reduce, prev, step);
     states.push(prev);
   }
-  return { ...h, states };
+  return states;
 };
 
 /** Fold the oldest steps beyond `maxAge` into the base. */
@@ -248,7 +237,6 @@ const trim = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> 
     base: h.states[excess - 1],
     steps,
     states: h.states.slice(excess),
-    skipped: h.skipped.filter((seq) => !dropped.has(seq)),
     cursor: h.cursor !== null && dropped.has(h.cursor) ? (steps[0]?.seq ?? null) : h.cursor,
   };
 };
@@ -354,7 +342,7 @@ const reduceHandler = <S, A extends Action>(
  * After an import or a commit, append a `"restored"` step when the store's
  * `restore` changes the state the store goes live on. Recorded as a step, not
  * folded in silently, so the panel shows what was reset and why — and
- * skipping it shows the state as it was.
+ * stepping back one shows the state as it was.
  */
 const withRestored = <S, A extends Action>(
   restore: ((state: S) => S) | undefined,
@@ -374,7 +362,7 @@ const withRestored = <S, A extends Action>(
 
 /**
  * The debugger store's reducer, closed over the reducer of the store under
- * debug — which must be pure, since skipping and importing replay it — and
+ * debug — which must be pure, since importing replays it — and
  * the store's `restore`, if its config has one (`StoreConfig.restore`),
  * applied to states imported or committed.
  */
@@ -433,45 +421,25 @@ export const makeDevtoolsReducer =
       }
       case "devtools/live":
         return h.cursor === null ? undefined : { ...h, cursor: null };
-      case "devtools/skipToggled": {
-        const index = indexOfSeq(h, action.data.seq);
-        if (index < 0) return undefined;
-        const skipped = isSkipped(h, action.data.seq)
-          ? h.skipped.filter((s) => s !== action.data.seq)
-          : [...h.skipped, action.data.seq];
-        return refold(reduce, { ...h, skipped }, index);
-      }
       case "devtools/committed":
         return withRestored(
           restore,
-          { ...h, base: visibleState(h), steps: [], states: [], skipped: [], cursor: null },
+          { ...h, base: visibleState(h), steps: [], states: [], cursor: null },
           h.steps[viewedIndex(h)]?.at ?? 0,
         );
       case "devtools/reverted":
-        return { ...h, steps: [], states: [], skipped: [], cursor: null };
-      case "devtools/swept": {
-        if (h.skipped.length === 0) return undefined;
-        const keep = h.steps
-          .map((step, i) => ({ step, state: h.states[i] }))
-          .filter(({ step }) => !h.skipped.includes(step.seq));
-        return {
-          ...h,
-          steps: keep.map((k) => k.step),
-          states: keep.map((k) => k.state),
-          skipped: [],
-          cursor: h.cursor !== null && h.skipped.includes(h.cursor) ? null : h.cursor,
-        };
-      }
+        return { ...h, steps: [], states: [], cursor: null };
       case "devtools/recordingSet":
         return h.recording === action.data.recording
           ? undefined
           : { ...h, recording: action.data.recording };
       case "devtools/imported": {
-        const { base, steps, skipped } = action.data;
+        const { base, steps } = action.data;
         const nextSeq = steps.reduce((n, s) => Math.max(n, s.seq + 1), 1);
+        const states = foldStates(reduce, base, steps);
         return withRestored(
           restore,
-          refold(reduce, { ...h, base, steps, skipped, states: [], cursor: null, nextSeq }),
+          { ...h, base, steps, states, cursor: null, nextSeq },
           steps.at(-1)?.at ?? 0,
         );
       }

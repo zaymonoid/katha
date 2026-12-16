@@ -356,7 +356,7 @@ export const parseSession = <S, A extends Action>(text: string): Parsed<Session<
   const parsed = parseJson(text);
   if (!parsed.ok) return parsed;
   const v = parsed.value as Partial<Session<S, A>> | null;
-  return v && v.version === 1 && Array.isArray(v.steps) && Array.isArray(v.skipped)
+  return v && v.version === 1 && Array.isArray(v.steps)
     ? { ok: true, value: v as Session<S, A> }
     : { ok: false, error: "Not a katha devtools session (version 1)" };
 };

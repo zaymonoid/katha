@@ -2,7 +2,7 @@
 
 /**
  * Time travel × katha/query: what happens to the query cache, the reconciler
- * and mutations when the debugger travels, skips and imports. See
+ * and mutations when the debugger travels, commits and imports. See
  * docs/devtools-query-timetravel.md for the write-up; each test there is named
  * after a case. Tests named "currently: …" pin behaviour we believe is wrong
  * and have not fixed yet.
@@ -349,14 +349,6 @@ Deno.test("4: dataUpdatedAt is the time the response landed, even when released 
     yield* t.goLive;
     const at = t.shown()?.dataUpdatedAt ?? 0;
     assert(at >= before && at <= after, `${at} not in [${before}, ${after}]`);
-
-    // The timestamp is action data, so a refold (skip toggled twice) reproduces it.
-    const select = t.seqOf(is("nav/select"));
-    t.dbg.put({ id: "devtools/skipToggled", data: { seq: select } });
-    t.dbg.put({ id: "devtools/skipToggled", data: { seq: select } });
-    yield* settle(() => t.dbg.getState().skipped.length === 0);
-    yield* quiet;
-    assertEquals(t.shown()?.dataUpdatedAt, at);
   }).pipe(Effect.scoped, Effect.runPromise));
 
 Deno.test("4: a past entry is never stale by age — staleness is the isStale flag alone", () =>
@@ -417,39 +409,8 @@ Deno.test("5: a past state with a pending intent renders its overlay from the li
   }).pipe(Effect.scoped, Effect.runPromise));
 
 // ---------------------------------------------------------------------------
-// 6. Skipping and importing
+// 6. Committing and importing
 // ---------------------------------------------------------------------------
-
-Deno.test("6: skipping a query/success refetches the entry it leaves loading", () =>
-  Effect.gen(function* () {
-    const t = yield* setup;
-    yield* loadUser(t, "1", "Ada");
-    t.dbg.put({ id: "devtools/skipToggled", data: { seq: t.seqOf(is("katha/query/success")) } });
-    // The entry says it is fetching, but no fiber of the reconciler's is: an
-    // orphan, so it fetches — once.
-    yield* settle(() => t.server.calls.length === 2);
-    yield* quiet;
-    assertEquals(t.server.calls, ["1", "1"]);
-    assertEquals(t.shown()?.status, "loading");
-    yield* t.server.respond("1", { name: "Ada (refetched)" });
-    yield* settle(() => t.shown()?.data?.name === "Ada (refetched)");
-    yield* quiet;
-    assertEquals(t.shown()?.isFetching, false);
-    assertEquals(t.server.calls.length, 2);
-  }).pipe(Effect.scoped, Effect.runPromise));
-
-Deno.test("6: skipping a query/started writes the success as stale, and the reconciler refetches", () =>
-  Effect.gen(function* () {
-    const t = yield* setup;
-    yield* loadUser(t, "1", "Ada");
-    t.dbg.put({ id: "devtools/skipToggled", data: { seq: t.seqOf(is("katha/query/started")) } });
-    // A success with no entry before it looks like it predates a hard invalidate.
-    yield* settle(() => t.server.calls.length === 2);
-    assertEquals(t.server.calls, ["1", "1"]);
-    // The refetch's own actions are recorded live on top of the skip.
-    yield* t.server.respond("1", { name: "Ada (refetched)" });
-    yield* settle(() => t.shown()?.data?.name === "Ada (refetched)");
-  }).pipe(Effect.scoped, Effect.runPromise));
 
 Deno.test("6: committing at a loading step restores the entry stale and refetches it", () =>
   Effect.gen(function* () {
@@ -730,31 +691,24 @@ Deno.test("8: an invalidation held while travelling still causes the refetch on 
     assertEquals(stepWhere(t, is("katha/query/started", "1")).cause, invalidate.seq);
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("8: a recovery fetch the debugger caused (skip, commit) has no cause and runs on its started", () =>
+Deno.test("8: a recovery fetch the debugger caused (a commit) has no cause and runs on its started", () =>
   Effect.gen(function* () {
     const t = yield* setup;
     yield* loadUser(t, "1", "Ada");
-    t.dbg.put({ id: "devtools/skipToggled", data: { seq: t.seqOf(is("katha/query/success")) } });
+    // Commit at a loading step: restored, then refetched.
+    yield* t.jump(t.seqOf(is("katha/query/started")));
+    t.dbg.put({ id: "devtools/committed" });
     yield* settle(() => t.server.calls.length === 2);
     yield* t.server.respond("1", { name: "Ada 2" });
     yield* settle(() => t.shown()?.data?.name === "Ada 2");
-    yield* settle(() => t.steps() === 5);
-    // No action produced the skipped state, so the refetch has no cause.
+    yield* settle(() => stepWhere(t, is("katha/query/success", "1")).action !== undefined);
+    // No action produced the restored state, so the refetch has no cause.
     const started = stepWhere(t, is("katha/query/started", "1"));
     assertEquals(started.cause, undefined);
     assertEquals(stepWhere(t, is("katha/query/success", "1")).cause, undefined);
     yield* settle(() => runsOf(t, "query")[1]?.[2] === "completed");
     assertEquals(runsOf(t, "query")[1], ["katha/query/started", "tt-user:1", "completed"]);
     assertEquals(handlerRuns(t.dbg.getState())[1].triggerSeq, started.seq);
-
-    // Commit at a loading step: restored, then refetched, also without a cause.
-    yield* t.jump(t.seqOf(is("katha/query/started")));
-    t.dbg.put({ id: "devtools/committed" });
-    yield* settle(() => t.server.calls.length === 3);
-    yield* t.server.respond("1", { name: "Ada 3" });
-    yield* settle(() => t.shown()?.data?.name === "Ada 3");
-    yield* settle(() => stepWhere(t, is("katha/query/success", "1")).action !== undefined);
-    assertEquals(stepWhere(t, is("katha/query/started", "1")).cause, undefined);
   }).pipe(Effect.scoped, Effect.runPromise));
 
 Deno.test("8: a leading mutation's dropped trigger is a dropped run", () =>

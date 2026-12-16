@@ -1,6 +1,6 @@
 /**
- * Store debugger for katha — time travel, action skipping, state diffs,
- * causality tracing and session export, built on a katha store of its own.
+ * Store debugger for katha — time travel, state diffs, causality tracing and
+ * session export, built on a katha store of its own.
  *
  * ```ts
  * const devtools = makeDevtools();
@@ -32,7 +32,6 @@ export {
   handlerRuns,
   handlersOf,
   indexOfSeq,
-  isSkipped,
   isTravelling,
   liveState,
   makeDevtoolsReducer,

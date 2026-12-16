@@ -14,7 +14,7 @@
  * ```
  *
  * Action log with causal chains, inspector (action, state, diff, trace),
- * time-travel slider with playback, skip / commit / revert / sweep, session
+ * time-travel slider with playback, commit / revert, session
  * export and import, and dispatch. Self-contained: shadow DOM,
  * its own styles. Keyboard while open: ←/→ step, Esc back to live.
  *
@@ -37,7 +37,6 @@ import {
   handlerRuns,
   handlersOf,
   indexOfSeq,
-  isSkipped,
   isTravelling,
   type Step,
   stateAtIndex,
@@ -322,7 +321,6 @@ export class KathaDevtools extends LitElement {
         <span class="sep"></span>
         <button title="Make the viewed state the new base and clear history" ?disabled=${h.steps.length === 0} @click=${() => this._dbg({ id: "devtools/committed" })}>Commit</button>
         <button title="Drop all steps, back to the base state" ?disabled=${h.steps.length === 0} @click=${() => this._dbg({ id: "devtools/reverted" })}>Revert</button>
-        <button title="Remove skipped steps" ?disabled=${h.skipped.length === 0} @click=${() => this._dbg({ id: "devtools/swept" })}>Sweep${h.skipped.length ? ` (${h.skipped.length})` : ""}</button>
         <span class="sep"></span>
         <button title="Download the session as JSON" @click=${() => this._export(h)}>Export</button>
         <label class="btn" title="Load a session JSON">Import<input type="file" accept="application/json,.json" hidden @change=${this._import}></label>
@@ -371,7 +369,7 @@ export class KathaDevtools extends LitElement {
             ${h.steps.map(
               (s, i) =>
                 html`<span
-                  class="tick ${s.kind === "set" ? "set" : s.source} ${isSkipped(h, s.seq) ? "skipped" : ""} ${i === viewed ? "here" : ""}"
+                  class="tick ${s.kind === "set" ? "set" : s.source} ${i === viewed ? "here" : ""}"
                   style="left:${n < 2 ? 0 : (i / (n - 1)) * 100}%"
                 ></span>`,
             )}
@@ -425,7 +423,6 @@ export class KathaDevtools extends LitElement {
           (s) => s.seq,
           (s) =>
             this._renderRow(
-              h,
               s,
               roleIn(chain, selectedSeq, s.seq),
               s.seq === viewedSeq && isTravelling(h),
@@ -440,17 +437,15 @@ export class KathaDevtools extends LitElement {
   }
 
   private _renderRow(
-    h: DevtoolsState<unknown, Action>,
     s: AnyStep,
     role: ChainRole,
     isCursor: boolean,
     prevAt: number | undefined,
     runs: readonly HandlerRun[],
   ) {
-    const skipped = isSkipped(h, s.seq);
     return html`
       <li
-        class="row ${role} ${s.kind} ${skipped ? "skipped" : ""} ${isCursor ? "cursor" : ""}"
+        class="row ${role} ${s.kind} ${isCursor ? "cursor" : ""}"
         @click=${() => this._ui({ id: "panel/selected", data: { seq: s.seq } })}
       >
         <span class="seq">#${s.seq}</span>
@@ -480,12 +475,6 @@ export class KathaDevtools extends LitElement {
             this._ui({ id: "panel/playSet", data: { playing: false } });
             this._dbg({ id: "devtools/jumped", data: { seq: s.seq } });
           }}>Jump</button>
-          <button title=${skipped ? "Unskip" : "Skip — replay history without it"} @click=${(
-            e: Event,
-          ) => {
-            e.stopPropagation();
-            this._dbg({ id: "devtools/skipToggled", data: { seq: s.seq } });
-          }}>${skipped ? "Unskip" : "Skip"}</button>
         </span>
         <span class="time" title=${new Date(s.at).toLocaleTimeString()}>${formatDelta(s.at, prevAt)}</span>
       </li>
@@ -517,16 +506,13 @@ export class KathaDevtools extends LitElement {
 
   private _renderInspector(ui: PanelState, h: DevtoolsState<unknown, Action>, index: number) {
     const step = h.steps[index] as AnyStep;
-    const skipped = isSkipped(h, step.seq);
     return html`
       <div class="insp-head">
         <span class="seq">#${step.seq}</span>
         <span class="label">${stepLabel(step)}</span>
-        ${skipped ? html`<span class="badge skip">skipped</span>` : nothing}
         ${ui.selected === null ? html`<span class="dim">following cursor</span>` : nothing}
         <span class="grow"></span>
         <button @click=${() => this._dbg({ id: "devtools/jumped", data: { seq: step.seq } })}>Jump</button>
-        <button @click=${() => this._dbg({ id: "devtools/skipToggled", data: { seq: step.seq } })}>${skipped ? "Unskip" : "Skip"}</button>
       </div>
       <nav class="tabs">
         ${TABS.map(
@@ -745,7 +731,6 @@ export class KathaDevtools extends LitElement {
     .badge { font-size: 11px; padding: 1px 7px; border-radius: 9px; }
     .badge.live { color: var(--green); background: #9ece6a1a; }
     .badge.travel { color: var(--amber); background: #e0af681f; }
-    .badge.skip { color: var(--dim); background: var(--bg3); }
 
     .slider { background: var(--bg); }
     .slider .play.on { color: var(--amber); border-color: var(--amber); }
@@ -755,7 +740,6 @@ export class KathaDevtools extends LitElement {
     .tick { position: absolute; width: 2px; height: 8px; margin-left: -1px; background: var(--accent); opacity: .7; border-radius: 1px; }
     .tick.process { background: var(--purple); }
     .tick.set { background: var(--amber); }
-    .tick.skipped { background: var(--dim); opacity: .35; }
     .tick.here { height: 10px; top: -2px; opacity: 1; background: var(--fg); }
     .pos { font-family: ui-monospace, Menlo, monospace; color: var(--dim); min-width: 64px; text-align: right; }
 
@@ -779,7 +763,6 @@ export class KathaDevtools extends LitElement {
     .row.cursor .seq { color: var(--amber); }
     .row.cursor::after { content: "◀ viewing"; color: var(--amber); font-size: 10px; }
     .row.set .label { color: var(--amber); font-style: italic; }
-    .row.skipped .label, .row.skipped .seq { text-decoration: line-through; opacity: .5; }
     .seq { color: var(--dim); min-width: 30px; }
     .label { overflow: hidden; text-overflow: ellipsis; }
     .src { font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid; }

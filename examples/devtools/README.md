@@ -33,8 +33,8 @@ port). Things to try:
   `fruitSearch`, favourites under `favourites`. Select one to see its data;
   Invalidate refetches it, and the debugger logs the `katha/query/…` actions;
 - add a todo (a three-deep saga chain: added → saved → notice → cleared),
-  select a step and open the Trace tab, skip a `todos/added`, play history
-  back with ▶, ←/→ to step, Esc to go live, export and re-import the session.
+  select a step and open the Trace tab, play history back with ▶, ←/→ to
+  step, Esc to go live, export and re-import the session.
 
 See `docs/devtools-query-timetravel.md` for what time travel does to the query
 cache.

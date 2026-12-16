@@ -109,7 +109,7 @@ const initialState: State = {
   todos: {
     items: [
       { id: 1, text: "Try time travel", done: false, saved: true },
-      { id: 2, text: "Skip an action", done: false, saved: true },
+      { id: 2, text: "Follow a saga chain", done: false, saved: true },
     ],
     nextId: 3,
   },
