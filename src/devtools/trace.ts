@@ -10,12 +10,13 @@
  */
 
 import { Context, Effect } from "effect";
+import { PACKAGE_NAME } from "../package.ts";
 import type { Action } from "../types.ts";
 
 /** The action whose handler the current fiber is running, if any. */
 export const CurrentTrigger: Context.Reference<Action | undefined> = Context.Reference<
   Action | undefined
->("katha/CurrentTrigger", { defaultValue: () => undefined });
+>(`${PACKAGE_NAME}/CurrentTrigger`, { defaultValue: () => undefined });
 
 /** Run `effect` as the handler of `trigger`. Forked fibers inherit it. */
 export const withTrigger =
@@ -70,7 +71,7 @@ export interface HandlerTracer {
  */
 export const CurrentHandlerTracer: Context.Reference<HandlerTracer | undefined> = Context.Reference<
   HandlerTracer | undefined
->("katha/CurrentHandlerTracer", {
+>(`${PACKAGE_NAME}/CurrentHandlerTracer`, {
   defaultValue: () => undefined,
 });
 

@@ -17,6 +17,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { isFailure, isolate, logFailure } from "./defects.ts";
+import { PACKAGE_NAME } from "./package.ts";
 import type { Action, Store, StoreConfig, StoreContext, StoreHandle, Transition } from "./types.ts";
 
 const COMMAND_QUEUE_CAPACITY = 8_192; // power of 2 for Effect Queue internals
@@ -33,7 +34,7 @@ export type StoreInstrument = <S, A extends Action, R>(
  * knowing: provide it, or don't.
  */
 export const StoreInstrument: Context.Reference<StoreInstrument> =
-  Context.Reference<StoreInstrument>("katha/StoreInstrument", {
+  Context.Reference<StoreInstrument>(`${PACKAGE_NAME}/StoreInstrument`, {
     defaultValue: () => (config) => config,
   });
 
