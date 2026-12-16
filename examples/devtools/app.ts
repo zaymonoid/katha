@@ -14,18 +14,18 @@
  *   → debounce → `notice/cleared`: a three-deep saga chain.
  */
 
-import { Context, Effect, Layer, ManagedRuntime } from "effect";
-import { html, LitElement } from "lit";
-import { combinators, combineReducers, createStoreRef, makeStore } from "../../src/index.ts";
-import { fromStore } from "../../src/lit.ts";
+import type { Process, Store, StoreHandle } from "@zaymonoid/katha";
+import { combinators, combineReducers, createStoreRef, makeStore } from "@zaymonoid/katha";
+import { fromStore } from "@zaymonoid/katha/lit";
 import {
   defineMutation,
   defineQuery,
   initialQueriesState,
   type QueriesAction,
   queriesReducer,
-} from "../../src/query.ts";
-import type { Process, Store, StoreHandle } from "../../src/types.ts";
+} from "@zaymonoid/katha/query";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { html, LitElement } from "lit";
 
 // ---------------------------------------------------------------------------
 // Model
@@ -250,7 +250,7 @@ const AppStoreLive = Layer.effect(AppStore, makeStore({ initialState, reduce, pr
 // doesn't bundle them.
 const devtoolsEnabled = true;
 const devtools = devtoolsEnabled
-  ? (await import("../../src/devtools.ts")).makeDevtools()
+  ? (await import("@zaymonoid/katha/devtools")).makeDevtools()
   : undefined;
 
 const { ref: store, attach } = createStoreRef<State, Action>(initialState);
@@ -392,7 +392,7 @@ class DemoApp extends LitElement {
 customElements.define("demo-app", DemoApp);
 
 if (devtools) {
-  await import("../../src/devtools-panel.ts");
+  await import("@zaymonoid/katha/devtools-panel");
   const panel = document.createElement("katha-devtools");
   panel.setAttribute("open", "");
   panel.devtools = devtools.handle;

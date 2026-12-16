@@ -7,10 +7,13 @@ keyed by its text (every text is fetched once and cached), favourites are a
 second query changed by an optimistic mutation.
 
 ```sh
-deno task serve:devtools   # bundles app.ts → dist/ and serves examples/devtools
+cd examples/devtools
+deno task serve   # type-checks, bundles app.ts → dist/, serves this folder
+deno task build   # just the bundle
 ```
 
-Then open http://localhost:8000. Things to try:
+Then open http://localhost:8000 (`deno task serve --port 8123` for another
+port). Things to try:
 
 - type in the search, then retype an earlier text: a cache hit, no fetch. Type
   "!" for a failed entry and Retry it (an invalidation);
@@ -26,6 +29,18 @@ Then open http://localhost:8000. Things to try:
 
 See `docs/devtools-query-timetravel.md` for what time travel does to the query
 cache.
+
+## How it's wired
+
+This folder is a [Deno workspace](https://docs.deno.com/runtime/fundamentals/workspaces/)
+member of the repo root (`"workspace"` in `../../deno.json`). It imports katha
+exactly as an app would — `@zaymonoid/katha`, `@zaymonoid/katha/query`,
+`@zaymonoid/katha/devtools`, … — and the workspace resolves those names
+through the root's `exports` to the local `src/`, so edits show up on the next
+build without publishing. A path the package doesn't export fails here as it
+would for a user. Its own `deno.json` holds its tasks and dependencies; being a
+member without a `name`, it is never published (JSR) and the npm build
+(`scripts/build_npm.ts`) never sees it.
 
 Set `devtoolsEnabled` in the Boot section of `app.ts` to `false` to run the
 same app without devtools: they are created and attached only when enabled,

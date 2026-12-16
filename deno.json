@@ -2,6 +2,7 @@
   "name": "@zaymonoid/katha",
   "version": "0.5.0",
   "license": "MIT",
+  "workspace": ["./examples/devtools"],
   "compilerOptions": {
     "noImplicitOverride": false,
     "experimentalDecorators": true,
@@ -24,8 +25,6 @@
     "check": "npx @biomejs/biome check --write .",
     "test": "deno test --allow-env tests/ && deno task check:graph",
     "check:graph": "deno run --allow-run=deno --allow-read scripts/check_entry_graph.ts",
-    "demo:devtools": "deno check examples/devtools/app.ts && deno bundle --platform browser --code-splitting examples/devtools/app.ts --outdir examples/devtools/dist",
-    "serve:devtools": "deno task demo:devtools && deno run --allow-net --allow-read jsr:@std/http/file-server examples/devtools",
     "build:npm": "deno run -A scripts/build_npm.ts",
     "publish:npm": "deno task build:npm && cd npm && npm publish --access public",
     "publish:jsr": "deno publish"

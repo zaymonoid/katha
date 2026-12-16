@@ -4,4 +4,4 @@ npm
 .DS_Store
 .claude
 .kata.local.toml
-examples/devtools/dist/
+examples/*/dist/
