@@ -50,8 +50,11 @@ import {
   flattenTree,
   formatDelta,
   formatDuration,
+  groupPattern,
+  isLabelHidden,
   type LaneBar,
   labelCounts,
+  labelGroups,
   layoutRuns,
   makePanelProcess,
   makePanelState,
@@ -389,6 +392,9 @@ export class KathaDevtools extends LitElement {
     chain: ReturnType<typeof chainOf> | undefined,
   ) {
     const steps = filterSteps(h.steps, ui.filter, ui.hidden);
+    const counts = labelCounts(h.steps);
+    const countOf = new Map(counts.map((c) => [c.label, c.count]));
+    const groups = labelGroups(counts.map((c) => c.label));
     const prevAt = new Map(h.steps.map((s, i) => [s.seq, h.steps[i - 1]?.at]));
     const viewedSeq = h.steps[viewed]?.seq;
     const runsBySeq = new Map<number, HandlerRun[]>();
@@ -405,14 +411,26 @@ export class KathaDevtools extends LitElement {
           @input=${(e: Event) => this._ui({ id: "panel/filterSet", data: { text: (e.target as HTMLInputElement).value } })}
         />
         <div class="chips">
-          ${labelCounts(h.steps).map(
-            ({ label, count }) =>
-              html`<button
-                class="chip ${ui.hidden.includes(label) ? "off" : ""}"
-                title=${ui.hidden.includes(label) ? `Show ${label}` : `Hide ${label}`}
-                @click=${() => this._ui({ id: "panel/labelToggled", data: { label } })}
-              >${label} <span class="dim">${count}</span></button>`,
-          )}
+          ${groups.map((g) => {
+            const pattern = groupPattern(g);
+            const off = ui.hidden.includes(pattern);
+            const count = g.labels.reduce((n, l) => n + (countOf.get(l) ?? 0), 0);
+            return html`<button
+              class="chip group ${off ? "off" : ""}"
+              title=${`${off ? "Show" : "Hide"} ${g.labels.join(", ")}`}
+              @click=${() => this._ui({ id: "panel/labelToggled", data: { label: pattern } })}
+            >${pattern} <span class="dim">${count}</span></button>`;
+          })}
+          ${counts.map(({ label, count }) => {
+            const own = ui.hidden.includes(label);
+            const byGroup = !own && isLabelHidden(ui.hidden, label);
+            return html`<button
+              class="chip ${own || byGroup ? "off" : ""}"
+              ?disabled=${byGroup}
+              title=${byGroup ? `Hidden by a group` : own ? `Show ${label}` : `Hide ${label}`}
+              @click=${() => this._ui({ id: "panel/labelToggled", data: { label } })}
+            >${label} <span class="dim">${count}</span></button>`;
+          })}
         </div>
       </div>
       <ol class="rows">
@@ -732,6 +750,7 @@ export class KathaDevtools extends LitElement {
     .chips { display: flex; flex-wrap: wrap; gap: 4px; }
     .chip { font-size: 11px; padding: 0 6px; border-radius: 9px; }
     .chip.off { opacity: .45; text-decoration: line-through; }
+    .chip.group { border-style: dashed; }
     .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
     .row {
       display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-left: 3px solid transparent;
