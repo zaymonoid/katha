@@ -152,8 +152,8 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         causes.set(state, action);
       }
     };
-    // The state the debugger last showed the store while live (a skip, an
-    // edit, a restore, a commit) — reached with no transition, so it has no
+    // The state the debugger last showed the store while live (a skip, a
+    // restore, a commit) — reached with no transition, so it has no
     // cause, even when it is an older state some action did produce (skipping
     // a step can resurface its predecessor's). Cleared when going live
     // releases held actions: those are transitions, and their states have
@@ -253,7 +253,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
               if (isOverride<S>(action)) {
                 if (action.travelling) return;
                 const h = yield* debuggerStore.select();
-                // Going live, or a skip / edit while live: catch up, then
+                // Going live, or a skip while live: catch up, then
                 // show processes the new state (without the override action).
                 yield* release(h);
                 yield* SubscriptionRef.set(processState, action.state);

@@ -15,7 +15,7 @@
  *
  * Action log with causal chains, inspector (action, state, diff, trace),
  * time-travel slider with playback, skip / commit / revert / sweep, session
- * export and import, dispatch and state editing. Self-contained: shadow DOM,
+ * export and import, and dispatch. Self-contained: shadow DOM,
  * its own styles. Keyboard while open: ←/→ step, Esc back to live.
  *
  * The panel's UI state is a katha store of its own (`devtools/panel.ts`), and
@@ -43,7 +43,6 @@ import {
   stateAtIndex,
   toSession,
   viewedIndex,
-  visibleState,
 } from "./devtools/history.ts";
 import { type DevtoolsHandle, type DispatchTarget, putUnchecked } from "./devtools/instrument.ts";
 import {
@@ -61,7 +60,6 @@ import {
   type PanelAction,
   type PanelState,
   parseAction,
-  parseJson,
   parseSession,
   previewValue,
   reducePanel,
@@ -262,17 +260,6 @@ export class KathaDevtools extends LitElement {
     if (!parsed.ok) return this._ui({ id: "panel/errorSet", data: { error: parsed.error } });
     this._ui({ id: "panel/errorSet", data: { error: null } });
     if (this.store) putUnchecked(this.store, parsed.value);
-  }
-
-  private _applyState() {
-    const parsed = parseJson(this._panelState.stateDraft ?? "");
-    if (!parsed.ok) return this._ui({ id: "panel/errorSet", data: { error: parsed.error } });
-    this._ui({ id: "panel/stateDraftSet", data: { text: null } });
-    this._ui({ id: "panel/selected", data: { seq: null } });
-    this._dbg({
-      id: "devtools/stateSet",
-      data: { state: parsed.value, label: "edited", at: Date.now() },
-    });
   }
 
   // -------------------------------------------------------------------------
@@ -562,18 +549,12 @@ export class KathaDevtools extends LitElement {
       case "action":
         return step.kind === "action"
           ? this._renderTree(step.action, toggled, 2)
-          : html`<div class="note">State set by hand — <b>${step.label}</b>${step.count ? html`, standing for ${step.count} actions reduced while recording was paused` : nothing}.</div>
+          : html`<div class="note">State set wholesale — <b>${step.label}</b>${step.count ? html`, standing for ${step.count} actions reduced while recording was paused` : nothing}.</div>
               ${this._renderTree(step.state, toggled, 1)}`;
       case "state":
-        if (ui.stateDraft !== null) return this._renderStateEditor(ui);
         return html`
           <div class="tab-tools">
             <span class="dim">State after #${step.seq}</span>
-            <span class="grow"></span>
-            <button
-              title="Edit the visible state as JSON"
-              @click=${() => this._ui({ id: "panel/stateDraftSet", data: { text: JSON.stringify(visibleState(h), null, 2) } })}
-            >Edit state</button>
           </div>
           ${this._renderTree(stateAtIndex(h, index), toggled, 1)}
         `;
@@ -699,23 +680,6 @@ export class KathaDevtools extends LitElement {
         </div>`,
       )}
     </div>`;
-  }
-
-  private _renderStateEditor(ui: PanelState) {
-    return html`
-      <div class="tab-tools">
-        <span class="dim">Edit the visible state — applying it forks history here.</span>
-        <span class="grow"></span>
-        <button @click=${() => this._ui({ id: "panel/stateDraftSet", data: { text: null } })}>Cancel</button>
-        <button class="primary" @click=${() => this._applyState()}>Apply</button>
-      </div>
-      <textarea
-        class="mono editor"
-        spellcheck="false"
-        .value=${ui.stateDraft ?? ""}
-        @input=${(e: Event) => this._ui({ id: "panel/stateDraftSet", data: { text: (e.target as HTMLTextAreaElement).value } })}
-      ></textarea>
-    `;
   }
 
   static styles = css`
@@ -887,7 +851,6 @@ export class KathaDevtools extends LitElement {
     .handler { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-bottom: 1px solid #ffffff08; }
     .handler .kind { font-family: ui-monospace, Menlo, monospace; }
     .handler .label { font-family: ui-monospace, Menlo, monospace; color: var(--dim); }
-    .editor { width: 100%; height: calc(100% - 34px); min-height: 140px; resize: none; }
   `;
 }
 

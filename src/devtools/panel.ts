@@ -401,8 +401,6 @@ export interface PanelState {
   /** Ms between playback steps. */
   readonly speed: number;
   readonly dispatchText: string;
-  /** The state editor's draft; `null` when not editing. */
-  readonly stateDraft: string | null;
   readonly error: string | null;
 }
 
@@ -416,7 +414,6 @@ export const makePanelState = (open = false): PanelState => ({
   playing: false,
   speed: 400,
   dispatchText: '{ "id": "" }',
-  stateDraft: null,
   error: null,
 });
 
@@ -430,7 +427,6 @@ export type PanelAction =
   | { readonly id: "panel/playSet"; readonly data: { readonly playing: boolean } }
   | { readonly id: "panel/speedSet"; readonly data: { readonly ms: number } }
   | { readonly id: "panel/dispatchTextSet"; readonly data: { readonly text: string } }
-  | { readonly id: "panel/stateDraftSet"; readonly data: { readonly text: string | null } }
   | { readonly id: "panel/errorSet"; readonly data: { readonly error: string | null } };
 
 const toggle = <T>(xs: readonly T[], x: T): T[] =>
@@ -459,8 +455,6 @@ export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefin
       return { ...s, speed: Math.max(50, a.data.ms) };
     case "panel/dispatchTextSet":
       return { ...s, dispatchText: a.data.text };
-    case "panel/stateDraftSet":
-      return { ...s, stateDraft: a.data.text, error: null };
     case "panel/errorSet":
       return { ...s, error: a.data.error };
   }

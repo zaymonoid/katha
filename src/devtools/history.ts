@@ -37,8 +37,9 @@ export interface ActionStep<A extends Action> {
 }
 
 /**
- * A state set wholesale rather than reduced — a hand edit, or the actions
- * reduced while recording was paused, collapsed into one.
+ * A state set wholesale rather than reduced — the actions reduced while
+ * recording was paused, collapsed into one, or a store's `restore` applied
+ * to an imported or committed state.
  */
 export interface SetStep<S> {
   readonly kind: "set";
@@ -145,10 +146,6 @@ export type DevtoolsAction<S, A extends Action> =
   | { readonly id: "devtools/reverted" }
   | { readonly id: "devtools/swept" }
   | { readonly id: "devtools/recordingSet"; readonly data: { readonly recording: boolean } }
-  | {
-      readonly id: "devtools/stateSet";
-      readonly data: { readonly state: S; readonly label: string; readonly at: number };
-    }
   | { readonly id: "devtools/imported"; readonly data: Session<S, A> }
   | {
       readonly id: "devtools/handler";
@@ -469,19 +466,6 @@ export const makeDevtoolsReducer =
         return h.recording === action.data.recording
           ? undefined
           : { ...h, recording: action.data.recording };
-      case "devtools/stateSet": {
-        const { state, label, at } = action.data;
-        const step: SetStep<S> = { kind: "set", seq: h.nextSeq, at, state, label, count: 0 };
-        // Editing while travelling forks history there: drop what came after.
-        const cut = viewedIndex(h) + 1;
-        const kept = {
-          ...h,
-          steps: h.steps.slice(0, cut),
-          states: h.states.slice(0, cut),
-          cursor: null,
-        };
-        return append(kept, step, state);
-      }
       case "devtools/imported": {
         const { base, steps, skipped } = action.data;
         const nextSeq = steps.reduce((n, s) => Math.max(n, s.seq + 1), 1);

@@ -111,17 +111,6 @@ Deno.test("paused recording collapses actions into one set step", () => {
   assertEquals(visibleState(h), { count: 3 });
 });
 
-Deno.test("editing state while travelling forks history there", () => {
-  let h = live(fresh(), { id: "inc" }, { id: "inc" }, { id: "inc" });
-  h = run(
-    h,
-    { id: "devtools/jumped", data: { seq: 1 } },
-    { id: "devtools/stateSet", data: { state: { count: 10 }, label: "edit", at: 0 } },
-  );
-  assertEquals(h.steps.length, 2);
-  assertEquals([h.cursor, visibleState(h)], [null, { count: 10 }]);
-});
-
 Deno.test("a session round-trips through import, replayed by the reducer", () => {
   const h = run(live(fresh(), { id: "inc" }, { id: "inc" }), {
     id: "devtools/skipToggled",

@@ -86,16 +86,12 @@ const makeHistory = (): H => {
 };
 
 Deno.test("stepLabel and labelCounts", () => {
-  const h = run(makeHistory(), {
-    id: "devtools/stateSet",
-    data: { state: { count: 9 }, label: "edited", at: 4000 },
-  });
-  assertEquals(h.steps.map(stepLabel), ["inc", "dec", "inc", "reset", "dec", "edited"]);
+  const h = makeHistory();
+  assertEquals(h.steps.map(stepLabel), ["inc", "dec", "inc", "reset", "dec"]);
   assertEquals(labelCounts(h.steps), [
     { label: "inc", count: 2 },
     { label: "dec", count: 2 },
     { label: "reset", count: 1 },
-    { label: "edited", count: 1 },
   ]);
   assertEquals(
     stepLabel({ kind: "set", seq: 1, at: 0, state: {}, label: "paused", count: 3 }),

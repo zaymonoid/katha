@@ -91,15 +91,6 @@ Deno.test("a handler that puts and ends doesn't take the store back", () =>
     assertEquals(visibleState(dbg.getState()), { count: 0 });
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("a hand-edited state reaches the store", () =>
-  Effect.gen(function* () {
-    const { dbg, app } = yield* setup(() => Effect.void);
-    dbg.put({ id: "devtools/stateSet", data: { state: { count: 42 }, label: "edit", at: 0 } });
-    yield* settle(() => app.getState().count === 42);
-    app.put({ id: "inc" });
-    yield* settle(() => app.getState().count === 43);
-  }).pipe(Effect.scoped, Effect.runPromise));
-
 Deno.test("processes are held while travelling and catch up on going live", () =>
   Effect.gen(function* () {
     const seen: [string, number][] = [];
