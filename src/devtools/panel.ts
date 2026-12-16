@@ -49,6 +49,61 @@ export const labelCounts = <S, A extends Action>(
   return [...counts].map(([label, count]) => ({ label, count }));
 };
 
+/** A group of labels sharing a `/`-segment prefix, offered as `prefix*`. */
+export interface LabelGroup {
+  /** The shared prefix, ending in `/` — `todos/` for `todos/*`. */
+  readonly prefix: string;
+  /** Its members, in first-seen order. */
+  readonly labels: readonly string[];
+}
+
+/** The `prefix*` pattern a group is shown, hidden and filtered by. */
+export const groupPattern = (g: LabelGroup): string => `${g.prefix}*`;
+
+/**
+ * Whether a hidden-list entry covers a label: the label itself, or a
+ * `prefix/*` pattern the label starts with.
+ */
+export const labelMatches = (entry: string, label: string): boolean =>
+  entry.endsWith("/*") ? label.startsWith(entry.slice(0, -1)) : entry === label;
+
+/** Whether any entry of `hidden` covers `label`. */
+export const isLabelHidden = (hidden: readonly string[], label: string): boolean =>
+  hidden.some((e) => labelMatches(e, label));
+
+/**
+ * Groups of labels that share a prefix on `/` boundaries, in first-seen order:
+ * `todos/added` and `todos/toggled` give `todos/*`. Each group is the longest
+ * prefix for its members — `a/b/c/x` and `a/b/c/y` give only `a/b/c/*`, not
+ * `a/*` — but a shorter prefix that covers more labels is its own group, so
+ * `katha/query/started`, `katha/query/success` and `katha/mutation/started`
+ * give `katha/query/*` and `katha/*`.
+ */
+export const labelGroups = (labels: readonly string[]): LabelGroup[] => {
+  const distinct = [...new Set(labels)];
+  const members = new Map<string, string[]>();
+  for (const label of distinct) {
+    const segments = label.split("/");
+    for (let n = 1; n < segments.length; n++) {
+      const prefix = `${segments.slice(0, n).join("/")}/`;
+      members.set(prefix, [...(members.get(prefix) ?? []), label]);
+    }
+  }
+  const groups = [...members]
+    .filter(([, ls]) => ls.length >= 2)
+    .map(([prefix, ls]) => ({ prefix, labels: ls }));
+  // Drop a prefix when a longer one covers exactly the same labels.
+  return groups.filter(
+    (g) =>
+      !groups.some(
+        (o) =>
+          o.prefix.length > g.prefix.length &&
+          o.prefix.startsWith(g.prefix) &&
+          o.labels.length === g.labels.length,
+      ),
+  );
+};
+
 const safeJson = (v: unknown): string => {
   try {
     return JSON.stringify(v) ?? "";
@@ -58,8 +113,10 @@ const safeJson = (v: unknown): string => {
 };
 
 /**
- * The steps a log shows: those whose label isn't hidden and that match the
- * text filter — case-insensitively, on the label or the action's JSON.
+ * The steps a log shows: those whose label isn't hidden (by name or a
+ * `prefix/*` pattern) and that match the text filter — case-insensitively, on
+ * the label or the action's JSON. A filter ending in `/*` keeps just the
+ * labels under that prefix.
  */
 export const filterSteps = <S, A extends Action>(
   steps: readonly Step<S, A>[],
@@ -69,8 +126,9 @@ export const filterSteps = <S, A extends Action>(
   const needle = text.trim().toLowerCase();
   return steps.filter((s) => {
     const key = s.kind === "action" ? s.action.id : s.label;
-    if (hidden.includes(key)) return false;
+    if (isLabelHidden(hidden, key)) return false;
     if (!needle) return true;
+    if (needle.endsWith("/*")) return labelMatches(needle, key.toLowerCase());
     if (key.toLowerCase().includes(needle)) return true;
     return s.kind === "action" && safeJson(s.action).toLowerCase().includes(needle);
   });
@@ -420,7 +478,7 @@ export interface PanelState {
    */
   readonly reveal: boolean;
   readonly filter: string;
-  /** Labels hidden from the log. */
+  /** Labels hidden from the log, and `prefix/*` patterns hiding whole groups. */
   readonly hidden: readonly string[];
   readonly tab: Tab;
   /** Tree nodes toggled away from their default, by `pathKey`. */

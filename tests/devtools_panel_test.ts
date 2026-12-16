@@ -21,7 +21,9 @@ import {
   flattenTree,
   formatDelta,
   formatDuration,
+  isLabelHidden,
   labelCounts,
+  labelGroups,
   layoutRuns,
   makePanelProcess,
   makePanelState,
@@ -109,6 +111,39 @@ Deno.test("filterSteps by text and hidden labels", () => {
   assertEquals(seqs("  inc "), [1, 3]);
   assertEquals(seqs("", ["inc", "dec"]), [4]);
   assertEquals(seqs("e", ["reset"]), [2, 5]);
+});
+
+Deno.test("labelGroups: longest shared prefix on / boundaries", () => {
+  const prefixes = (labels: string[]) => labelGroups(labels).map((g) => g.prefix);
+  assertEquals(labelGroups(["todos/added", "x", "todos/toggled", "todos/added"]), [
+    { prefix: "todos/", labels: ["todos/added", "todos/toggled"] },
+  ]);
+  assertEquals(prefixes(["katha/query/started", "katha/query/success"]), ["katha/query/"]);
+  // A shorter prefix covering more labels is its own group.
+  assertEquals(prefixes(["katha/query/started", "katha/mutation/started", "katha/query/success"]), [
+    "katha/",
+    "katha/query/",
+  ]);
+  // Segments, not characters: no `to*` for `todos/a` and `topics/b`.
+  assertEquals(prefixes(["todos/a", "topics/b", "inc", "dec"]), []);
+  // A label equal to a prefix's stem isn't under it.
+  assertEquals(prefixes(["todos", "todos/a"]), []);
+});
+
+Deno.test("hiding and filtering by prefix pattern", () => {
+  assert(isLabelHidden(["todos/*"], "todos/added"));
+  assert(isLabelHidden(["todos/*"], "todos/a/b"));
+  assert(!isLabelHidden(["todos/*"], "todos"));
+  assert(!isLabelHidden(["todos/*"], "todosX/a"));
+  assert(isLabelHidden(["inc"], "inc"));
+  const steps = ["todos/added", "todos/toggled", "filter/set", "todos/added"].map(
+    (id, i) => ({ kind: "action", seq: i + 1, at: 0, action: { id }, source: "handle" }) as const,
+  );
+  const seqs = (text: string, hidden: string[] = []) =>
+    filterSteps(steps, text, hidden).map((s) => s.seq);
+  assertEquals(seqs("", ["todos/*"]), [3]);
+  assertEquals(seqs("Todos/*"), [1, 2, 4]);
+  assertEquals(seqs("todos/*", ["todos/toggled"]), [1, 4]);
 });
 
 Deno.test("ancestors, chains and roles", () => {
