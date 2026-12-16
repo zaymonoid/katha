@@ -2,7 +2,7 @@
 
 /**
  * Render smoke tests for `<query-devtools>`: self-contained shadow DOM,
- * configurable trigger and dock placement, invalidation.
+ * the refresh tick following `active`, invalidation.
  */
 
 import { Window } from "happy-dom";
@@ -75,68 +75,34 @@ const mount = async (setup: (el: InstanceType<typeof QueryDevtools>) => void = (
   return { el, root, put, click };
 };
 
-const classes = (root: ShadowRoot, selector: string) =>
-  [...(root.querySelector(selector)?.classList ?? [])].sort();
-
 Deno.test({
-  name: "<query-devtools> renders into its own shadow root, bottom-right by default",
+  name: "<query-devtools> renders into its own shadow root and fills its container",
   ...sanitize,
   fn: async () => {
-    const { el, root, click } = await mount();
+    const { el, root } = await mount();
     assertEquals(el.childElementCount, 0, "nothing in the light DOM");
     assert(root.adoptedStyleSheets.length > 0 || root.querySelector("style"), "own styles");
-    assertEquals(el.getAttribute("button-position"), "bottom-right");
-    assertEquals(el.getAttribute("position"), "bottom");
-    assert(classes(root, ".trigger").includes("bottom-right"));
-    assertEquals(root.querySelector(".trigger .count")?.textContent, "2");
-
-    await click(".trigger");
-    assert(classes(root, ".panel").includes("bottom"));
-    assert(!classes(root, ".trigger").includes("over-panel"), "bottom trigger stays put");
+    assert(root.querySelector(".panel"), "the panel renders without a trigger");
+    assertEquals(root.querySelector(".trigger"), null);
+    assertEquals(root.querySelector(".title .muted")?.textContent, "(2)");
     el.remove();
   },
 });
 
 Deno.test({
-  name: "<query-devtools> places trigger and dock from attributes or properties",
+  name: "<query-devtools> ticks relative times only while active",
   ...sanitize,
   fn: async () => {
-    const fromAttrs = await mount((el) => {
-      el.setAttribute("button-position", "top-left");
-      el.setAttribute("position", "top");
-    });
-    assertEquals(fromAttrs.el.buttonPosition, "top-left");
-    assert(classes(fromAttrs.root, ".trigger").includes("top-left"));
-    await fromAttrs.click(".trigger");
-    assert(classes(fromAttrs.root, ".panel").includes("top"));
-    assert(
-      classes(fromAttrs.root, ".trigger").includes("over-panel"),
-      "a top trigger moves off a top-docked panel",
-    );
-    await fromAttrs.click(".close");
-    assert(!classes(fromAttrs.root, ".trigger").includes("over-panel"));
-    fromAttrs.el.remove();
-
-    const fromProps = await mount((el) => {
-      el.buttonPosition = "bottom-left";
-    });
-    assertEquals(fromProps.el.getAttribute("button-position"), "bottom-left", "reflected");
-    assert(classes(fromProps.root, ".trigger").includes("bottom-left"));
-    fromProps.el.remove();
-  },
-});
-
-Deno.test({
-  name: "<query-devtools> falls back to the defaults for unknown placements",
-  ...sanitize,
-  fn: async () => {
-    const { el, root, click } = await mount((el) => {
-      el.setAttribute("button-position", "middle");
-      el.setAttribute("position", "left");
-    });
-    assert(classes(root, ".trigger").includes("bottom-right"));
-    await click(".trigger");
-    assert(classes(root, ".panel").includes("bottom"));
+    const { el } = await mount();
+    const ticking = () =>
+      (el as unknown as { _refreshInterval?: unknown })._refreshInterval !== undefined;
+    assert(!ticking());
+    el.setAttribute("active", "");
+    await el.updateComplete;
+    assert(el.active && ticking());
+    el.active = false;
+    await el.updateComplete;
+    assert(!ticking());
     el.remove();
   },
 });
@@ -146,7 +112,6 @@ Deno.test({
   ...sanitize,
   fn: async () => {
     const { el, root, put, click } = await mount();
-    await click(".trigger");
     await click(".group-row");
     const keys = [...root.querySelectorAll(".entry .key")].map((n) => n.textContent);
     assertEquals(keys, ["an", "ap"]);

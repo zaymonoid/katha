@@ -16,14 +16,15 @@
     "./query": "./src/query.ts",
     "./query-devtools": "./src/query-devtools.ts",
     "./devtools": "./src/devtools.ts",
-    "./devtools-panel": "./src/devtools-panel.ts"
+    "./devtools-panel": "./src/devtools-panel.ts",
+    "./devtools-shell": "./src/devtools-shell.ts"
   },
   "publish": {
     "include": ["src/", "LICENSE", "README.md", "CHANGELOG.md", "deno.json"]
   },
   "tasks": {
     "check": "npx @biomejs/biome check --write .",
-    "test": "deno test --allow-env tests/ && deno task check:graph",
+    "test": "deno test --allow-env --allow-read=src tests/ && deno task check:graph",
     "check:graph": "deno run --allow-run=deno --allow-read scripts/check_entry_graph.ts",
     "build:npm": "deno run -A scripts/build_npm.ts",
     "publish:npm": "deno task build:npm && cd npm && npm publish --access public",

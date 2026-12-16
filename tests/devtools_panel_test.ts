@@ -191,7 +191,7 @@ Deno.test("reducePanel", () => {
     as.reduce((acc, a) => reducePanel(acc, a) ?? acc, s);
   const s = go(
     makePanelState(),
-    { id: "panel/toggled" },
+    { id: "panel/openSet", data: { open: true } },
     { id: "panel/selected", data: { seq: 3 } },
     { id: "panel/nodeToggled", data: { key: "a" } },
     { id: "panel/labelToggled", data: { label: "inc" } },
@@ -209,8 +209,9 @@ Deno.test("reducePanel", () => {
     },
   );
   assertEquals([t.tab, t.toggled, t.playing, t.selected], ["state", [], true, null]);
-  // Closing the panel stops playback.
-  assertEquals(go(t, { id: "panel/toggled" }).playing, false);
+  // Going out of sight stops playback; setting the same open state is a no-op.
+  assertEquals(go(t, { id: "panel/openSet", data: { open: false } }).playing, false);
+  assertEquals(reducePanel(t, { id: "panel/openSet", data: { open: true } }), undefined);
   assertEquals(reducePanel(t, { id: "panel/playSet", data: { playing: true } }), undefined);
 });
 
@@ -253,7 +254,7 @@ Deno.test({
       yield* settle(() => devtools.handle.getState().steps.length === 2);
 
       const el = document.createElement("katha-devtools");
-      el.setAttribute("open", "");
+      el.active = true;
       el.devtools = devtools.handle;
       el.store = app.handle;
       document.body.appendChild(el);

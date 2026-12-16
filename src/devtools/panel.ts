@@ -388,6 +388,7 @@ export const playbackTick = <S, A extends Action>(
 export type Tab = "action" | "state" | "diff" | "trace";
 
 export interface PanelState {
+  /** On screen: the devtools frame shows this tab. */
   readonly open: boolean;
   /** Step being inspected; `null` follows the debugger's cursor. */
   readonly selected: number | null;
@@ -418,7 +419,7 @@ export const makePanelState = (open = false): PanelState => ({
 });
 
 export type PanelAction =
-  | { readonly id: "panel/toggled" }
+  | { readonly id: "panel/openSet"; readonly data: { readonly open: boolean } }
   | { readonly id: "panel/selected"; readonly data: { readonly seq: number | null } }
   | { readonly id: "panel/filterSet"; readonly data: { readonly text: string } }
   | { readonly id: "panel/labelToggled"; readonly data: { readonly label: string } }
@@ -434,8 +435,11 @@ const toggle = <T>(xs: readonly T[], x: T): T[] =>
 
 export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefined => {
   switch (a.id) {
-    case "panel/toggled":
-      return { ...s, open: !s.open, playing: s.open ? false : s.playing };
+    case "panel/openSet":
+      // Out of sight, playback stops.
+      return s.open === a.data.open
+        ? undefined
+        : { ...s, open: a.data.open, playing: a.data.open && s.playing };
     case "panel/selected":
       return s.selected === a.data.seq ? undefined : { ...s, selected: a.data.seq };
     case "panel/filterSet":

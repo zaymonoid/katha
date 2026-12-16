@@ -1,22 +1,21 @@
 /**
- * `<katha-devtools>` — a docked debugger panel for a store instrumented with
- * `makeDevtools` from `@zaymonoid/katha/devtools`.
+ * `<katha-devtools>` — the store debugger for a store instrumented with
+ * `makeDevtools` from `@zaymonoid/katha/devtools`, mounted as a tab of the
+ * shared devtools frame (`@zaymonoid/katha/devtools-shell`):
  *
  * ```ts
- * import "@zaymonoid/katha/devtools-panel";
+ * import { mountStoreDevtools } from "@zaymonoid/katha/devtools-panel";
  *
  * const devtools = makeDevtools();
  * // makeStore(devtools.instrument({ initialState, reduce, process })) …
- * const panel = document.createElement("katha-devtools");
- * panel.devtools = devtools.handle;
- * panel.store = appStoreHandle; // optional: enables the dispatch box
- * document.body.append(panel);
+ * mountStoreDevtools({ devtools: devtools.handle, store: appStoreHandle }); // store: optional, enables dispatch
  * ```
  *
  * Action log with causal chains, inspector (action, state, diff, trace),
  * time-travel slider with playback, commit / revert, session
  * export and import, and dispatch. Self-contained: shadow DOM,
- * its own styles. Keyboard while open: ←/→ step, Esc back to live.
+ * its own styles; it fills its container. Keyboard while `active` (the
+ * frame sets it while the tab is on screen): ←/→ step, Esc back to live.
  *
  * The panel's UI state is a katha store of its own (`devtools/panel.ts`), and
  * playback is a process on it.
@@ -73,6 +72,7 @@ import {
   timeWindow,
   traceTree,
 } from "./devtools/panel.ts";
+import { mountDevtoolsTab } from "./devtools-shell.ts";
 import { makeStore } from "./makeStore.ts";
 import { createStoreRef } from "./ref.ts";
 import type { Action, StoreHandle } from "./types.ts";
@@ -110,15 +110,25 @@ const isTyping = (e: Event): boolean =>
     );
 
 /**
- * Lit custom element (`<katha-devtools>`): a dockable store debugger. Set
+ * Lit custom element (`<katha-devtools>`): the store debugger. Set
  * `devtools` to `makeDevtools().handle`, and optionally `store` to the app
- * store's handle so actions can be dispatched from the panel.
+ * store's handle so actions can be dispatched from the panel. Prefer
+ * {@linkcode mountStoreDevtools}, which mounts it in the devtools frame.
  */
 export class KathaDevtools extends LitElement {
   static properties = {
     devtools: { attribute: false },
     store: { attribute: false },
+    active: { type: Boolean },
   };
+
+  /** On screen: keys and playback work. Set by the devtools frame. */
+  declare active: boolean;
+
+  constructor() {
+    super();
+    this.active = false;
+  }
 
   /** The debugger handle from `makeDevtools()`. */
   declare devtools: DevtoolsHandle | undefined;
@@ -134,7 +144,7 @@ export class KathaDevtools extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    if (!this._panel) this._startPanel(makePanelState(this.hasAttribute("open")));
+    if (!this._panel) this._startPanel(makePanelState(this.active));
     window.addEventListener("keydown", this._onKey);
   }
 
@@ -146,6 +156,8 @@ export class KathaDevtools extends LitElement {
   }
 
   protected willUpdate(): void {
+    if (this.active !== this._panelState.open)
+      this._ui({ id: "panel/openSet", data: { open: this.active } });
     if (this.devtools !== this._subscribedTo) {
       this._unsubscribeDevtools();
       this._subscribedTo = this.devtools;
@@ -266,20 +278,8 @@ export class KathaDevtools extends LitElement {
   // -------------------------------------------------------------------------
 
   render(): TemplateResult {
-    const ui = this._panelState;
     const h = this.devtools?.getState() as DevtoolsState<unknown, Action> | undefined;
-    return html`
-      <button
-        class="fab ${h && isTravelling(h) ? "travelling" : ""}"
-        @click=${() => this._ui({ id: "panel/toggled" })}
-        title="katha devtools"
-        aria-label="Toggle katha devtools"
-      >
-        <span class="fab-mark">क</span>
-        ${h?.steps.length ? html`<span class="fab-count">${h.steps.length}</span>` : nothing}
-      </button>
-      ${ui.open ? this._renderDock(ui, h) : nothing}
-    `;
+    return this._renderDock(this._panelState, h);
   }
 
   private _renderDock(ui: PanelState, h: DevtoolsState<unknown, Action> | undefined) {
@@ -312,7 +312,6 @@ export class KathaDevtools extends LitElement {
     const travelling = isTravelling(h);
     return html`
       <header class="toolbar">
-        <span class="title">katha <span class="dim">devtools</span></span>
         <button
           class="rec ${h.recording ? "on" : ""}"
           title=${h.recording ? "Pause recording" : "Resume recording"}
@@ -331,7 +330,6 @@ export class KathaDevtools extends LitElement {
               <button class="primary" title="Back to live (Esc)" @click=${() => this._travel({ id: "devtools/live" })}>Go live</button>`
             : html`<span class="badge live">● live</span>`
         }
-        <button class="close" aria-label="Close devtools" @click=${() => this._ui({ id: "panel/toggled" })}>×</button>
       </header>
     `;
   }
@@ -682,6 +680,7 @@ export class KathaDevtools extends LitElement {
       --amber: #e0af68;
       --purple: #bb9af7;
       --cyan: #7dcfff;
+      display: block; height: 100%;
       font: 12px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
       color: var(--fg);
     }
@@ -702,32 +701,14 @@ export class KathaDevtools extends LitElement {
     }
     input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
 
-    .fab {
-      position: fixed; right: 16px; bottom: 16px; z-index: 2147483001; width: 40px; height: 40px;
-      border-radius: 50%; padding: 0; background: var(--bg); border: 2px solid var(--accent);
-      box-shadow: 0 4px 16px #0008; display: grid; place-items: center;
-    }
-    .fab.travelling { border-color: var(--amber); }
-    .fab-mark { font-size: 18px; color: var(--accent); }
-    .fab-count {
-      position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; border-radius: 9px;
-      background: var(--accent); color: var(--bg); font-size: 10px; font-weight: 700; padding: 0 4px;
-      display: grid; place-items: center;
-    }
 
-    .dock {
-      position: fixed; left: 0; right: 0; bottom: 0; height: 46vh; min-height: 280px; z-index: 2147483000;
-      background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px #0006;
-      display: flex; flex-direction: column;
-    }
+    .dock { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
     .toolbar, .slider {
       display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--line);
       background: var(--bg2);
     }
-    .title { font-weight: 700; letter-spacing: .02em; margin-right: 6px; }
     .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
     .rec.on { color: var(--red); }
-    .close { border: none; background: none; font-size: 18px; line-height: 1; margin-right: 44px; }
     .badge { font-size: 11px; padding: 1px 7px; border-radius: 9px; }
     .badge.live { color: var(--green); background: #9ece6a1a; }
     .badge.travel { color: var(--amber); background: #e0af681f; }
@@ -838,6 +819,25 @@ export class KathaDevtools extends LitElement {
 }
 
 if (!customElements.get("katha-devtools")) customElements.define("katha-devtools", KathaDevtools);
+
+/** Options for {@linkcode mountStoreDevtools}. */
+export interface StoreDevtoolsOptions {
+  /** The debugger handle from `makeDevtools()`. */
+  readonly devtools: DevtoolsHandle;
+  /** The app store's handle — enables the dispatch box. */
+  readonly store?: DispatchTarget;
+}
+
+/**
+ * Mount the store debugger as the "Store" tab of the page's devtools frame,
+ * creating the frame if no devtool has yet. Returns the unmount.
+ */
+export const mountStoreDevtools = ({ devtools, store }: StoreDevtoolsOptions): (() => void) => {
+  const element = document.createElement("katha-devtools");
+  element.devtools = devtools;
+  element.store = store;
+  return mountDevtoolsTab({ id: "katha-store", title: "Store", element, order: 0 });
+};
 
 declare global {
   interface HTMLElementTagNameMap {

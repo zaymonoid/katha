@@ -1,8 +1,15 @@
 /**
- * Developer tools panel for inspecting the katha query cache.
+ * Developer tools panel for inspecting the katha query cache, mounted as a
+ * tab of the shared devtools frame (`@zaymonoid/katha/devtools-shell`):
  *
- * Register the `<query-devtools>` custom element and set its `store` property
- * to a {@linkcode StoreHandle} whose state includes a `queries` slice.
+ * ```ts
+ * import { mountQueryDevtools } from "@zaymonoid/katha/query-devtools";
+ *
+ * mountQueryDevtools({ store }); // a StoreHandle whose state has a `queries` slice
+ * ```
+ *
+ * The `<query-devtools>` element is the tab's content and can also be placed
+ * anywhere on its own: it fills its container.
  *
  * @module
  */
@@ -18,6 +25,7 @@ import {
   type TemplateResult,
 } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { mountDevtoolsTab } from "./devtools-shell.ts";
 import {
   invalidateQuery,
   type QueriesAction,
@@ -130,28 +138,6 @@ function absoluteTime(ts: number | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// Placement
-// ---------------------------------------------------------------------------
-
-/** Corner of the viewport the toggle button sits in. */
-export type QueryDevtoolsButtonPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
-
-/** Viewport edge the open panel docks to. */
-export type QueryDevtoolsPosition = "bottom" | "top";
-
-const BUTTON_POSITIONS: readonly QueryDevtoolsButtonPosition[] = [
-  "bottom-right",
-  "bottom-left",
-  "top-right",
-  "top-left",
-];
-const POSITIONS: readonly QueryDevtoolsPosition[] = ["bottom", "top"];
-
-/** `value` if it is one of `allowed`, otherwise `fallback`. */
-const oneOf = <T extends string>(allowed: readonly T[], value: unknown, fallback: T): T =>
-  allowed.includes(value as T) ? (value as T) : fallback;
-
-// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
@@ -159,22 +145,9 @@ const oneOf = <T extends string>(allowed: readonly T[], value: unknown, fallback
  * Lit custom element (`<query-devtools>`) that renders an interactive panel
  * for inspecting and invalidating cached queries at runtime.
  *
- * Self-contained: renders into its own shadow root with its own styles, so
- * the host page needs no CSS framework. Placement:
- *
- * - `button-position` (`buttonPosition`): the toggle's corner,
- *   `bottom-right` (default), `bottom-left`, `top-right` or `top-left`;
- * - `position`: the edge the panel docks to, `bottom` (default) or `top`.
- *
- * ```html
- * <query-devtools button-position="bottom-left" position="top"></query-devtools>
- * ```
- *
- * While a top-docked panel is open, a top-corner toggle moves just below it,
- * so it doesn't cover the panel's header.
- *
- * Styling hooks: the `--query-devtools-height` custom property (panel height,
- * default `40vh`), and the `trigger` and `panel` CSS parts.
+ * Self-contained: renders into its own shadow root with its own styles and
+ * fills its container. Relative times tick while `active` is set — the
+ * devtools frame sets it while the tab is on screen. CSS part: `panel`.
  */
 export class QueryDevtools extends LitElement {
   // `static properties` with `declare`d fields rather than decorators, so the
@@ -182,9 +155,7 @@ export class QueryDevtools extends LitElement {
   // and class fields don't shadow Lit's reactive accessors.
   static properties: PropertyDeclarations = {
     store: { attribute: false },
-    buttonPosition: { attribute: "button-position", reflect: true },
-    position: { reflect: true },
-    _open: { state: true },
+    active: { type: Boolean },
     _selected: { state: true },
     _expandedGroups: { state: true },
     _cache: { state: true },
@@ -193,22 +164,16 @@ export class QueryDevtools extends LitElement {
   /** The store handle whose state has a `queries` slice. */
   declare store: Store | undefined;
 
-  /** Corner of the viewport the toggle button sits in. Default `bottom-right`. */
-  declare buttonPosition: QueryDevtoolsButtonPosition;
+  /** On screen: relative times tick. Set by the devtools frame. */
+  declare active: boolean;
 
-  /** Viewport edge the open panel docks to. Default `bottom`. */
-  declare position: QueryDevtoolsPosition;
-
-  declare private _open: boolean;
   declare private _selected: Selection | null;
   declare private _expandedGroups: Set<string>;
   declare private _cache: Cache;
 
   constructor() {
     super();
-    this.buttonPosition = "bottom-right";
-    this.position = "bottom";
-    this._open = false;
+    this.active = false;
     this._selected = null;
     this._expandedGroups = new Set();
     this._cache = {};
@@ -231,6 +196,10 @@ export class QueryDevtools extends LitElement {
     if (changed.has("store")) {
       this._cleanup();
       this._subscribeToStore();
+    }
+    if (changed.has("active") || changed.has("store")) {
+      if (this.active) this._startRefresh();
+      else this._stopRefresh();
     }
   }
 
@@ -265,15 +234,6 @@ export class QueryDevtools extends LitElement {
     }
   }
 
-  private _togglePanel() {
-    this._open = !this._open;
-    if (this._open) {
-      this._startRefresh();
-    } else {
-      this._stopRefresh();
-    }
-  }
-
   private _toggleGroup(name: string) {
     const next = new Set(this._expandedGroups);
     if (next.has(name)) next.delete(name);
@@ -289,53 +249,21 @@ export class QueryDevtools extends LitElement {
     this.store?.put(invalidateQuery(name));
   }
 
-  render(): TemplateResult | typeof nothing {
-    const entries = allEntries(this._cache);
-    const count = entries.length;
-    const status = count > 0 ? worstStatus(entries.map((q) => q.status)) : "success";
-
-    return html`
-      ${this._renderTrigger(count, status)}
-      ${this._open ? this._renderPanel() : nothing}
-    `;
-  }
-
-  private _renderTrigger(count: number, status: QueryStatus) {
-    const corner = oneOf(BUTTON_POSITIONS, this.buttonPosition, "bottom-right");
-    const edge = oneOf(POSITIONS, this.position, "bottom");
-    const overPanel = this._open && edge === "top" && corner.startsWith("top");
-    return html`
-      <button
-        @click=${this._togglePanel}
-        part="trigger"
-        class="trigger ${corner} ${status} ${overPanel ? "over-panel" : ""}"
-        title="Query Devtools"
-        aria-label="Toggle query devtools panel"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <ellipse cx="12" cy="12" rx="10" ry="4"/>
-          <path d="M2 12v4c0 2.2 4.5 4 10 4s10-1.8 10-4v-4"/>
-          <path d="M2 8v4c0 2.2 4.5 4 10 4s10-1.8 10-4V8"/>
-          <ellipse cx="12" cy="8" rx="10" ry="4"/>
-        </svg>
-        ${count > 0 ? html`<span class="count">${count}</span>` : nothing}
-      </button>
-    `;
+  render(): TemplateResult {
+    return this._renderPanel();
   }
 
   private _renderPanel() {
     const groups = groupQueries(this._cache);
     const selectedEntry = this._selected ? entryAt(this._cache, this._selected) : undefined;
-    const edge = oneOf(POSITIONS, this.position, "bottom");
 
     return html`
-      <div part="panel" class="panel ${edge}">
+      <div part="panel" class="panel">
         <div class="header">
           <div class="title">
             <span class="heading">Query Cache</span>
             <span class="muted">(${allEntries(this._cache).length})</span>
           </div>
-          <button @click=${this._togglePanel} class="close" aria-label="Close devtools panel">&times;</button>
         </div>
 
         <div class="body">
@@ -456,43 +384,17 @@ export class QueryDevtools extends LitElement {
       --loading-fg: #facc15;
       --error: #ef4444;
       --error-fg: #f87171;
-      --query-devtools-height: 40vh;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
 
-    .trigger {
-      position: fixed; z-index: 2147483001; width: 40px; height: 40px; border-radius: 9999px;
-      background: var(--zinc-800); border: 1px solid var(--zinc-700); color: var(--zinc-300);
-      display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1), 0 0 0 2px var(--ring);
-      transition: background-color .15s;
-    }
-    .trigger:hover { background: var(--zinc-700); }
-    .trigger.success { --ring: rgb(16 185 129 / .5); }
-    .trigger.loading { --ring: rgb(234 179 8 / .5); }
-    .trigger.error { --ring: rgb(239 68 68 / .5); }
-    .trigger.bottom-right { bottom: 16px; right: 16px; }
-    .trigger.bottom-left { bottom: 16px; left: 16px; }
-    .trigger.top-right { top: 16px; right: 16px; }
-    .trigger.top-left { top: 16px; left: 16px; }
-    /* Over an open top-docked panel a top trigger would cover its header:
-       it moves to just below the panel instead. */
-    .trigger.top-left.over-panel, .trigger.top-right.over-panel { top: calc(var(--query-devtools-height) + 16px); }
-    .count {
-      position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px;
-      display: flex; align-items: center; justify-content: center; border-radius: 9999px;
-      background: var(--zinc-600); color: #e4e4e7; font-size: 10px; font-weight: 700; line-height: 1;
-    }
 
+    :host { display: block; height: 100%; }
     .panel {
-      position: fixed; left: 0; right: 0; z-index: 2147483000; height: var(--query-devtools-height);
-      background: var(--zinc-900); display: flex; flex-direction: column;
+      height: 100%; background: var(--zinc-900); display: flex; flex-direction: column;
       font: 14px/20px var(--mono); color: var(--zinc-300);
     }
-    .panel.bottom { bottom: 0; border-top: 1px solid var(--zinc-700); }
-    .panel.top { top: 0; border-bottom: 1px solid var(--zinc-700); }
 
     .header {
       display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
@@ -500,8 +402,6 @@ export class QueryDevtools extends LitElement {
     }
     .title { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
     .heading { color: #e4e4e7; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-    .close { color: var(--zinc-500); font-size: 18px; line-height: 1; transition: color .15s; }
-    .close:hover { color: var(--zinc-300); }
 
     .body { display: flex; flex: 1; overflow: hidden; }
     .list { width: 40%; border-right: 1px solid var(--zinc-700); overflow-y: auto; }
@@ -559,7 +459,23 @@ export class QueryDevtools extends LitElement {
   `;
 }
 
-customElements.define("query-devtools", QueryDevtools);
+if (!customElements.get("query-devtools")) customElements.define("query-devtools", QueryDevtools);
+
+/** Options for {@linkcode mountQueryDevtools}. */
+export interface QueryDevtoolsOptions {
+  /** The store handle whose state has a `queries` slice. */
+  readonly store: Store;
+}
+
+/**
+ * Mount the query cache as the "Queries" tab of the page's devtools frame,
+ * creating the frame if no devtool has yet. Returns the unmount.
+ */
+export const mountQueryDevtools = ({ store }: QueryDevtoolsOptions): (() => void) => {
+  const element = document.createElement("query-devtools");
+  element.store = store;
+  return mountDevtoolsTab({ id: "katha-query", title: "Queries", element, order: 10 });
+};
 
 declare global {
   interface HTMLElementTagNameMap {

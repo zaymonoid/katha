@@ -1,12 +1,14 @@
 # katha devtools demo
 
 A todo list, a fruit search and a favourites list wired through
-`makeDevtools().instrument(...)`, with two panels: the store debugger
-`<katha-devtools>` (toggle bottom-right, docked at the bottom) and the query
-cache `<query-devtools>` (toggle top-left, docked at the top). Each owns an
-edge, so both can be open at once.
+`makeDevtools().instrument(...)`, with two devtools sharing one frame
+(`@zaymonoid/katha/devtools-shell`): the store debugger (`mountStoreDevtools`)
+and the query cache (`mountQueryDevtools`), each a tab. One trigger
+(bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
+to dock it at the top or bottom. Open `?tools=query` or `?tools=store` to load
+only one: the frame then has a single tab.
 
-![Both panels open](../../docs/devtools-panels-both.png)
+![Both tools in the shared frame](../../docs/devtools-shell-both.png)
 
 The search and favourites use `katha/query`: the search is a query
 keyed by its text (every text is fetched once and cached), favourites are a
@@ -29,7 +31,7 @@ port). Things to try:
 - jump back to a loading or failed step: the store shows it, but nothing
   refetches. A fetch landing while you travel is recorded and shown when you
   go live. A star clicked while travelling is held until you go live;
-- open the query cache (top-left toggle): every search text is an entry under
+- open the Queries tab: every search text is an entry under
   `fruitSearch`, favourites under `favourites`. Select one to see its data;
   Invalidate refetches it, and the debugger logs the `katha/query/…` actions;
 - add a todo (a three-deep saga chain: added → saved → notice → cleared),
@@ -53,4 +55,4 @@ member without a `name`, it is never published (JSR) and the npm build
 
 Set `devtoolsEnabled` in the Boot section of `app.ts` to `false` to run the
 same app without devtools: they are created and attached only when enabled,
-and both panels are separate chunks, loaded only then.
+and both tools (and the frame they share) are separate chunks, loaded only then.

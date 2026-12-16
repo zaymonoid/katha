@@ -718,22 +718,15 @@ The whole lifecycle is visible in the action history, and none of the `katha/` i
 ### Query devtools
 
 ```ts
-import "@zaymonoid/katha/query-devtools";
+const { mountQueryDevtools } = await import("@zaymonoid/katha/query-devtools");
+mountQueryDevtools({ store: store.handle });
 ```
 
-```html
-<query-devtools .store="${store.handle}"></query-devtools>
-```
+Mounts a "Queries" tab in katha's shared devtools frame (`@zaymonoid/katha/devtools-shell`): one trigger button and one docked, resizable panel that every katha devtool mounts a tab into, so the query devtools and the store debugger (`mountStoreDevtools` from `@zaymonoid/katha/devtools-panel`) share it. Whichever mounts first creates the frame; with one tool there is one tab. Alt+Shift+D toggles it; open state, tab, height and edge persist in `localStorage`. To set defaults, place the frame yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
 
-Implemented in Lit and available as a standard web component — drop it into any framework! Renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls. It brings its own styles (shadow DOM), so the page needs no CSS framework.
+The tab renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls. It is a Lit web component with its own styles (shadow DOM), so `<query-devtools .store=${store.handle}>` also works on its own anywhere on a page: it fills its container.
 
-Place it with `button-position` (`bottom-right` by default, `bottom-left`, `top-right`, `top-left`) and `position` (where the panel docks: `bottom` by default, or `top`); set the panel height with the `--query-devtools-height` custom property. Next to `<katha-devtools>`, which docks at the bottom, dock it at the top:
-
-```html
-<query-devtools button-position="top-left" position="top" .store="${store.handle}"></query-devtools>
-```
-
-![Query devtools panel](docs/query-devtools.png)
+![Query devtools in the shared frame](docs/devtools-shell-query-only.png)
 
 ---
 
