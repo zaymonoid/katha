@@ -14,8 +14,6 @@ Object.assign(globalThis, {
 
 import { assert, assertEquals } from "@std/assert";
 import { Effect } from "effect";
-import type { DevtoolsAction, DevtoolsState } from "../src/devtools.ts";
-import { makeDevtools, makeDevtoolsReducer, makeDevtoolsState } from "../src/devtools.ts";
 import {
   ancestorsOf,
   chainOf,
@@ -24,6 +22,7 @@ import {
   formatDelta,
   formatDuration,
   labelCounts,
+  layoutRuns,
   makePanelProcess,
   makePanelState,
   type PanelAction,
@@ -35,9 +34,14 @@ import {
   previewValue,
   reducePanel,
   roleIn,
+  runDuration,
+  statusCounts,
   stepLabel,
+  timeWindow,
   traceTree,
 } from "../src/devtools/panel.ts";
+import type { DevtoolsAction, DevtoolsState, HandlerRun } from "../src/devtools.ts";
+import { makeDevtools, makeDevtoolsReducer, makeDevtoolsState } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
 import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
 
@@ -186,7 +190,8 @@ Deno.test("playbackTick starts at the first step, steps, then stops", () => {
 });
 
 Deno.test("reducePanel", () => {
-  const go = (s: PanelState, ...as: PanelAction[]) => as.reduce((acc, a) => reducePanel(acc, a) ?? acc, s);
+  const go = (s: PanelState, ...as: PanelAction[]) =>
+    as.reduce((acc, a) => reducePanel(acc, a) ?? acc, s);
   const s = go(
     makePanelState(),
     { id: "panel/toggled" },
@@ -198,10 +203,14 @@ Deno.test("reducePanel", () => {
   );
   assertEquals([s.open, s.selected, s.toggled, s.hidden], [true, 3, ["a"], ["dec"]]);
   // A tab switch resets tree toggles; playing follows the cursor.
-  const t = go(s, { id: "panel/tabSet", data: { tab: "state" } }, {
-    id: "panel/playSet",
-    data: { playing: true },
-  });
+  const t = go(
+    s,
+    { id: "panel/tabSet", data: { tab: "state" } },
+    {
+      id: "panel/playSet",
+      data: { playing: true },
+    },
+  );
   assertEquals([t.tab, t.toggled, t.playing, t.selected], ["state", [], true, null]);
   // Closing the panel stops playback.
   assertEquals(go(t, { id: "panel/toggled" }).playing, false);
@@ -230,8 +239,7 @@ Deno.test("the playback process steps the debugger to live, then stops", () =>
     assertEquals(devtools.handle.getState().cursor, null);
     // It replayed from the first step up to live.
     assert(seen.includes(1) && seen.at(-1) === 4, `seen ${seen}`);
-  }).pipe(Effect.scoped, Effect.runPromise),
-);
+  }).pipe(Effect.scoped, Effect.runPromise));
 
 Deno.test({
   name: "<katha-devtools> renders the log and inspector",
@@ -262,4 +270,42 @@ Deno.test({
       assert(root.querySelector(".badge.live"));
       el.remove();
     }).pipe(Effect.scoped, Effect.runPromise),
+});
+
+const makeRun = (
+  id: number,
+  startedAt: number,
+  endedAt: number | undefined,
+  status: HandlerRun["status"],
+): HandlerRun => ({
+  id,
+  kind: "takeLatest",
+  trigger: { id: "inc" },
+  triggerSeq: id,
+  status,
+  startedAt,
+  ...(endedAt !== undefined && { endedAt }),
+});
+
+Deno.test("handler runs: counts, durations and timeline lanes", () => {
+  const runs = [
+    makeRun(1, 0, 50, "interrupted"),
+    makeRun(2, 40, 100, "completed"),
+    makeRun(3, 60, undefined, "running"),
+    makeRun(4, 120, 120, "dropped"),
+  ];
+  assertEquals(statusCounts(runs), { interrupted: 1, completed: 1, running: 1, dropped: 1 });
+  assertEquals(runDuration(runs[0], 999), 50);
+  assertEquals(runDuration(runs[2], 160), 100);
+  const bars = layoutRuns(runs, 0, 200).map((b) => [b.run.id, b.lane, b.left, b.width]);
+  // #2 overlaps #1 so takes lane 1; #3 starts after #1 ended; #4 after #2.
+  assertEquals(bars, [
+    [1, 0, 0, 0.25],
+    [2, 1, 0.2, 0.3],
+    [3, 0, 0.3, 0.7],
+    [4, 1, 0.6, 0],
+  ]);
+  const h = makeHistory();
+  assertEquals(timeWindow(h, runs), { t0: 0, t1: 3000 });
+  assertEquals(timeWindow(makeDevtoolsState<State, TestAction>({ count: 0 }), []), undefined);
 });

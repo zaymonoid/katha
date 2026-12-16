@@ -26,7 +26,6 @@
 
 import { Effect, Fiber } from "effect";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
-import { property } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import {
   type Change,
@@ -34,6 +33,9 @@ import {
   type DevtoolsState,
   diffAt,
   formatPath,
+  type HandlerRun,
+  handlerRuns,
+  handlersOf,
   indexOfSeq,
   isSkipped,
   isTravelling,
@@ -49,7 +51,10 @@ import {
   filterSteps,
   flattenTree,
   formatDelta,
+  formatDuration,
+  type LaneBar,
   labelCounts,
+  layoutRuns,
   makePanelProcess,
   makePanelState,
   type PanelAction,
@@ -60,10 +65,13 @@ import {
   previewValue,
   reducePanel,
   roleIn,
+  runDuration,
+  statusCounts,
   stepLabel,
   type Tab,
   type TraceRow,
   type TreeRow,
+  timeWindow,
   traceTree,
 } from "./devtools/panel.ts";
 import { makeStore } from "./makeStore.ts";
@@ -83,6 +91,15 @@ const TABS: readonly { id: Tab; label: string }[] = [
 
 const SPEEDS = [100, 250, 400, 800, 1500];
 
+const STATUS_ORDER = ["running", "completed", "failed", "interrupted", "dropped"] as const;
+const STATUS_GLYPH: Record<(typeof STATUS_ORDER)[number], string> = {
+  running: "◌",
+  completed: "✓",
+  failed: "✕",
+  interrupted: "⊘",
+  dropped: "↷",
+};
+
 const isTyping = (e: Event): boolean =>
   e
     .composedPath()
@@ -101,13 +118,16 @@ const isTyping = (e: Event): boolean =>
  * store's handle so actions can be dispatched from the panel.
  */
 export class KathaDevtools extends LitElement {
+  static properties = {
+    devtools: { attribute: false },
+    store: { attribute: false },
+  };
+
   /** The debugger handle from `makeDevtools()`. */
-  @property({ attribute: false })
-  accessor devtools: AnyDevtools | undefined;
+  declare devtools: AnyDevtools | undefined;
 
   /** The app store's handle — enables the dispatch box. */
-  @property({ attribute: false })
-  accessor store: StoreHandle<unknown, Action> | undefined;
+  declare store: StoreHandle<unknown, Action> | undefined;
 
   private _panel: StoreHandle<PanelState, PanelAction> | undefined;
   private _panelFiber: Fiber.Fiber<unknown> | undefined;
@@ -135,6 +155,14 @@ export class KathaDevtools extends LitElement {
       const off = this.devtools?.subscribe(() => this.requestUpdate());
       if (off) this._unsubs.push(off);
     }
+  }
+
+  /** While live and following, keep the newest step in view. */
+  protected updated(): void {
+    const h = this.devtools?.getState();
+    if (!h || isTravelling(h) || this._panelState.selected !== null) return;
+    const rows = this.renderRoot.querySelector(".rows");
+    if (rows) rows.scrollTop = rows.scrollHeight;
   }
 
   // -------------------------------------------------------------------------
@@ -241,7 +269,10 @@ export class KathaDevtools extends LitElement {
     if (!parsed.ok) return this._ui({ id: "panel/errorSet", data: { error: parsed.error } });
     this._ui({ id: "panel/stateDraftSet", data: { text: null } });
     this._ui({ id: "panel/selected", data: { seq: null } });
-    this._dbg({ id: "devtools/stateSet", data: { state: parsed.value, label: "edited", at: Date.now() } });
+    this._dbg({
+      id: "devtools/stateSet",
+      data: { state: parsed.value, label: "edited", at: Date.now() },
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -274,7 +305,8 @@ export class KathaDevtools extends LitElement {
     const chain = selectedSeq !== null ? chainOf(h, selectedSeq) : undefined;
     return html`
       <section class="dock" part="dock">
-        ${this._renderToolbar(ui, h)} ${this._renderSlider(ui, h, viewed)}
+        ${this._renderToolbar(h)} ${this._renderSlider(ui, h, viewed)}
+        ${this._renderLanes(h, selectedSeq)}
         ${ui.error ? html`<div class="error" @click=${() => this._ui({ id: "panel/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
         <div class="body">
           <div class="log">${this._renderLog(ui, h, selectedSeq, viewed, chain)}</div>
@@ -290,7 +322,7 @@ export class KathaDevtools extends LitElement {
     `;
   }
 
-  private _renderToolbar(ui: PanelState, h: DevtoolsState<unknown, Action>) {
+  private _renderToolbar(h: DevtoolsState<unknown, Action>) {
     const travelling = isTravelling(h);
     return html`
       <header class="toolbar">
@@ -344,7 +376,8 @@ export class KathaDevtools extends LitElement {
             ?disabled=${n === 0}
             @input=${(e: Event) => {
               const i = Number((e.target as HTMLInputElement).value);
-              if (h.steps[i]) this._travel({ id: "devtools/jumped", data: { seq: h.steps[i].seq } });
+              if (h.steps[i])
+                this._travel({ id: "devtools/jumped", data: { seq: h.steps[i].seq } });
             }}
           />
           <div class="ticks">
@@ -375,6 +408,11 @@ export class KathaDevtools extends LitElement {
     const steps = filterSteps(h.steps, ui.filter, ui.hidden);
     const prevAt = new Map(h.steps.map((s, i) => [s.seq, h.steps[i - 1]?.at]));
     const viewedSeq = h.steps[viewed]?.seq;
+    const runsBySeq = new Map<number, HandlerRun[]>();
+    for (const r of handlerRuns(h)) {
+      if (r.triggerSeq !== undefined)
+        runsBySeq.set(r.triggerSeq, [...(runsBySeq.get(r.triggerSeq) ?? []), r]);
+    }
     return html`
       <div class="filters">
         <input
@@ -405,6 +443,7 @@ export class KathaDevtools extends LitElement {
               roleIn(chain, selectedSeq, s.seq),
               s.seq === viewedSeq && isTravelling(h),
               prevAt.get(s.seq),
+              runsBySeq.get(s.seq) ?? [],
             ),
         )}
         ${steps.length === 0 ? html`<li class="empty">${h.steps.length ? "Nothing matches the filter." : "No actions recorded yet."}</li>` : nothing}
@@ -419,6 +458,7 @@ export class KathaDevtools extends LitElement {
     role: ChainRole,
     isCursor: boolean,
     prevAt: number | undefined,
+    runs: readonly HandlerRun[],
   ) {
     const skipped = isSkipped(h, s.seq);
     return html`
@@ -446,13 +486,16 @@ export class KathaDevtools extends LitElement {
             : nothing
         }
         <span class="grow"></span>
+        ${this._renderRunMarks(runs)}
         <span class="row-actions">
           <button title="Jump to this step" @click=${(e: Event) => {
             e.stopPropagation();
             this._ui({ id: "panel/playSet", data: { playing: false } });
             this._dbg({ id: "devtools/jumped", data: { seq: s.seq } });
           }}>Jump</button>
-          <button title=${skipped ? "Unskip" : "Skip — replay history without it"} @click=${(e: Event) => {
+          <button title=${skipped ? "Unskip" : "Skip — replay history without it"} @click=${(
+            e: Event,
+          ) => {
             e.stopPropagation();
             this._dbg({ id: "devtools/skipToggled", data: { seq: s.seq } });
           }}>${skipped ? "Unskip" : "Skip"}</button>
@@ -508,7 +551,12 @@ export class KathaDevtools extends LitElement {
     `;
   }
 
-  private _renderTab(ui: PanelState, h: DevtoolsState<unknown, Action>, index: number, step: AnyStep) {
+  private _renderTab(
+    ui: PanelState,
+    h: DevtoolsState<unknown, Action>,
+    index: number,
+    step: AnyStep,
+  ) {
     const toggled = new Set(ui.toggled);
     switch (ui.tab) {
       case "action":
@@ -532,7 +580,8 @@ export class KathaDevtools extends LitElement {
       case "diff":
         return this._renderDiff(diffAt(h, index));
       case "trace":
-        return this._renderTrace(traceTree(h, step.seq));
+        return html`${this._renderTrace(traceTree(h, step.seq))}
+          ${this._renderHandlers(handlersOf(h, step.seq), h)}`;
     }
   }
 
@@ -587,6 +636,65 @@ export class KathaDevtools extends LitElement {
           <span class="seq">#${r.seq}</span>
           <span class="label">${r.label}</span>
           <span class="src ${r.source}">${r.source === "process" ? "saga" : r.source === "handle" ? "ui" : "set"}</span>
+        </div>`,
+      )}
+    </div>`;
+  }
+
+  /** Compact per-step marks: how the handlers this step triggered fared. */
+  private _renderRunMarks(runs: readonly HandlerRun[]) {
+    if (runs.length === 0) return nothing;
+    const counts = statusCounts(runs);
+    return html`<span class="marks" title=${runs.map((r) => `${r.kind} — ${r.status}`).join("\n")}>
+      ${STATUS_ORDER.filter((st) => counts[st]).map(
+        (st) =>
+          html`<span class="mark ${st}">${STATUS_GLYPH[st]}${(counts[st] ?? 0) > 1 ? counts[st] : ""}</span>`,
+      )}
+    </span>`;
+  }
+
+  /** The process monitor: every handler run on a timeline, one lane per overlap. */
+  private _renderLanes(h: DevtoolsState<unknown, Action>, selectedSeq: number | null) {
+    const runs = handlerRuns(h);
+    const win = timeWindow(h, runs);
+    if (!win || runs.length === 0) return nothing;
+    const bars = layoutRuns(runs, win.t0, win.t1);
+    const lanes = Math.max(...bars.map((b) => b.lane)) + 1;
+    const shown = Math.min(lanes, 6);
+    return html`<div class="lanes" title="Process timeline — each bar is a handler run">
+      <span class="lanes-label">processes</span>
+      <div class="lane-track" style="height:${shown * 7 + 2}px">
+        ${bars.filter((b) => b.lane < shown).map((b) => this._renderBar(b, win.t1, selectedSeq))}
+      </div>
+      <span class="lanes-legend">
+        ${STATUS_ORDER.map((st) => html`<span class="mark ${st}">${STATUS_GLYPH[st]} ${st}</span>`)}
+      </span>
+    </div>`;
+  }
+
+  private _renderBar(b: LaneBar, now: number, selectedSeq: number | null) {
+    const r = b.run;
+    const label = `${r.kind} ${r.trigger.id}${r.triggerSeq !== undefined ? ` #${r.triggerSeq}` : ""} — ${r.status} (${formatDuration(runDuration(r, now))})`;
+    return html`<span
+      class="bar ${r.status} ${r.triggerSeq === selectedSeq ? "sel" : ""}"
+      style="left:${b.left * 100}%;width:max(3px, ${b.width * 100}%);top:${b.lane * 7 + 1}px"
+      title=${label}
+      @click=${() => r.triggerSeq !== undefined && this._ui({ id: "panel/selected", data: { seq: r.triggerSeq } })}
+    ></span>`;
+  }
+
+  private _renderHandlers(runs: readonly HandlerRun[], h: DevtoolsState<unknown, Action>) {
+    if (runs.length === 0) return nothing;
+    const now = timeWindow(h, runs)?.t1 ?? Date.now();
+    return html`<div class="handlers">
+      <div class="dim section">Handlers this step triggered</div>
+      ${runs.map(
+        (r) => html`<div class="handler">
+          <span class="mark ${r.status}">${STATUS_GLYPH[r.status]}</span>
+          <span class="kind">${r.kind}</span>
+          <span class="status ${r.status}">${r.status}</span>
+          <span class="grow"></span>
+          <span class="time">${r.status === "dropped" ? "—" : formatDuration(runDuration(r, now))}</span>
         </div>`,
       )}
     </div>`;
@@ -755,6 +863,28 @@ export class KathaDevtools extends LitElement {
     .trace-row.selected { background: #7aa2f726; border-left-color: var(--accent); }
     .trace-row.ancestor { border-left-color: var(--amber); }
     .trace-row.effect { border-left-color: var(--purple); }
+    .marks { display: inline-flex; gap: 3px; font-size: 11px; }
+    .mark.running, .bar.running, .status.running { color: var(--accent); }
+    .mark.completed, .status.completed { color: var(--green); }
+    .mark.failed, .status.failed { color: var(--red); }
+    .mark.interrupted, .status.interrupted { color: var(--amber); }
+    .mark.dropped, .status.dropped { color: var(--dim); }
+    .lanes { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
+    .lanes-label { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; min-width: 66px; }
+    .lane-track { position: relative; flex: 1; margin: 0 6px; }
+    .lanes-legend { display: flex; gap: 8px; font-size: 10px; }
+    .bar { position: absolute; height: 5px; border-radius: 3px; cursor: pointer; opacity: .85; }
+    .bar.running { background: var(--accent); animation: pulse 1s infinite alternate; }
+    .bar.completed { background: var(--green); }
+    .bar.failed { background: var(--red); }
+    .bar.interrupted { background: repeating-linear-gradient(45deg, var(--amber) 0 3px, #e0af6855 3px 6px); }
+    .bar.dropped { background: var(--dim); }
+    .bar.sel { outline: 1px solid var(--fg); opacity: 1; }
+    @keyframes pulse { from { opacity: .5; } to { opacity: 1; } }
+    .handlers { margin-top: 12px; }
+    .section { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+    .handler { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-bottom: 1px solid #ffffff08; }
+    .handler .kind { font-family: ui-monospace, Menlo, monospace; }
     .editor { width: 100%; height: calc(100% - 34px); min-height: 140px; resize: none; }
   `;
 }

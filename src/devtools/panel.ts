@@ -16,6 +16,8 @@ import type { Action, Process, StoreHandle } from "../types.ts";
 import {
   type DevtoolsAction,
   type DevtoolsState,
+  type HandlerRun,
+  type HandlerStatus,
   indexOfSeq,
   type Path,
   type Session,
@@ -110,7 +112,11 @@ export const chainOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number
 /** How a log row relates to the selected step. */
 export type ChainRole = "selected" | "ancestor" | "effect" | "none";
 
-export const roleIn = (chain: Chain | undefined, selected: number | null, seq: number): ChainRole =>
+export const roleIn = (
+  chain: Chain | undefined,
+  selected: number | null,
+  seq: number,
+): ChainRole =>
   seq === selected
     ? "selected"
     : chain?.ancestors.includes(seq)
@@ -158,6 +164,67 @@ export const traceTree = <S, A extends Action>(h: DevtoolsState<S, A>, seq: numb
   const rootStep = bySeq.get(root);
   if (rootStep) visit(rootStep, 0);
   return out;
+};
+
+// ---------------------------------------------------------------------------
+// Handler runs — the process monitor
+// ---------------------------------------------------------------------------
+
+/** Runs per status, for a step's badge: only the statuses that occur. */
+export const statusCounts = (
+  runs: readonly HandlerRun[],
+): Partial<Record<HandlerStatus, number>> => {
+  const out: Partial<Record<HandlerStatus, number>> = {};
+  for (const r of runs) out[r.status] = (out[r.status] ?? 0) + 1;
+  return out;
+};
+
+/** How long a run took, or has taken by `now`. */
+export const runDuration = (run: HandlerRun, now: number): number =>
+  (run.endedAt ?? now) - run.startedAt;
+
+/** A run placed on the process timeline: a lane, and a span in [0, 1]. */
+export interface LaneBar {
+  readonly run: HandlerRun;
+  readonly lane: number;
+  readonly left: number;
+  readonly width: number;
+}
+
+/**
+ * Lay runs out on a timeline from `t0` to `t1`: each in the first lane free
+ * when it starts, so overlapping runs — a takeLatest and the one it cancelled —
+ * sit on separate lanes. Running runs extend to `t1`.
+ */
+export const layoutRuns = (runs: readonly HandlerRun[], t0: number, t1: number): LaneBar[] => {
+  const span = Math.max(1, t1 - t0);
+  const laneEnds: number[] = [];
+  return [...runs]
+    .sort((a, b) => a.startedAt - b.startedAt || a.id - b.id)
+    .map((run) => {
+      const end = run.endedAt ?? t1;
+      let lane = laneEnds.findIndex((e) => e < run.startedAt);
+      if (lane < 0) lane = laneEnds.length;
+      laneEnds[lane] = end;
+      return {
+        run,
+        lane,
+        left: (run.startedAt - t0) / span,
+        width: Math.max(0, end - run.startedAt) / span,
+      };
+    });
+};
+
+/** The time window a log and its runs cover. */
+export const timeWindow = <S, A extends Action>(
+  h: DevtoolsState<S, A>,
+  runs: readonly HandlerRun[],
+): { t0: number; t1: number } | undefined => {
+  const times = [
+    ...h.steps.map((s) => s.at),
+    ...runs.flatMap((r) => [r.startedAt, r.endedAt ?? r.startedAt]),
+  ];
+  return times.length === 0 ? undefined : { t0: Math.min(...times), t1: Math.max(...times) };
 };
 
 // ---------------------------------------------------------------------------
@@ -232,9 +299,10 @@ export const flattenTree = (
       expanded,
     });
     if (!expanded) return;
-    if (Array.isArray(v)) v.forEach((c, i) => visit(c, [...path, i], i));
-    else
-      for (const [k, c] of Object.entries(v as Record<string, unknown>)) visit(c, [...path, k], k);
+    const entries: [string | number, unknown][] = Array.isArray(v)
+      ? v.map((c, i) => [i, c])
+      : Object.entries(v as Record<string, unknown>);
+    for (const [k, c] of entries) visit(c, [...path, k], k);
   };
   visit(value, [], null);
   return out;
@@ -258,7 +326,8 @@ export const formatDuration = (ms: number): string => {
 export const formatDelta = (at: number, prevAt: number | undefined): string =>
   prevAt === undefined ? "" : `+${formatDuration(at - prevAt)}`;
 
-export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
+export type Parsed<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
 
 export const parseJson = (text: string): Parsed<unknown> => {
   try {
@@ -303,7 +372,9 @@ export const playbackTick = <S, A extends Action>(
   if (h.steps.length < 2) return "stop";
   if (h.cursor === null)
     return starting ? { id: "devtools/jumped", data: { seq: h.steps[0].seq } } : "stop";
-  return viewedIndex(h) >= h.steps.length - 1 ? "stop" : { id: "devtools/stepped", data: { by: 1 } };
+  return viewedIndex(h) >= h.steps.length - 1
+    ? "stop"
+    : { id: "devtools/stepped", data: { by: 1 } };
 };
 
 // ---------------------------------------------------------------------------
@@ -396,24 +467,23 @@ export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefin
  * `speed` ms until it catches up. `takeLatest` cancels a run when playback is
  * toggled again.
  */
-export const makePanelProcess =
-  <S, A extends Action>(
-    devtools: StoreHandle<DevtoolsState<S, A>, DevtoolsAction<S, A>>,
-  ): Process<PanelState, PanelAction> =>
+export const makePanelProcess = <S, A extends Action>(
+  devtools: StoreHandle<DevtoolsState<S, A>, DevtoolsAction<S, A>>,
+): Process<PanelState, PanelAction> =>
   takeLatest<PanelState, PanelAction, "panel/playSet", never>(["panel/playSet"], (action, ctx) =>
-      Effect.gen(function* () {
-        if (!action.data.playing) return;
-        let starting = true;
-        while (true) {
-          const next = playbackTick(devtools.getState(), starting);
-          starting = false;
-          if (next === "stop") {
-            yield* ctx.put({ id: "panel/playSet", data: { playing: false } });
-            return;
-          }
-          devtools.put(next);
-          const { speed } = yield* ctx.select();
-          yield* Effect.sleep(speed);
+    Effect.gen(function* () {
+      if (!action.data.playing) return;
+      let starting = true;
+      while (true) {
+        const next = playbackTick(devtools.getState(), starting);
+        starting = false;
+        if (next === "stop") {
+          yield* ctx.put({ id: "panel/playSet", data: { playing: false } });
+          return;
         }
-      }),
-    );
+        devtools.put(next);
+        const { speed } = yield* ctx.select();
+        yield* Effect.sleep(speed);
+      }
+    }),
+  );
