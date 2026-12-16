@@ -46,6 +46,7 @@ import { type DevtoolsHandle, type DispatchTarget, putUnchecked } from "./devtoo
 import {
   type ChainRole,
   chainOf,
+  clampLogWidth,
   filterSteps,
   flattenTree,
   formatDelta,
@@ -58,12 +59,14 @@ import {
   type PanelAction,
   type PanelState,
   parseAction,
+  parseLogWidth,
   parseSession,
   previewValue,
   reducePanel,
   roleIn,
   runDuration,
   runName,
+  splitColumns,
   statusCounts,
   stepLabel,
   type Tab,
@@ -74,6 +77,7 @@ import {
 } from "./devtools/panel.ts";
 import { mountDevtoolsTab } from "./devtools-shell.ts";
 import { makeStore } from "./makeStore.ts";
+import { PACKAGE_NAME } from "./package.ts";
 import { createStoreRef } from "./ref.ts";
 import type { Action, StoreHandle } from "./types.ts";
 
@@ -95,6 +99,25 @@ const STATUS_GLYPH: Record<(typeof STATUS_ORDER)[number], string> = {
   failed: "✕",
   interrupted: "⊘",
   dropped: "↷",
+};
+
+const LOG_WIDTH_KEY = `${PACKAGE_NAME}/devtools-panel/log-width`;
+
+const readLogWidth = (): number | null => {
+  try {
+    return parseLogWidth(window.localStorage?.getItem(LOG_WIDTH_KEY) ?? null);
+  } catch {
+    return null;
+  }
+};
+
+const writeLogWidth = (width: number | null) => {
+  try {
+    if (width === null) window.localStorage?.removeItem(LOG_WIDTH_KEY);
+    else window.localStorage?.setItem(LOG_WIDTH_KEY, String(width));
+  } catch {
+    // storage full or blocked: the split just doesn't persist
+  }
 };
 
 const isTyping = (e: Event): boolean =>
@@ -144,7 +167,7 @@ export class KathaDevtools extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    if (!this._panel) this._startPanel(makePanelState(this.active));
+    if (!this._panel) this._startPanel(makePanelState(this.active, readLogWidth()));
     window.addEventListener("keydown", this._onKey);
   }
 
@@ -245,6 +268,37 @@ export class KathaDevtools extends LitElement {
     e.preventDefault();
   };
 
+  /** Drag the log/inspector split; remembered once the drag ends. */
+  private _startSplitDrag = (down: PointerEvent) => {
+    const body = this.renderRoot.querySelector(".body");
+    const log = this.renderRoot.querySelector(".log");
+    if (!body || !log) return;
+    down.preventDefault();
+    const total = body.getBoundingClientRect().width;
+    const startWidth = log.getBoundingClientRect().width;
+    const startX = down.clientX;
+    const move = (e: PointerEvent) =>
+      this._ui({
+        id: "panel/logWidthSet",
+        data: { width: clampLogWidth(startWidth + e.clientX - startX, total) },
+      });
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      this.toggleAttribute("resizing", false);
+      writeLogWidth(this._panelState.logWidth);
+    };
+    this.toggleAttribute("resizing", true);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  /** Double-click the split: back to the default. */
+  private _resetSplit = () => {
+    this._ui({ id: "panel/logWidthSet", data: { width: null } });
+    writeLogWidth(null);
+  };
+
   private _export(h: DevtoolsState<unknown, Action>) {
     const blob = new Blob([JSON.stringify(toSession(h), null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -294,8 +348,16 @@ export class KathaDevtools extends LitElement {
         ${this._renderToolbar(h)} ${this._renderSlider(ui, h, viewed)}
         ${this._renderLanes(h, selectedSeq)}
         ${ui.error ? html`<div class="error" @click=${() => this._ui({ id: "panel/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
-        <div class="body">
-          <div class="log">${this._renderLog(ui, h, selectedSeq, viewed, chain)}</div>
+        <div class="body" style="grid-template-columns:${splitColumns(ui.logWidth)}">
+          <div class="log">
+            ${this._renderLog(ui, h, selectedSeq, viewed, chain)}
+            <div
+              class="split"
+              title="Drag to resize · double-click to reset"
+              @pointerdown=${this._startSplitDrag}
+              @dblclick=${this._resetSplit}
+            ></div>
+          </div>
           <div class="inspector">
             ${
               selectedIndex < 0
@@ -725,8 +787,11 @@ export class KathaDevtools extends LitElement {
     .pos { font-family: ui-monospace, Menlo, monospace; color: var(--dim); min-width: 64px; text-align: right; }
 
     .error { background: #f7768e22; color: var(--red); padding: 4px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
-    .body { flex: 1; display: grid; grid-template-columns: minmax(320px, 44%) 1fr; min-height: 0; }
-    .log { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
+    .body { flex: 1; display: grid; min-height: 0; }
+    .log { position: relative; display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
+    .split { position: absolute; top: 0; bottom: 0; right: -4px; width: 7px; cursor: col-resize; z-index: 2; touch-action: none; }
+    .split:hover, :host([resizing]) .split { background: linear-gradient(to right, transparent 2px, var(--accent) 2px, var(--accent) 5px, transparent 5px); }
+    :host([resizing]) { cursor: col-resize; user-select: none; }
     .filters { padding: 6px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
     .filters input { width: 100%; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; }

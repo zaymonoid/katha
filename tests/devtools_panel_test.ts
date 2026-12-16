@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import {
   ancestorsOf,
   chainOf,
+  clampLogWidth,
   filterSteps,
   flattenTree,
   formatDelta,
@@ -28,6 +29,7 @@ import {
   type PanelAction,
   type PanelState,
   parseAction,
+  parseLogWidth,
   parseSession,
   pathKey,
   playbackTick,
@@ -36,6 +38,7 @@ import {
   roleIn,
   runDuration,
   runName,
+  splitColumns,
   statusCounts,
   stepLabel,
   timeWindow,
@@ -213,6 +216,25 @@ Deno.test("reducePanel", () => {
   assertEquals(go(t, { id: "panel/openSet", data: { open: false } }).playing, false);
   assertEquals(reducePanel(t, { id: "panel/openSet", data: { open: true } }), undefined);
   assertEquals(reducePanel(t, { id: "panel/playSet", data: { playing: true } }), undefined);
+});
+
+Deno.test("the log/inspector split: clamping, columns, stored width", () => {
+  assertEquals(clampLogWidth(100, 1200), 240);
+  assertEquals(clampLogWidth(1100, 1200), 920);
+  assertEquals(clampLogWidth(500.6, 1200), 501);
+  // Too narrow for both minimums: the log keeps its own.
+  assertEquals(clampLogWidth(400, 400), 240);
+  // The default keeps the inspector's 0 minimum so wide content can't move the split.
+  assertEquals(splitColumns(null), "minmax(320px, 44%) minmax(0, 1fr)");
+  assertEquals(splitColumns(500), "minmax(240px, min(500px, 100% - 280px)) minmax(0, 1fr)");
+  assertEquals(parseLogWidth("480"), 480);
+  for (const raw of [null, "", "abc", "-5", "0", "Infinity"])
+    assertEquals(parseLogWidth(raw), null);
+  // Starts from the stored width; setting the same width is a no-op.
+  const s = makePanelState(false, 480);
+  assertEquals(s.logWidth, 480);
+  assertEquals(reducePanel(s, { id: "panel/logWidthSet", data: { width: 480 } }), undefined);
+  assertEquals(reducePanel(s, { id: "panel/logWidthSet", data: { width: null } })?.logWidth, null);
 });
 
 Deno.test("the playback process steps the debugger to live, then stops", () =>
