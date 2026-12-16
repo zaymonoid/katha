@@ -216,6 +216,11 @@ Deno.test({
     assert(root.querySelector(".dock.bottom"));
     assert(root.querySelector(".tabs.single"));
     assertEquals(tabTitles(root), ["Q"]);
+    assertEquals(
+      root.querySelector(".bar .title")?.textContent,
+      "katha devtools",
+      "the frame's wordmark",
+    );
     assert(only.element.hasAttribute("active"));
     assertEquals(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}").open, true);
 
@@ -315,6 +320,8 @@ Deno.test({
         const root = yield* Effect.promise(() => settled(shell));
         assertEquals(shell.tabIds, ["katha-store", "katha-query"]);
         assertEquals(tabTitles(root), ["Store", "Queries"]);
+        const content = shell.querySelector("katha-devtools")?.shadowRoot?.textContent ?? "";
+        assert(!content.includes("katha devtools"), "the wordmark shows once, in the frame");
         const store = shell.querySelector("katha-devtools");
         const query = shell.querySelector("query-devtools");
         assert(store?.active && !query?.active, "the store tab shows first");

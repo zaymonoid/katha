@@ -311,6 +311,7 @@ export class KathaDevtoolsShell extends LitElement {
       <div class="resize" @pointerdown=${this._startResize}></div>
       <header class="bar">
         <span class="mark">क</span>
+        <span class="title">katha <span class="dim">devtools</span></span>
         <nav class="tabs ${tabs.length === 1 ? "single" : ""}" role="tablist">
           ${tabs.map(
             (t) => html`<button
@@ -371,7 +372,9 @@ export class KathaDevtoolsShell extends LitElement {
       display: flex; align-items: center; gap: 4px; padding: 0 8px; flex-shrink: 0;
       background: var(--bg2); border-bottom: 1px solid var(--line);
     }
-    .mark { color: var(--accent); font-size: 15px; margin-right: 6px; }
+    .mark { color: var(--accent); font-size: 15px; margin-right: 4px; }
+    .title { font-weight: 700; letter-spacing: .02em; margin-right: 10px; white-space: nowrap; }
+    .dim { color: var(--dim); }
     .tabs { display: flex; gap: 2px; }
     .tab { padding: 6px 10px; color: var(--dim); border-bottom: 2px solid transparent; }
     .tab:hover { color: var(--fg); }
