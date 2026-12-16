@@ -20,8 +20,8 @@
  * @module
  */
 
-import { Effect, PubSub, SubscriptionRef } from "effect";
-import { makeStore } from "../makeStore.ts";
+import { Effect, Layer, PubSub, SubscriptionRef } from "effect";
+import { makeStore, StoreInstrument } from "../makeStore.ts";
 import { createStoreRef } from "../ref.ts";
 import type {
   Action,
@@ -92,10 +92,19 @@ export interface Devtools {
    * Wrap the config of the store to debug; its types are inferred from the
    * config. Use once.
    */
-  readonly instrument: <S, A extends Action, R>(
-    config: StoreConfig<S, A, R>,
-  ) => StoreConfig<S, A, R>;
+  readonly instrument: StoreInstrument;
+  /**
+   * Attach to the store built under this layer, with no change to the
+   * store's own layer:
+   *
+   * ```ts
+   * ManagedRuntime.make(devtools ? Layer.provide(AppStoreLive, devtools.layer) : AppStoreLive)
+   * ```
+   */
+  readonly layer: Layer.Layer<never>;
 }
+
+const identity: StoreInstrument = (config) => config;
 
 export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
   const now = options.now ?? Date.now;
@@ -106,9 +115,17 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     DevtoolsAction<unknown, Action>
   >(makeDevtoolsState(undefined));
 
+  let used = false;
+
   const instrument = <S, A extends Action, R>(
     config: StoreConfig<S, A, R>,
   ): StoreConfig<S, A, R> => {
+    // One debugger, one store: under `layer`, every makeStore in scope asks.
+    if (used) {
+      console.warn("katha devtools: already attached to a store; leaving this one uninstrumented");
+      return config;
+    }
+    used = true;
     // The one place the debugger store meets the app's types.
     const ref = handle as unknown as StoreHandle<DevtoolsState<S, A>, DevtoolsAction<S, A>>;
     const attach = attachAny as unknown as (
@@ -138,11 +155,12 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         // Subscribe first — the startup contract — so no early put is missed.
         const transitions = yield* PubSub.subscribe(ctx.transitions);
 
+        // Not instrumented itself: this fiber may run under `layer`.
         const debuggerStore = yield* makeStore({
           initialState: makeDevtoolsState<S, A>(config.initialState, options.maxAge),
           reduce: makeDevtoolsReducer<S, A>(userReduce),
           process: (dctx) => syncStore(dctx, ctx),
-        });
+        }).pipe(Effect.provideService(StoreInstrument, identity));
         attach(debuggerStore);
 
         // What user processes see. While the debugger travels, the store is
@@ -221,7 +239,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     return { initialState: config.initialState, reduce, process };
   };
 
-  return { handle, instrument };
+  return { handle, instrument, layer: Layer.succeed(StoreInstrument, instrument) };
 }
 
 /**

@@ -17,7 +17,7 @@ export {
   takeLatest,
   takeLeading,
 } from "./combinators.ts";
-export { makeStore } from "./makeStore.ts";
+export { makeStore, StoreInstrument } from "./makeStore.ts";
 export type { ActionsOf, Reducer, StateOf } from "./reducer.ts";
 export { combineReducers } from "./reducer.ts";
 export { createStoreRef } from "./ref.ts";

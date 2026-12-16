@@ -23,7 +23,7 @@
   "tasks": {
     "check": "npx @biomejs/biome check --write .",
     "test": "deno test --allow-env tests/",
-    "demo:devtools": "deno check examples/devtools/app.ts && deno bundle --platform browser examples/devtools/app.ts -o examples/devtools/app.js",
+    "demo:devtools": "deno check examples/devtools/app.ts && deno bundle --platform browser --code-splitting examples/devtools/app.ts --outdir examples/devtools/dist",
     "serve:devtools": "deno task demo:devtools && deno run --allow-net --allow-read jsr:@std/http/file-server examples/devtools",
     "build:npm": "deno run -A scripts/build_npm.ts",
     "publish:npm": "deno task build:npm && cd npm && npm publish --access public",

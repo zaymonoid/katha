@@ -9,13 +9,11 @@
  *   → debounce → `notice/cleared`: a three-deep saga chain.
  */
 
-import { Effect } from "effect";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import { html, LitElement } from "lit";
-import { makeDevtools } from "../../src/devtools.ts";
-import "../../src/devtools-panel.ts";
 import { combinators, createStoreRef, makeStore } from "../../src/index.ts";
 import { fromStore } from "../../src/lit.ts";
-import type { Process, StoreHandle } from "../../src/types.ts";
+import type { Process, Store, StoreHandle } from "../../src/types.ts";
 
 // ---------------------------------------------------------------------------
 // Model
@@ -192,17 +190,25 @@ const process: Process<State, Action> = (ctx) =>
 // Boot
 // ---------------------------------------------------------------------------
 
-const devtools = makeDevtools();
-const { ref: store, attach } = createStoreRef<State, Action>(initialState);
+class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
 
-Effect.runFork(
-  Effect.scoped(
-    Effect.gen(function* () {
-      attach(yield* makeStore(devtools.instrument({ initialState, reduce, process })));
-      yield* Effect.never;
-    }),
-  ),
+// The app's store layer, exactly as without devtools.
+const AppStoreLive = Layer.effect(AppStore, makeStore({ initialState, reduce, process }));
+
+// Devtools are optional twice over: made only when enabled (here, unless the
+// URL says ?devtools=off; in an app, typically `import.meta.env.DEV`), and
+// attached only by providing their layer. Imported dynamically so a build
+// without them doesn't bundle them.
+const devtoolsEnabled = new URLSearchParams(location.search).get("devtools") !== "off";
+const devtools = devtoolsEnabled
+  ? (await import("../../src/devtools.ts")).makeDevtools()
+  : undefined;
+
+const { ref: store, attach } = createStoreRef<State, Action>(initialState);
+const runtime = ManagedRuntime.make(
+  devtools ? Layer.provide(AppStoreLive, devtools.layer) : AppStoreLive,
 );
+runtime.runPromise(AppStore).then(attach);
 
 // ---------------------------------------------------------------------------
 // UI
@@ -276,8 +282,11 @@ class DemoApp extends LitElement {
 
 customElements.define("demo-app", DemoApp);
 
-const panel = document.createElement("katha-devtools");
-panel.setAttribute("open", "");
-panel.devtools = devtools.handle;
-panel.store = store;
-document.body.append(panel);
+if (devtools) {
+  await import("../../src/devtools-panel.ts");
+  const panel = document.createElement("katha-devtools");
+  panel.setAttribute("open", "");
+  panel.devtools = devtools.handle;
+  panel.store = store;
+  document.body.append(panel);
+}

@@ -6,16 +6,42 @@
  * Effect ↔ imperative themselves.
  */
 
-import { Effect, PubSub, Queue, type Scope, Semaphore, Stream, SubscriptionRef } from "effect";
+import {
+  Context,
+  Effect,
+  PubSub,
+  Queue,
+  type Scope,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { isFailure, isolate, logFailure } from "./defects.ts";
 import type { Action, Store, StoreConfig, StoreContext, StoreHandle, Transition } from "./types.ts";
 
 const COMMAND_QUEUE_CAPACITY = 8_192; // power of 2 for Effect Queue internals
 
-export function makeStore<S, A extends Action, R>(
+/** Wraps a store's config before {@linkcode makeStore} builds it. */
+export type StoreInstrument = <S, A extends Action, R>(
   config: StoreConfig<S, A, R>,
+) => StoreConfig<S, A, R>;
+
+/**
+ * The instrument every {@linkcode makeStore} in scope applies to its config —
+ * the identity unless a layer provides one, as `makeDevtools().layer` does.
+ * This is how tooling attaches to a store without the store's own layer
+ * knowing: provide it, or don't.
+ */
+export const StoreInstrument: Context.Reference<StoreInstrument> =
+  Context.Reference<StoreInstrument>("katha/StoreInstrument", {
+    defaultValue: () => (config) => config,
+  });
+
+export function makeStore<S, A extends Action, R>(
+  storeConfig: StoreConfig<S, A, R>,
 ): Effect.Effect<Store<S, A>, never, R | Scope.Scope> {
   return Effect.gen(function* () {
+    const config = (yield* StoreInstrument)(storeConfig);
     const state = yield* SubscriptionRef.make<S>(config.initialState);
     const transitions = yield* PubSub.unbounded<Transition<S, A>>();
 

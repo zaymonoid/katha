@@ -1,9 +1,11 @@
 /// <reference lib="deno.ns" />
 
 import { assertEquals } from "@std/assert";
-import { Effect, PubSub, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Layer, ManagedRuntime, PubSub, Stream, SubscriptionRef } from "effect";
 import { makeDevtools, visibleState, withTrigger } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
+import { createStoreRef } from "../src/ref.ts";
+import type { Store } from "../src/types.ts";
 import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
 
 const setup = <R>(process: Parameters<typeof makeStore<State, TestAction, R>>[0]["process"]) =>
@@ -118,3 +120,48 @@ Deno.test("processes are held while travelling and catch up on going live", () =
     assertEquals(seen[2], ["inc", 3]);
     yield* settle(() => stateChanges.at(-1) === 3);
   }).pipe(Effect.scoped, Effect.runPromise));
+
+// --- Attaching through a layer ------------------------------------------------
+
+class CounterStore extends Context.Service<CounterStore, Store<State, TestAction>>()(
+  "CounterStore",
+) {}
+
+/** The app's own store layer: it knows nothing about devtools. */
+const CounterStoreLive = Layer.effect(
+  CounterStore,
+  makeStore({ initialState: { count: 0 } as State, reduce, process: () => Effect.void }),
+);
+
+const waitFor = async (predicate: () => boolean) => {
+  for (let i = 0; i < 200 && !predicate(); i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+for (const enabled of [true, false]) {
+  Deno.test(`ManagedRuntime boot with devtools ${enabled ? "provided" : "left out"}`, async () => {
+    const warn = console.warn;
+    const warnings: unknown[] = [];
+    console.warn = (...args) => warnings.push(args);
+    const devtools = enabled ? makeDevtools() : undefined;
+    const runtime = ManagedRuntime.make(
+      devtools ? Layer.provide(CounterStoreLive, devtools.layer) : CounterStoreLive,
+    );
+    try {
+      const { ref, attach } = createStoreRef<State, TestAction>({ count: 0 });
+      attach(await runtime.runPromise(CounterStore));
+      ref.put({ id: "inc" });
+      await waitFor(() => ref.getState().count === 1);
+      assertEquals(ref.getState(), { count: 1 });
+      if (devtools) {
+        await waitFor(() => devtools.handle.getState().steps.length === 1);
+        assertEquals(devtools.handle.getState().steps.length, 1);
+      }
+      // The debugger's own store, built under the same layer, is not
+      // instrumented in turn.
+      assertEquals(warnings, []);
+    } finally {
+      console.warn = warn;
+      await runtime.dispose();
+    }
+  });
+}
