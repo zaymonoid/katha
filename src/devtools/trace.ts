@@ -22,3 +22,60 @@ export const withTrigger =
   (trigger: Action) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.provideService(effect, CurrentTrigger, trigger);
+
+// ---------------------------------------------------------------------------
+// Handler lifecycle
+// ---------------------------------------------------------------------------
+
+/** The combinator that forked a handler. */
+export type HandlerKind = "takeEvery" | "takeLatest" | "takeLeading" | "debounce";
+
+/** How a handler run ended. */
+export type HandlerOutcome = "completed" | "failed" | "interrupted";
+
+/**
+ * One event in a handler's life, as plain data. A run is `started` then
+ * `ended`; a trigger the combinator chose not to handle is `dropped` instead
+ * (takeLeading while busy, debounce superseded while waiting).
+ */
+export type HandlerEvent =
+  | {
+      readonly type: "started";
+      readonly id: number;
+      readonly kind: HandlerKind;
+      readonly trigger: Action;
+    }
+  | { readonly type: "ended"; readonly id: number; readonly outcome: HandlerOutcome }
+  | {
+      readonly type: "dropped";
+      readonly id: number;
+      readonly kind: HandlerKind;
+      readonly trigger: Action;
+    };
+
+/**
+ * Receives handler lifecycle events. Synchronous on purpose: `ended` is
+ * reported from a fiber observer, which also sees a fiber interrupted before
+ * it ever ran.
+ */
+export interface HandlerTracer {
+  /** A fresh id, unique for this tracer. */
+  readonly nextId: () => number;
+  readonly emit: (event: HandlerEvent) => void;
+}
+
+/**
+ * The tracer combinators report to. Unset by default, so an untraced store
+ * pays one reference read per trigger and nothing else.
+ */
+export const CurrentHandlerTracer: Context.Reference<HandlerTracer | undefined> = Context.Reference<
+  HandlerTracer | undefined
+>("katha/CurrentHandlerTracer", {
+  defaultValue: () => undefined,
+});
+
+/** Run `effect` with handler lifecycle events reported to `tracer`. */
+export const withHandlerTracer =
+  (tracer: HandlerTracer) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.provideService(effect, CurrentHandlerTracer, tracer);
