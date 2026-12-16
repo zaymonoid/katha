@@ -84,7 +84,7 @@ Deno.test({
     assert(root.adoptedStyleSheets.length > 0 || root.querySelector("style"), "own styles");
     assert(root.querySelector(".panel"), "the panel renders without a trigger");
     assertEquals(root.querySelector(".trigger"), null);
-    assertEquals(root.querySelector(".title .muted")?.textContent, "(2)");
+    assertEquals(root.querySelector(".toolbar .count")?.textContent, "2 entries · 1 query");
     el.remove();
   },
 });
@@ -112,13 +112,13 @@ Deno.test({
   ...sanitize,
   fn: async () => {
     const { el, root, put, click } = await mount();
-    await click(".group-row");
-    const keys = [...root.querySelectorAll(".entry .key")].map((n) => n.textContent);
+    await click(".row.group");
+    const keys = [...root.querySelectorAll(".row.entry .name")].map((n) => n.textContent);
     assertEquals(keys, ["an", "ap"]);
 
-    await click(".entry");
-    assertEquals(root.querySelector(".detail-key")?.textContent, "an");
-    assert(root.querySelector(".data")?.textContent?.includes("banana"));
+    await click(".row.entry");
+    assertEquals(root.querySelector(".insp-head .entry-key")?.textContent, "an");
+    assert(root.querySelector(".tree")?.textContent?.includes("banana"));
 
     await click(".invalidate");
     assertEquals(put, [invalidateQuery("fruitSearch")]);

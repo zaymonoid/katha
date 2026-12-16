@@ -15,7 +15,7 @@
  */
 
 import {
-  type CSSResult,
+  type CSSResultGroup,
   css,
   html,
   LitElement,
@@ -25,6 +25,8 @@ import {
   type TemplateResult,
 } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { jsonTreeStyles, renderJsonTree } from "./devtools/json-tree.ts";
+import { devtoolsControls, devtoolsTokens } from "./devtools/theme.ts";
 import { mountDevtoolsTab } from "./devtools-shell.ts";
 import {
   invalidateQuery,
@@ -127,6 +129,11 @@ function formatDistanceToNow(ts: number): string {
   return past ? `${label} ago` : `in ${label}`;
 }
 
+/** `n` with its noun: `1 entry`, `2 entries`. */
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 function relativeTime(ts: number | undefined): string {
   if (ts === undefined) return "—";
   return formatDistanceToNow(ts);
@@ -159,6 +166,7 @@ export class QueryDevtools extends LitElement {
     _selected: { state: true },
     _expandedGroups: { state: true },
     _cache: { state: true },
+    _toggled: { state: true },
   };
 
   /** The store handle whose state has a `queries` slice. */
@@ -170,6 +178,8 @@ export class QueryDevtools extends LitElement {
   declare private _selected: Selection | null;
   declare private _expandedGroups: Set<string>;
   declare private _cache: Cache;
+  /** JSON nodes of the selected entry's data flipped from their default. */
+  declare private _toggled: ReadonlySet<string>;
 
   constructor() {
     super();
@@ -177,6 +187,7 @@ export class QueryDevtools extends LitElement {
     this._selected = null;
     this._expandedGroups = new Set();
     this._cache = {};
+    this._toggled = new Set();
   }
 
   private _unsubscribe: (() => void) | undefined;
@@ -243,6 +254,14 @@ export class QueryDevtools extends LitElement {
 
   private _select(selection: Selection) {
     this._selected = selection;
+    this._toggled = new Set();
+  }
+
+  private _toggleNode(key: string) {
+    const next = new Set(this._toggled);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    this._toggled = next;
   }
 
   private _invalidateGroup(name: string) {
@@ -259,31 +278,29 @@ export class QueryDevtools extends LitElement {
 
     return html`
       <div part="panel" class="panel">
-        <div class="header">
-          <div class="title">
-            <span class="heading">Query Cache</span>
-            <span class="muted">(${allEntries(this._cache).length})</span>
-          </div>
+        <div class="toolbar">
+          <span class="heading">Query cache</span>
+          <span class="count dim">${count(allEntries(this._cache).length, "entry", "entries")} · ${count(groups.length, "query", "queries")}</span>
         </div>
 
         <div class="body">
-          <div class="list">
+          <ul class="rows">
             ${
               groups.length === 0
-                ? html`<div class="empty">No queries in cache</div>`
+                ? html`<li class="empty">No queries in cache</li>`
                 : repeat(
                     groups,
                     (g) => g.name,
                     (g) => this._renderGroup(g),
                   )
             }
-          </div>
+          </ul>
 
-          <div class="detail">
+          <div class="inspector">
             ${
               selectedEntry && this._selected
                 ? this._renderDetail(this._selected, selectedEntry)
-                : html`<div class="hint">Select a query to inspect</div>`
+                : html`<div class="empty">Select a query to inspect</div>`
             }
           </div>
         </div>
@@ -295,168 +312,119 @@ export class QueryDevtools extends LitElement {
     const expanded = this._expandedGroups.has(group.name);
 
     return html`
-      <div class="group">
-        <button @click=${() => this._toggleGroup(group.name)} class="group-row">
-          <span class="caret">${expanded ? "▼" : "▶"}</span>
-          <span class="dot ${group.aggregateStatus}"></span>
-          <span class="name">${group.name}</span>
-          <span class="n">${group.entries.length}</span>
-        </button>
-        ${
-          expanded
-            ? html`
-            <div class="entries">
-              ${repeat(
-                group.entries,
-                (e) => e.key,
-                (e) => html`
-                  <button
-                    @click=${() => this._select({ name: group.name, key: e.key })}
-                    class="entry ${this._selected?.name === group.name && this._selected.key === e.key ? "selected" : ""}"
-                  >
-                    <span class="key">${e.key || "(root)"}</span>
-                    <span class="pill ${e.state.status}">${e.state.status}</span>
-                    ${e.state.isFetching ? html`<span class="fetching">⟳</span>` : nothing}
-                    <span class="ago">${relativeTime(e.state.dataUpdatedAt)}</span>
-                  </button>
-                `,
-              )}
-            </div>
-          `
-            : nothing
-        }
-      </div>
+      <li class="row group" @click=${() => this._toggleGroup(group.name)}>
+        <span class="caret">${expanded ? "▾" : "▸"}</span>
+        <span class="dot ${group.aggregateStatus}"></span>
+        <span class="name mono">${group.name}</span>
+        <span class="grow"></span>
+        <span class="dim">${group.entries.length}</span>
+      </li>
+      ${
+        expanded
+          ? repeat(
+              group.entries,
+              (e) => e.key,
+              (e) => html`
+                <li
+                  @click=${() => this._select({ name: group.name, key: e.key })}
+                  class="row entry ${this._selected?.name === group.name && this._selected.key === e.key ? "selected" : ""}"
+                >
+                  <span class="name mono">${e.key || "(root)"}</span>
+                  <span class="badge ${e.state.status}">${e.state.status}</span>
+                  ${e.state.isFetching ? html`<span class="badge fetching">fetching</span>` : nothing}
+                  <span class="grow"></span>
+                  <span class="time">${relativeTime(e.state.dataUpdatedAt)}</span>
+                </li>
+              `,
+            )
+          : nothing
+      }
     `;
   }
 
   private _renderDetail({ name, key }: Selection, qs: QueryState<unknown>) {
     return html`
-      <div class="stack">
-        <div class="detail-head">
-          <div>
-            <div class="detail-name">${name}</div>
-            <div class="detail-key">${key || "(root)"}</div>
-            <div class="badges">
-              <span class="pill ${qs.status}">${qs.status}</span>
-              ${qs.isFetching ? html`<span class="fetching">fetching</span>` : nothing}
-            </div>
-          </div>
-          <button @click=${() => this._invalidateGroup(name)} class="invalidate">Invalidate</button>
-        </div>
+      <div class="insp-head">
+        <span class="label mono">${name}</span>
+        <span class="entry-key dim mono">${key || "(root)"}</span>
+        <span class="badge ${qs.status}">${qs.status}</span>
+        ${qs.isFetching ? html`<span class="badge fetching">fetching</span>` : nothing}
+        <span class="grow"></span>
+        <button class="invalidate" @click=${() => this._invalidateGroup(name)}>Invalidate</button>
+      </div>
 
+      <div class="insp-body">
         <div class="facts">
-          <span class="muted">Updated</span>
-          <span class="value">${relativeTime(qs.dataUpdatedAt)}${qs.dataUpdatedAt ? html` <span class="faint">(${absoluteTime(qs.dataUpdatedAt)})</span>` : nothing}</span>
-
+          <span class="dim">Updated</span>
+          <span>${relativeTime(qs.dataUpdatedAt)}${qs.dataUpdatedAt ? html` <span class="dim">(${absoluteTime(qs.dataUpdatedAt)})</span>` : nothing}</span>
           ${
             qs.error
               ? html`
-              <span class="muted">Error</span>
-              <span class="error-text">${qs.error}</span>
+              <span class="dim">Error</span>
+              <span class="error-text mono">${qs.error}</span>
             `
               : nothing
           }
         </div>
 
-        <div>
-          <div class="label">Data</div>
-          <pre class="data">${qs.data !== undefined ? JSON.stringify(qs.data, null, 2) : "undefined"}</pre>
-        </div>
+        <div class="section dim">Data</div>
+        ${
+          qs.data !== undefined
+            ? renderJsonTree(qs.data, this._toggled, 2, (k) => this._toggleNode(k))
+            : html`<div class="dim mono">undefined</div>`
+        }
       </div>
     `;
   }
 
-  // Tailwind's zinc / emerald / yellow / red palette, so the panel looks as it
-  // did when it was styled with Tailwind classes, without the host loading it.
-  static styles: CSSResult = css`
-    :host {
-      --zinc-300: #d4d4d8;
-      --zinc-400: #a1a1aa;
-      --zinc-500: #71717a;
-      --zinc-600: #52525b;
-      --zinc-700: #3f3f46;
-      --zinc-800: #27272a;
-      --zinc-900: #18181b;
-      --zinc-950: #09090b;
-      --success: #10b981;
-      --success-fg: #34d399;
-      --loading: #eab308;
-      --loading-fg: #facc15;
-      --error: #ef4444;
-      --error-fg: #f87171;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-    }
-    * { box-sizing: border-box; }
-    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+  static styles: CSSResultGroup = [
+    devtoolsTokens,
+    devtoolsControls,
+    jsonTreeStyles,
+    css`
+      :host { display: block; height: 100%; }
+      .panel { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
 
+      .toolbar {
+        display: flex; align-items: center; gap: 8px; padding: 5px 10px; min-height: 34px;
+        border-bottom: 1px solid var(--line); background: var(--bg2);
+      }
+      .heading { font-weight: 600; }
 
-    :host { display: block; height: 100%; }
-    .panel {
-      height: 100%; background: var(--zinc-900); display: flex; flex-direction: column;
-      font: 14px/20px var(--mono); color: var(--zinc-300);
-    }
+      .body { flex: 1; display: grid; grid-template-columns: minmax(320px, 44%) 1fr; min-height: 0; }
+      .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; border-right: 1px solid var(--line); }
+      .row {
+        display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-left: 3px solid transparent;
+        border-bottom: 1px solid #ffffff08; cursor: pointer; white-space: nowrap;
+      }
+      .row:hover { background: var(--bg2); }
+      .row.selected { background: #7aa2f726; border-left-color: var(--accent); }
+      .row.entry { padding-left: 30px; }
+      .caret { width: 14px; color: var(--dim); text-align: center; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+      .dot.success { background: var(--green); }
+      .dot.loading { background: var(--amber); }
+      .dot.error { background: var(--red); }
+      .name { overflow: hidden; text-overflow: ellipsis; }
+      .time { color: var(--dim); font-size: 11px; flex-shrink: 0; }
 
-    .header {
-      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
-      padding: 8px 16px; border-bottom: 1px solid var(--zinc-700);
-    }
-    .title { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
-    .heading { color: #e4e4e7; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+      .badge { font-size: 11px; padding: 0 7px; border-radius: 9px; }
+      .badge.success { color: var(--green); background: #9ece6a1a; }
+      .badge.loading { color: var(--amber); background: #e0af681f; }
+      .badge.error { color: var(--red); background: #f7768e22; }
+      .badge.fetching { color: var(--accent); background: #7aa2f71f; animation: pulse 1s infinite alternate; }
+      @keyframes pulse { from { opacity: .5; } to { opacity: 1; } }
 
-    .body { display: flex; flex: 1; overflow: hidden; }
-    .list { width: 40%; border-right: 1px solid var(--zinc-700); overflow-y: auto; }
-    .detail { width: 60%; overflow-y: auto; padding: 16px; }
-    .empty { padding: 16px; color: var(--zinc-500); font-size: 12px; line-height: 16px; }
-    .hint { color: var(--zinc-500); font-size: 12px; line-height: 16px; }
-
-    .group { border-bottom: 1px solid var(--zinc-800); }
-    .group-row, .entry { width: 100%; display: flex; align-items: center; gap: 8px; transition: background-color .15s; }
-    .group-row { padding: 6px 12px; }
-    .group-row:hover, .entry.selected { background: var(--zinc-800); }
-    .entries { padding-left: 16px; }
-    .entry { padding: 4px 12px; }
-    .entry:hover { background: rgb(39 39 42 / .5); }
-    .caret { color: var(--zinc-500); font-size: 10px; }
-    .dot { width: 8px; height: 8px; border-radius: 9999px; flex-shrink: 0; }
-    .dot.success { background: var(--success); }
-    .dot.loading { background: var(--loading); }
-    .dot.error { background: var(--error); }
-    .name, .key { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .name { color: var(--zinc-300); }
-    .key { color: var(--zinc-400); flex: 1; }
-    .n { color: var(--zinc-600); font-size: 10px; margin-left: auto; }
-    .ago { color: var(--zinc-600); font-size: 10px; flex-shrink: 0; }
-
-    .pill { padding: 2px 6px; border-radius: 4px; font-size: 10px; line-height: 14px; font-weight: 500; }
-    .pill.success { background: rgb(16 185 129 / .2); color: var(--success-fg); }
-    .pill.loading { background: rgb(234 179 8 / .2); color: var(--loading-fg); }
-    .pill.error { background: rgb(239 68 68 / .2); color: var(--error-fg); }
-    .fetching { font-size: 10px; color: var(--loading-fg); animation: pulse 2s cubic-bezier(.4, 0, .6, 1) infinite; }
-    @keyframes pulse { 50% { opacity: .5; } }
-
-    .stack { display: flex; flex-direction: column; gap: 12px; }
-    .detail-head { display: flex; align-items: flex-start; justify-content: space-between; }
-    .detail-name, .detail-key { font-size: 12px; line-height: 16px; word-break: break-all; }
-    .detail-name { color: #e4e4e7; font-weight: 600; }
-    .detail-key { color: var(--zinc-400); }
-    .badges { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-    .invalidate {
-      flex-shrink: 0; padding: 4px 8px; border-radius: 4px; font-size: 10px; line-height: 14px; font-weight: 500;
-      background: var(--zinc-700); color: var(--zinc-300); transition: background-color .15s;
-    }
-    .invalidate:hover { background: var(--zinc-600); }
-
-    .facts { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 4px; font-size: 12px; line-height: 16px; }
-    .muted { color: var(--zinc-500); }
-    .faint { color: var(--zinc-600); }
-    .value { color: var(--zinc-300); }
-    .error-text { color: var(--error-fg); word-break: break-all; }
-    .label { color: var(--zinc-500); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
-    .data {
-      margin: 0; padding: 12px; border-radius: 4px; background: var(--zinc-950); color: var(--zinc-300);
-      font: 12px/16px var(--mono); overflow: auto; max-height: 20vh; white-space: pre-wrap; word-break: break-all;
-    }
-  `;
+      .inspector { display: flex; flex-direction: column; min-height: 0; }
+      .insp-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+      .insp-head .label { font-weight: 600; }
+      .insp-body { flex: 1; overflow: auto; padding: 8px 10px; }
+      .facts { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 2px; margin-bottom: 12px; }
+      .error-text { color: var(--red); word-break: break-all; }
+      .section { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+      .empty { color: var(--dim); padding: 12px; }
+    `,
+  ];
 }
 
 if (!customElements.get("query-devtools")) customElements.define("query-devtools", QueryDevtools);

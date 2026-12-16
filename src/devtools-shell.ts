@@ -24,6 +24,7 @@
  */
 
 import {
+  type CSSResultGroup,
   css,
   html,
   LitElement,
@@ -31,6 +32,7 @@ import {
   type PropertyDeclarations,
   type TemplateResult,
 } from "lit";
+import { devtoolsTokens } from "./devtools/theme.ts";
 import { PACKAGE_NAME } from "./package.ts";
 
 // ---------------------------------------------------------------------------
@@ -334,18 +336,9 @@ export class KathaDevtoolsShell extends LitElement {
     </section>`;
   }
 
-  static styles = css`
-    :host {
-      --bg: #16181d;
-      --bg2: #1d2027;
-      --line: #2f3440;
-      --fg: #d7dae0;
-      --dim: #7d8590;
-      --accent: #7aa2f7;
-      font: 12px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      color: var(--fg);
-    }
-    * { box-sizing: border-box; }
+  static styles: CSSResultGroup = [
+    devtoolsTokens,
+    css`
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 
     .trigger {
@@ -386,7 +379,8 @@ export class KathaDevtoolsShell extends LitElement {
     .close { font-size: 18px; }
     .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     ::slotted(*) { flex: 1; min-height: 0; }
-  `;
+  `,
+  ];
 }
 
 /** Define the element once per page, whichever copy of katha gets there first. */
