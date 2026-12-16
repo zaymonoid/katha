@@ -4,3 +4,4 @@ npm
 .DS_Store
 .claude
 .kata.local.toml
+examples/devtools/app.js

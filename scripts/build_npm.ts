@@ -10,6 +10,7 @@ await build({
     { name: "./query", path: "./src/query.ts" },
     { name: "./query-devtools", path: "./src/query-devtools.ts" },
     { name: "./devtools", path: "./src/devtools.ts" },
+    { name: "./devtools-panel", path: "./src/devtools-panel.ts" },
   ],
   outDir: "./npm",
   shims: {},
