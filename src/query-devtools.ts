@@ -1,15 +1,33 @@
 /**
- * Developer tools panel for inspecting the katha query cache.
+ * Developer tools panel for inspecting the katha query cache, mounted as a
+ * tab of the shared devtools frame (`@zaymonoid/katha/devtools-shell`):
  *
- * Register the `<query-devtools>` custom element and set its `store` property
- * to a {@linkcode StoreHandle} whose state includes a `queries` slice.
+ * ```ts
+ * import { mountQueryDevtools } from "@zaymonoid/katha/query-devtools";
+ *
+ * mountQueryDevtools({ store }); // a StoreHandle whose state has a `queries` slice
+ * ```
+ *
+ * The `<query-devtools>` element is the tab's content and can also be placed
+ * anywhere on its own: it fills its container.
  *
  * @module
  */
 
-import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
-import { property, state } from "lit/decorators.js";
+import {
+  type CSSResultGroup,
+  css,
+  html,
+  LitElement,
+  nothing,
+  type PropertyDeclarations,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { jsonTreeStyles, renderJsonTree } from "./devtools/json-tree.ts";
+import { devtoolsControls, devtoolsTokens } from "./devtools/theme.ts";
+import { mountDevtoolsTab } from "./devtools-shell.ts";
 import {
   invalidateQuery,
   type QueriesAction,
@@ -69,20 +87,6 @@ function groupQueries(cache: Cache): QueryGroup[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-const STATUS_STYLES = {
-  success: {
-    dot: "bg-emerald-500",
-    ring: "ring-emerald-500/50",
-    pill: "bg-emerald-500/20 text-emerald-400",
-  },
-  loading: {
-    dot: "bg-yellow-500",
-    ring: "ring-yellow-500/50",
-    pill: "bg-yellow-500/20 text-yellow-400",
-  },
-  error: { dot: "bg-red-500", ring: "ring-red-500/50", pill: "bg-red-500/20 text-red-400" },
-} as const;
-
 /**
  * Minimal English-only relative time formatter.
  * Covers the same buckets as date-fns `formatDistanceToNow` for devtools use.
@@ -125,6 +129,11 @@ function formatDistanceToNow(ts: number): string {
   return past ? `${label} ago` : `in ${label}`;
 }
 
+/** `n` with its noun: `1 entry`, `2 entries`. */
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 function relativeTime(ts: number | undefined): string {
   if (ts === undefined) return "—";
   return formatDistanceToNow(ts);
@@ -142,26 +151,44 @@ function absoluteTime(ts: number | undefined): string {
 /**
  * Lit custom element (`<query-devtools>`) that renders an interactive panel
  * for inspecting and invalidating cached queries at runtime.
+ *
+ * Self-contained: renders into its own shadow root with its own styles and
+ * fills its container. Relative times tick while `active` is set — the
+ * devtools frame sets it while the tab is on screen. CSS part: `panel`.
  */
 export class QueryDevtools extends LitElement {
-  createRenderRoot(): this {
-    return this;
+  // `static properties` with `declare`d fields rather than decorators, so the
+  // module runs as bundled (decorators survive `deno bundle` / esbuild as-is)
+  // and class fields don't shadow Lit's reactive accessors.
+  static properties: PropertyDeclarations = {
+    store: { attribute: false },
+    active: { type: Boolean },
+    _selected: { state: true },
+    _expandedGroups: { state: true },
+    _cache: { state: true },
+    _toggled: { state: true },
+  };
+
+  /** The store handle whose state has a `queries` slice. */
+  declare store: Store | undefined;
+
+  /** On screen: relative times tick. Set by the devtools frame. */
+  declare active: boolean;
+
+  declare private _selected: Selection | null;
+  declare private _expandedGroups: Set<string>;
+  declare private _cache: Cache;
+  /** JSON nodes of the selected entry's data flipped from their default. */
+  declare private _toggled: ReadonlySet<string>;
+
+  constructor() {
+    super();
+    this.active = false;
+    this._selected = null;
+    this._expandedGroups = new Set();
+    this._cache = {};
+    this._toggled = new Set();
   }
-
-  @property({ attribute: false })
-  accessor store: Store | undefined;
-
-  @state()
-  private accessor _open = false;
-
-  @state()
-  private accessor _selected: Selection | null = null;
-
-  @state()
-  private accessor _expandedGroups: Set<string> = new Set();
-
-  @state()
-  private accessor _cache: Cache = {};
 
   private _unsubscribe: (() => void) | undefined;
   private _refreshInterval: ReturnType<typeof setInterval> | undefined;
@@ -180,6 +207,10 @@ export class QueryDevtools extends LitElement {
     if (changed.has("store")) {
       this._cleanup();
       this._subscribeToStore();
+    }
+    if (changed.has("active") || changed.has("store")) {
+      if (this.active) this._startRefresh();
+      else this._stopRefresh();
     }
   }
 
@@ -214,15 +245,6 @@ export class QueryDevtools extends LitElement {
     }
   }
 
-  private _togglePanel() {
-    this._open = !this._open;
-    if (this._open) {
-      this._startRefresh();
-    } else {
-      this._stopRefresh();
-    }
-  }
-
   private _toggleGroup(name: string) {
     const next = new Set(this._expandedGroups);
     if (next.has(name)) next.delete(name);
@@ -232,40 +254,22 @@ export class QueryDevtools extends LitElement {
 
   private _select(selection: Selection) {
     this._selected = selection;
+    this._toggled = new Set();
+  }
+
+  private _toggleNode(key: string) {
+    const next = new Set(this._toggled);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    this._toggled = next;
   }
 
   private _invalidateGroup(name: string) {
     this.store?.put(invalidateQuery(name));
   }
 
-  render(): TemplateResult | typeof nothing {
-    const entries = allEntries(this._cache);
-    const count = entries.length;
-    const status = count > 0 ? worstStatus(entries.map((q) => q.status)) : "success";
-
-    return html`
-      ${this._renderTrigger(count, status)}
-      ${this._open ? this._renderPanel() : nothing}
-    `;
-  }
-
-  private _renderTrigger(count: number, status: QueryStatus) {
-    return html`
-      <button
-        @click=${this._togglePanel}
-        class="fixed bottom-4 right-4 z-50 w-10 h-10 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center shadow-lg ring-2 ${STATUS_STYLES[status].ring} hover:bg-zinc-700 transition-colors cursor-pointer"
-        title="Query Devtools"
-        aria-label="Toggle query devtools panel"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-zinc-300">
-          <ellipse cx="12" cy="12" rx="10" ry="4"/>
-          <path d="M2 12v4c0 2.2 4.5 4 10 4s10-1.8 10-4v-4"/>
-          <path d="M2 8v4c0 2.2 4.5 4 10 4s10-1.8 10-4V8"/>
-          <ellipse cx="12" cy="8" rx="10" ry="4"/>
-        </svg>
-        ${count > 0 ? html`<span class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-zinc-600 text-[10px] font-bold text-zinc-200 px-1">${count}</span>` : nothing}
-      </button>
-    `;
+  render(): TemplateResult {
+    return this._renderPanel();
   }
 
   private _renderPanel() {
@@ -273,37 +277,30 @@ export class QueryDevtools extends LitElement {
     const selectedEntry = this._selected ? entryAt(this._cache, this._selected) : undefined;
 
     return html`
-      <div class="fixed bottom-0 left-0 right-0 z-40 h-[40vh] bg-zinc-900 border-t border-zinc-700 flex flex-col text-sm font-mono">
-        <!-- Header -->
-        <div class="flex items-center justify-between px-4 py-2 border-b border-zinc-700 shrink-0">
-          <div class="flex items-center gap-2">
-            <span class="text-zinc-200 font-semibold text-xs uppercase tracking-wider">Query Cache</span>
-            <span class="text-zinc-500 text-xs">(${allEntries(this._cache).length})</span>
-          </div>
-          <button @click=${this._togglePanel} class="text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer text-lg leading-none" aria-label="Close devtools panel">&times;</button>
+      <div part="panel" class="panel">
+        <div class="toolbar">
+          <span class="heading">Query cache</span>
+          <span class="count dim">${count(allEntries(this._cache).length, "entry", "entries")} · ${count(groups.length, "query", "queries")}</span>
         </div>
 
-        <!-- Body -->
-        <div class="flex flex-1 overflow-hidden">
-          <!-- Query list -->
-          <div class="w-[40%] border-r border-zinc-700 overflow-y-auto">
+        <div class="body">
+          <ul class="rows">
             ${
               groups.length === 0
-                ? html`<div class="p-4 text-zinc-500 text-xs">No queries in cache</div>`
+                ? html`<li class="empty">No queries in cache</li>`
                 : repeat(
                     groups,
                     (g) => g.name,
                     (g) => this._renderGroup(g),
                   )
             }
-          </div>
+          </ul>
 
-          <!-- Detail -->
-          <div class="w-[60%] overflow-y-auto p-4">
+          <div class="inspector">
             ${
               selectedEntry && this._selected
                 ? this._renderDetail(this._selected, selectedEntry)
-                : html`<div class="text-zinc-500 text-xs">Select a query to inspect</div>`
+                : html`<div class="empty">Select a query to inspect</div>`
             }
           </div>
         </div>
@@ -315,82 +312,141 @@ export class QueryDevtools extends LitElement {
     const expanded = this._expandedGroups.has(group.name);
 
     return html`
-      <div class="border-b border-zinc-800">
-        <button
-          @click=${() => this._toggleGroup(group.name)}
-          class="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-zinc-800 transition-colors cursor-pointer text-left"
-        >
-          <span class="text-zinc-500 text-[10px]">${expanded ? "▼" : "▶"}</span>
-          <span class="w-2 h-2 rounded-full shrink-0 ${STATUS_STYLES[group.aggregateStatus].dot}"></span>
-          <span class="text-zinc-300 text-xs truncate">${group.name}</span>
-          <span class="text-zinc-600 text-[10px] ml-auto">${group.entries.length}</span>
-        </button>
-        ${
-          expanded
-            ? html`
-            <div class="pl-4">
-              ${repeat(
-                group.entries,
-                (e) => e.key,
-                (e) => html`
-                  <button
-                    @click=${() => this._select({ name: group.name, key: e.key })}
-                    class="w-full flex items-center gap-2 px-3 py-1 hover:bg-zinc-800/50 transition-colors cursor-pointer text-left ${this._selected?.name === group.name && this._selected.key === e.key ? "bg-zinc-800" : ""}"
-                  >
-                    <span class="text-zinc-400 text-xs truncate flex-1">${e.key || "(root)"}</span>
-                    <span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_STYLES[e.state.status].pill}">${e.state.status}</span>
-                    ${e.state.isFetching ? html`<span class="text-[10px] text-yellow-400 animate-pulse">⟳</span>` : nothing}
-                    <span class="text-zinc-600 text-[10px] shrink-0">${relativeTime(e.state.dataUpdatedAt)}</span>
-                  </button>
-                `,
-              )}
-            </div>
-          `
-            : nothing
-        }
-      </div>
+      <li class="row group" @click=${() => this._toggleGroup(group.name)}>
+        <span class="caret">${expanded ? "▾" : "▸"}</span>
+        <span class="dot ${group.aggregateStatus}"></span>
+        <span class="name mono">${group.name}</span>
+        <span class="grow"></span>
+        <span class="dim">${group.entries.length}</span>
+      </li>
+      ${
+        expanded
+          ? repeat(
+              group.entries,
+              (e) => e.key,
+              (e) => html`
+                <li
+                  @click=${() => this._select({ name: group.name, key: e.key })}
+                  class="row entry ${this._selected?.name === group.name && this._selected.key === e.key ? "selected" : ""}"
+                >
+                  <span class="name mono">${e.key || "(root)"}</span>
+                  <span class="badge ${e.state.status}">${e.state.status}</span>
+                  ${e.state.isFetching ? html`<span class="badge fetching">fetching</span>` : nothing}
+                  <span class="grow"></span>
+                  <span class="time">${relativeTime(e.state.dataUpdatedAt)}</span>
+                </li>
+              `,
+            )
+          : nothing
+      }
     `;
   }
 
   private _renderDetail({ name, key }: Selection, qs: QueryState<unknown>) {
     return html`
-      <div class="flex flex-col gap-3">
-        <div class="flex items-start justify-between">
-          <div>
-            <div class="text-zinc-200 text-xs font-semibold break-all">${name}</div>
-            <div class="text-zinc-400 text-xs break-all">${key || "(root)"}</div>
-            <div class="flex items-center gap-2 mt-1">
-              <span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_STYLES[qs.status].pill}">${qs.status}</span>
-              ${qs.isFetching ? html`<span class="text-[10px] text-yellow-400 animate-pulse">fetching</span>` : nothing}
-            </div>
-          </div>
-          <button
-            @click=${() => this._invalidateGroup(name)}
-            class="px-2 py-1 text-[10px] font-medium rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-300 transition-colors cursor-pointer shrink-0"
-          >Invalidate</button>
-        </div>
+      <div class="insp-head">
+        <span class="label mono">${name}</span>
+        <span class="entry-key dim mono">${key || "(root)"}</span>
+        <span class="badge ${qs.status}">${qs.status}</span>
+        ${qs.isFetching ? html`<span class="badge fetching">fetching</span>` : nothing}
+        <span class="grow"></span>
+        <button class="invalidate" @click=${() => this._invalidateGroup(name)}>Invalidate</button>
+      </div>
 
-        <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          <span class="text-zinc-500">Updated</span>
-          <span class="text-zinc-300">${relativeTime(qs.dataUpdatedAt)}${qs.dataUpdatedAt ? html` <span class="text-zinc-600">(${absoluteTime(qs.dataUpdatedAt)})</span>` : nothing}</span>
-
+      <div class="insp-body">
+        <div class="facts">
+          <span class="dim">Updated</span>
+          <span>${relativeTime(qs.dataUpdatedAt)}${qs.dataUpdatedAt ? html` <span class="dim">(${absoluteTime(qs.dataUpdatedAt)})</span>` : nothing}</span>
           ${
             qs.error
               ? html`
-              <span class="text-zinc-500">Error</span>
-              <span class="text-red-400 break-all">${qs.error}</span>
+              <span class="dim">Error</span>
+              <span class="error-text mono">${qs.error}</span>
             `
               : nothing
           }
         </div>
 
-        <div>
-          <div class="text-zinc-500 text-[10px] uppercase tracking-wider mb-1">Data</div>
-          <pre class="bg-zinc-950 rounded p-3 text-xs text-zinc-300 overflow-auto max-h-[20vh] whitespace-pre-wrap break-all">${qs.data !== undefined ? JSON.stringify(qs.data, null, 2) : "undefined"}</pre>
-        </div>
+        <div class="section dim">Data</div>
+        ${
+          qs.data !== undefined
+            ? renderJsonTree(qs.data, this._toggled, 2, (k) => this._toggleNode(k))
+            : html`<div class="dim mono">undefined</div>`
+        }
       </div>
     `;
   }
+
+  static styles: CSSResultGroup = [
+    devtoolsTokens,
+    devtoolsControls,
+    jsonTreeStyles,
+    css`
+      :host { display: block; height: 100%; }
+      .panel { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
+
+      .toolbar {
+        display: flex; align-items: center; gap: 8px; padding: 5px 10px; min-height: 34px;
+        border-bottom: 1px solid var(--line); background: var(--bg2);
+      }
+      .heading { font-weight: 600; }
+
+      .body { flex: 1; display: grid; grid-template-columns: minmax(320px, 44%) 1fr; min-height: 0; }
+      .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; border-right: 1px solid var(--line); }
+      .row {
+        display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-left: 3px solid transparent;
+        border-bottom: 1px solid #ffffff08; cursor: pointer; white-space: nowrap;
+      }
+      .row:hover { background: var(--bg2); }
+      .row.selected { background: #7aa2f726; border-left-color: var(--accent); }
+      .row.entry { padding-left: 30px; }
+      .caret { width: 14px; color: var(--dim); text-align: center; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+      .dot.success { background: var(--green); }
+      .dot.loading { background: var(--amber); }
+      .dot.error { background: var(--red); }
+      .name { overflow: hidden; text-overflow: ellipsis; }
+      .time { color: var(--dim); font-size: 11px; flex-shrink: 0; }
+
+      .badge { font-size: 11px; padding: 0 7px; border-radius: 9px; }
+      .badge.success { color: var(--green); background: #9ece6a1a; }
+      .badge.loading { color: var(--amber); background: #e0af681f; }
+      .badge.error { color: var(--red); background: #f7768e22; }
+      .badge.fetching { color: var(--accent); background: #7aa2f71f; animation: pulse 1s infinite alternate; }
+      @keyframes pulse { from { opacity: .5; } to { opacity: 1; } }
+
+      .inspector { display: flex; flex-direction: column; min-height: 0; }
+      .insp-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+      .insp-head .label { font-weight: 600; }
+      .insp-body { flex: 1; overflow: auto; padding: 8px 10px; }
+      .facts { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 2px; margin-bottom: 12px; }
+      .error-text { color: var(--red); word-break: break-all; }
+      .section { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+      .empty { color: var(--dim); padding: 12px; }
+    `,
+  ];
 }
 
-customElements.define("query-devtools", QueryDevtools);
+if (!customElements.get("query-devtools")) customElements.define("query-devtools", QueryDevtools);
+
+/** Options for {@linkcode mountQueryDevtools}. */
+export interface QueryDevtoolsOptions {
+  /** The store handle whose state has a `queries` slice. */
+  readonly store: Store;
+}
+
+/**
+ * Mount the query cache as the "Queries" tab of the page's devtools frame,
+ * creating the frame if no devtool has yet. Returns the unmount.
+ */
+export const mountQueryDevtools = ({ store }: QueryDevtoolsOptions): (() => void) => {
+  const element = document.createElement("query-devtools");
+  element.store = store;
+  return mountDevtoolsTab({ id: "katha-query", title: "Queries", element, order: 10 });
+};
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "query-devtools": QueryDevtools;
+  }
+}

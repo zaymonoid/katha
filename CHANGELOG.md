@@ -4,6 +4,32 @@ All notable changes to katha are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and katha follows
 [Semantic Versioning](https://semver.org/) (pre-1.0, so minor versions may break).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking:** mutation action ids move under `katha/query/`: `katha/mutation/run`, `started`,
+  `success` and `error` are now `katha/query/mutation/run`, `started`, `success` and `error`, so
+  everything katha/query dispatches shares one prefix. Code using the exported `MutationActionId`
+  constants needs no change; code matching the strings, and saved devtools sessions or logs holding
+  the old ids, do.
+
+- **Breaking:** the devtools share one frame. `@zaymonoid/katha/devtools-shell` adds
+  `<katha-devtools-shell>`, a single trigger and docked, resizable, tabbed panel (Alt+Shift+D;
+  open state, tab, height and edge persist), and `mountDevtoolsTab`. `mountQueryDevtools({ store })`
+  and `mountStoreDevtools({ devtools, store })` mount each tool as a tab, creating the frame if
+  needed. `<query-devtools>` and `<katha-devtools>` are now content only: they lost their own
+  trigger buttons, `button-position` / `position` / `open` attributes, the
+  `--query-devtools-height` property and the `trigger` part, and fill their container.
+
+- `<query-devtools>` styles itself: it renders into a shadow root with its own CSS instead of
+  Tailwind classes in the light DOM, so it no longer needs the host page to load Tailwind (or scan
+  katha's sources). It looks the same. If you styled or queried its internals from outside, use the
+  new `panel` CSS part and `el.shadowRoot`.
+- `<query-devtools>` works when bundled: it declares its reactive properties with `static
+  properties` instead of decorators, which `deno bundle` / esbuild left in the output as syntax
+  browsers can't parse.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

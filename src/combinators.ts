@@ -12,8 +12,9 @@
  * the same operations. Keep their JSDoc in sync when editing.
  */
 
-import { type Duration, Effect, Fiber, PubSub, type Scope } from "effect";
-import { forkHandler } from "./defects.ts";
+import { type Cause, type Duration, Effect, Exit, Fiber, PubSub, type Scope } from "effect";
+import { forkHandler, isFailure } from "./defects.ts";
+import { CurrentHandlerTracer, type HandlerKind, withTrigger } from "./trace.ts";
 import type { Action, ActionOf, Process, StoreContext } from "./types.ts";
 
 const isOneOf = <A extends Action, K extends A["id"]>(ids: K[], action: A): boolean =>
@@ -40,6 +41,69 @@ const listen = <S, A extends Action, K extends A["id"], R>(
         }),
       ),
     );
+  });
+
+/**
+ * Fork `run` as the handler of `trigger`, isolated (see `forkHandler`), with
+ * `trigger` as its {@linkcode withTrigger} cause so every put it makes — in
+ * any fiber it forks — links back to it. With `delay`, wait that long first.
+ *
+ * When a handler tracer is installed (the debugger), report the run's
+ * lifecycle to it: `started` at fork — after the delay, for debounce — and
+ * `ended` from a fiber observer, which also sees a fiber interrupted before it
+ * ever ran. A delayed run interrupted while still waiting never started: its
+ * trigger is reported `dropped`. Without a tracer, the only cost is reading
+ * the reference.
+ */
+const forkTraced = <R>(
+  kind: HandlerKind,
+  trigger: Action,
+  run: () => Effect.Effect<void, never, R>,
+  delay?: Duration.Input,
+): Effect.Effect<Fiber.Fiber<void>, never, R | Scope.Scope> =>
+  Effect.gen(function* () {
+    const label = `${kind} handler for ${trigger.id} failed`;
+    const tracer = yield* CurrentHandlerTracer;
+    const delayed = (eff: Effect.Effect<void, never, R>) =>
+      delay === undefined ? eff : Effect.andThen(Effect.sleep(delay), eff);
+    // No debugger: nothing reads the trigger, so don't pay to provide it.
+    if (!tracer) return yield* forkHandler(label, () => delayed(Effect.suspend(run)));
+    const body = withTrigger(trigger)(Effect.suspend(run));
+
+    let id: number | undefined;
+    let failure: Cause.Cause<unknown> | undefined;
+    const start = () => {
+      id = tracer.nextId();
+      tracer.emit({ type: "started", id, kind, trigger });
+    };
+    const observed = body.pipe(
+      Effect.tapCause((cause) =>
+        Effect.sync(() => {
+          if (isFailure(cause)) failure = cause;
+        }),
+      ),
+    );
+    if (delay === undefined) start();
+    const fiber = yield* forkHandler(label, () =>
+      delay === undefined ? observed : delayed(Effect.andThen(Effect.sync(start), observed)),
+    );
+    fiber.addObserver((exit) => {
+      if (id === undefined) {
+        tracer.emit({ type: "dropped", id: tracer.nextId(), kind, trigger });
+        return;
+      }
+      if (Exit.isFailure(exit)) tracer.emit({ type: "ended", id, outcome: "interrupted" });
+      else if (failure) tracer.emit({ type: "ended", id, outcome: "failed", cause: failure });
+      else tracer.emit({ type: "ended", id, outcome: "completed" });
+    });
+    return fiber;
+  });
+
+/** Report a trigger the combinator chose not to handle. */
+const reportDropped = (kind: HandlerKind, trigger: Action): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const tracer = yield* CurrentHandlerTracer;
+    tracer?.emit({ type: "dropped", id: tracer.nextId(), kind, trigger });
   });
 
 /**
@@ -109,9 +173,7 @@ export function takeEvery<S, A extends Action, K extends A["id"], R>(
 ): Process<S, A, R> {
   return (ctx) =>
     listen(ctx, ids, (action, state) =>
-      Effect.asVoid(
-        forkHandler(`takeEvery handler for ${action.id} failed`, () => handler(action, ctx, state)),
-      ),
+      Effect.asVoid(forkTraced("takeEvery", action, () => handler(action, ctx, state))),
     );
 }
 
@@ -155,9 +217,7 @@ export function takeLatest<S, A extends Action, K extends A["id"], R>(
     return listen(ctx, ids, (action, state) =>
       Effect.gen(function* () {
         if (inflight) yield* Fiber.interrupt(inflight);
-        inflight = yield* forkHandler(`takeLatest handler for ${action.id} failed`, () =>
-          handler(action, ctx, state),
-        );
+        inflight = yield* forkTraced("takeLatest", action, () => handler(action, ctx, state));
       }),
     );
   };
@@ -202,10 +262,12 @@ export function takeLeading<S, A extends Action, K extends A["id"], R>(
     let inflight: Fiber.Fiber<void> | null = null;
     return listen(ctx, ids, (action, state) =>
       Effect.gen(function* () {
-        if (inflight && inflight.pollUnsafe() === undefined) return; // still running, skip
-        inflight = yield* forkHandler(`takeLeading handler for ${action.id} failed`, () =>
-          handler(action, ctx, state),
-        );
+        if (inflight && inflight.pollUnsafe() === undefined) {
+          // Still running: skip this trigger.
+          yield* reportDropped("takeLeading", action);
+          return;
+        }
+        inflight = yield* forkTraced("takeLeading", action, () => handler(action, ctx, state));
       }),
     );
   };
@@ -253,11 +315,11 @@ export function debounce<S, A extends Action, K extends A["id"], R>(
     return listen(ctx, ids, (action, state) =>
       Effect.gen(function* () {
         if (pending) yield* Fiber.interrupt(pending);
-        pending = yield* forkHandler(`debounce handler for ${action.id} failed`, () =>
-          Effect.andThen(
-            Effect.sleep(duration),
-            Effect.suspend(() => handler(action, ctx, state)),
-          ),
+        pending = yield* forkTraced(
+          "debounce",
+          action,
+          () => handler(action, ctx, state),
+          duration,
         );
       }),
     );
