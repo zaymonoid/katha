@@ -12,6 +12,7 @@
  * @module
  */
 
+import { Cause } from "effect";
 import type { Reducer } from "../reducer.ts";
 import type { HandlerEvent, HandlerKind, HandlerOutcome } from "../trace.ts";
 import type { Action } from "../types.ts";
@@ -70,6 +71,8 @@ export interface HandlerRun {
   /** Epoch ms. */
   readonly startedAt: number;
   readonly endedAt?: number;
+  /** Why a `failed` run failed, as raised. Render it with {@linkcode runError}. */
+  readonly cause?: Cause.Cause<unknown>;
 }
 
 export interface DevtoolsState<S, A extends Action> {
@@ -189,6 +192,10 @@ export const effectsOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: numb
 };
 
 /** Handler runs, oldest first. */
+/** Why a run failed, rendered as text (message and stack), or `undefined` if it didn't. */
+export const runError = (run: HandlerRun): string | undefined =>
+  run.cause === undefined ? undefined : Cause.pretty(run.cause);
+
 export const handlerRuns = <S, A extends Action>(h: DevtoolsState<S, A>): HandlerRun[] =>
   Object.values(h.handlers).sort((a, b) => a.id - b.id);
 
@@ -317,7 +324,15 @@ const reduceHandler = <S, A extends Action>(
     if (!run) return undefined;
     return {
       ...h,
-      handlers: { ...h.handlers, [run.id]: { ...run, status: event.outcome, endedAt: at } },
+      handlers: {
+        ...h.handlers,
+        [run.id]: {
+          ...run,
+          status: event.outcome,
+          endedAt: at,
+          ...(event.cause !== undefined && { cause: event.cause }),
+        },
+      },
     };
   }
   const triggerSeq = seqOfAction(h, event.trigger);

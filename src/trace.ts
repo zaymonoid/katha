@@ -14,7 +14,7 @@
  * @module
  */
 
-import { Context, Effect, type Exit, type Fiber } from "effect";
+import { type Cause, Context, Effect, type Exit, type Fiber } from "effect";
 import { PACKAGE_NAME } from "./package.ts";
 import type { Action } from "./types.ts";
 
@@ -57,7 +57,13 @@ export type HandlerEvent =
       /** What the run is for, when the kind and trigger don't say (`query:key`, a mutation's name). */
       readonly label?: string;
     }
-  | { readonly type: "ended"; readonly id: number; readonly outcome: HandlerOutcome }
+  | {
+      readonly type: "ended";
+      readonly id: number;
+      readonly outcome: HandlerOutcome;
+      /** Why a `failed` run failed: the raw cause, for a debugger to render (`Cause.pretty`). */
+      readonly cause?: Cause.Cause<unknown>;
+    }
   | {
       readonly type: "dropped";
       readonly id: number;

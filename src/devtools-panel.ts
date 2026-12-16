@@ -37,6 +37,7 @@ import {
   handlersOf,
   indexOfSeq,
   isTravelling,
+  runError,
   type Step,
   stateAtIndex,
   toSession,
@@ -731,7 +732,7 @@ export class KathaDevtools extends LitElement {
 
   private _renderBar(b: LaneBar, now: number, selectedSeq: number | null) {
     const r = b.run;
-    const label = `${runName(r)} ← ${r.trigger.id}${r.triggerSeq !== undefined ? ` #${r.triggerSeq}` : ""} — ${r.status} (${formatDuration(runDuration(r, now))})`;
+    const label = `${runName(r)} ← ${r.trigger.id}${r.triggerSeq !== undefined ? ` #${r.triggerSeq}` : ""} — ${r.status} (${formatDuration(runDuration(r, now))})${r.cause !== undefined ? `\n${runError(r)?.split("\n")[0]}` : ""}`;
     return html`<span
       class="bar ${r.status} ${r.triggerSeq === selectedSeq ? "sel" : ""}"
       style="left:${b.left * 100}%;width:max(3px, ${b.width * 100}%);top:${b.lane * 7 + 1}px"
@@ -753,7 +754,8 @@ export class KathaDevtools extends LitElement {
           <span class="status ${r.status}">${r.status}</span>
           <span class="grow"></span>
           <span class="time">${r.status === "dropped" ? "—" : formatDuration(runDuration(r, now))}</span>
-        </div>`,
+        </div>
+        ${r.cause !== undefined ? html`<pre class="run-error">${runError(r)}</pre>` : nothing}`,
       )}
     </div>`;
   }
@@ -765,6 +767,7 @@ export class KathaDevtools extends LitElement {
     css`
     :host { display: block; height: 100%; }
     .seq, .time, code, .diff, .trace { font-family: var(--mono); }
+    .run-error { margin: 2px 0 6px 22px; padding: 4px 8px; color: var(--red); background: #f7768e14; border-left: 2px solid var(--red); font: 11px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
     .dock { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
     .toolbar, .slider {

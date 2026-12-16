@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 
-import { assertEquals } from "@std/assert";
-import { Effect, Exit, Scope } from "effect";
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
+import { Cause, Effect, Exit, Scope } from "effect";
 import { combinators } from "../src/combinators.ts";
 import {
   type DevtoolsAction,
@@ -13,6 +13,7 @@ import {
   makeDevtools,
   makeDevtoolsReducer,
   makeDevtoolsState,
+  runError,
   withHandlerTracer,
 } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
@@ -235,6 +236,15 @@ Deno.test("debounce drops superseded triggers and links the put to the last", ()
     );
   }).pipe(Effect.scoped, Effect.runPromise));
 
+Deno.test("a handler that completes or is interrupted carries no cause", () =>
+  Effect.gen(function* () {
+    const { dbg, app } = yield* setup(takeEvery(["c"], () => Effect.void));
+    app.put({ id: "c" });
+    yield* settle(() => allSettled(dbg.getState(), 1));
+    const [run] = handlerRuns(dbg.getState());
+    assertEquals([run.status, run.cause, runError(run)], ["completed", undefined, undefined]);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
 Deno.test("a handler that fails is reported failed", () => {
   const logs = captureLogs();
   return Effect.gen(function* () {
@@ -245,6 +255,10 @@ Deno.test("a handler that fails is reported failed", () => {
       handlerRuns(dbg.getState()).map((x) => x.status),
       ["failed"],
     );
+    // The raw cause is kept on the run, and renders with its message.
+    const [run] = handlerRuns(dbg.getState());
+    assert(run.cause !== undefined && Cause.hasDies(run.cause));
+    assertStringIncludes(runError(run) ?? "", "kaboom");
     assertEquals(logs.matching("takeEvery handler for boom failed").length, 1);
   }).pipe(Effect.scoped, Effect.provide(logs.layer), Effect.runPromise);
 });

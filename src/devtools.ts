@@ -36,6 +36,7 @@ export {
   liveState,
   makeDevtoolsReducer,
   makeDevtoolsState,
+  runError,
   stateAtIndex,
   stateOfAction,
   toSession,

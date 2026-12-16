@@ -12,7 +12,7 @@
  * the same operations. Keep their JSDoc in sync when editing.
  */
 
-import { type Duration, Effect, Exit, Fiber, PubSub, type Scope } from "effect";
+import { type Cause, type Duration, Effect, Exit, Fiber, PubSub, type Scope } from "effect";
 import { forkHandler, isFailure } from "./defects.ts";
 import { CurrentHandlerTracer, type HandlerKind, withTrigger } from "./trace.ts";
 import type { Action, ActionOf, Process, StoreContext } from "./types.ts";
@@ -71,7 +71,7 @@ const forkTraced = <R>(
     const body = withTrigger(trigger)(Effect.suspend(run));
 
     let id: number | undefined;
-    let failed = false;
+    let failure: Cause.Cause<unknown> | undefined;
     const start = () => {
       id = tracer.nextId();
       tracer.emit({ type: "started", id, kind, trigger });
@@ -79,7 +79,7 @@ const forkTraced = <R>(
     const observed = body.pipe(
       Effect.tapCause((cause) =>
         Effect.sync(() => {
-          failed = isFailure(cause);
+          if (isFailure(cause)) failure = cause;
         }),
       ),
     );
@@ -92,8 +92,9 @@ const forkTraced = <R>(
         tracer.emit({ type: "dropped", id: tracer.nextId(), kind, trigger });
         return;
       }
-      const outcome = Exit.isFailure(exit) ? "interrupted" : failed ? "failed" : "completed";
-      tracer.emit({ type: "ended", id, outcome });
+      if (Exit.isFailure(exit)) tracer.emit({ type: "ended", id, outcome: "interrupted" });
+      else if (failure) tracer.emit({ type: "ended", id, outcome: "failed", cause: failure });
+      else tracer.emit({ type: "ended", id, outcome: "completed" });
     });
     return fiber;
   });
