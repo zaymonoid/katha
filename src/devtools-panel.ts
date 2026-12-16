@@ -61,6 +61,7 @@ import {
   parseSession,
   previewValue,
   reducePanel,
+  revealScroll,
   roleIn,
   runDuration,
   runName,
@@ -166,12 +167,38 @@ export class KathaDevtools extends LitElement {
     }
   }
 
-  /** While live and following, keep the newest step in view. */
+  /** The step the log last showed as selected, to scroll only when it changes. */
+  private _shownSeq: number | null | undefined;
+
+  /**
+   * While live and following, keep the newest step in view. Otherwise, when
+   * the selected step changes — the cursor moved, or a step was picked outside
+   * the log — scroll its row into view if it is off-screen.
+   */
   protected updated(): void {
     const h = this.devtools?.getState();
-    if (!h || isTravelling(h) || this._panelState.selected !== null) return;
-    const rows = this.renderRoot.querySelector(".rows");
-    if (rows) rows.scrollTop = rows.scrollHeight;
+    const rows = this.renderRoot.querySelector<HTMLElement>(".rows");
+    if (!h || !rows) return;
+    const ui = this._panelState;
+    const shown = ui.selected ?? h.steps[viewedIndex(h)]?.seq ?? null;
+    const changed = shown !== this._shownSeq;
+    this._shownSeq = shown;
+    if (!isTravelling(h) && ui.selected === null) {
+      rows.scrollTop = rows.scrollHeight;
+      return;
+    }
+    if (!changed || !ui.reveal || shown === null) return;
+    const row = rows.querySelector<HTMLElement>(`.row[data-seq="${shown}"]`);
+    if (!row) return;
+    const view = rows.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const to = revealScroll(
+      box.top - view.top + rows.scrollTop,
+      box.height,
+      rows.scrollTop,
+      rows.clientHeight,
+    );
+    if (to !== undefined) rows.scrollTop = to;
   }
 
   // -------------------------------------------------------------------------
@@ -444,7 +471,8 @@ export class KathaDevtools extends LitElement {
     return html`
       <li
         class="row ${role} ${s.kind} ${isCursor ? "cursor" : ""}"
-        @click=${() => this._ui({ id: "panel/selected", data: { seq: s.seq } })}
+        data-seq=${s.seq}
+        @click=${() => this._ui({ id: "panel/selected", data: { seq: s.seq, fromLog: true } })}
       >
         <span class="seq">#${s.seq}</span>
         <span class="label">${stepLabel(s)}</span>
@@ -644,7 +672,7 @@ export class KathaDevtools extends LitElement {
       class="bar ${r.status} ${r.triggerSeq === selectedSeq ? "sel" : ""}"
       style="left:${b.left * 100}%;width:max(3px, ${b.width * 100}%);top:${b.lane * 7 + 1}px"
       title=${label}
-      @click=${() => r.triggerSeq !== undefined && this._ui({ id: "panel/selected", data: { seq: r.triggerSeq } })}
+      @click=${() => r.triggerSeq !== undefined && this._travel({ id: "devtools/jumped", data: { seq: r.triggerSeq } })}
     ></span>`;
   }
 
