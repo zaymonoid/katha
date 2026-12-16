@@ -24,7 +24,7 @@
  */
 
 import { Effect, Fiber } from "effect";
-import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+import { type CSSResultGroup, css, html, LitElement, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import {
   type Change,
@@ -43,11 +43,11 @@ import {
   viewedIndex,
 } from "./devtools/history.ts";
 import { type DevtoolsHandle, type DispatchTarget, putUnchecked } from "./devtools/instrument.ts";
+import { jsonTreeStyles, renderJsonTree } from "./devtools/json-tree.ts";
 import {
   type ChainRole,
   chainOf,
   filterSteps,
-  flattenTree,
   formatDelta,
   formatDuration,
   type LaneBar,
@@ -68,10 +68,10 @@ import {
   stepLabel,
   type Tab,
   type TraceRow,
-  type TreeRow,
   timeWindow,
   traceTree,
 } from "./devtools/panel.ts";
+import { devtoolsControls, devtoolsTokens } from "./devtools/theme.ts";
 import { mountDevtoolsTab } from "./devtools-shell.ts";
 import { makeStore } from "./makeStore.ts";
 import { createStoreRef } from "./ref.ts";
@@ -551,25 +551,9 @@ export class KathaDevtools extends LitElement {
   }
 
   private _renderTree(value: unknown, toggled: ReadonlySet<string>, autoDepth: number) {
-    return html`<div class="tree mono">
-      ${repeat(
-        flattenTree(value, toggled, autoDepth),
-        (r) => r.key,
-        (r) => this._renderTreeRow(r),
-      )}
-    </div>`;
-  }
-
-  private _renderTreeRow(r: TreeRow) {
-    return html`<div class="node" style="padding-left:${r.depth * 14 + 4}px">
-      ${
-        r.expandable && r.depth > 0
-          ? html`<button class="caret" @click=${() => this._ui({ id: "panel/nodeToggled", data: { key: r.key } })}>${r.expanded ? "▾" : "▸"}</button>`
-          : html`<span class="caret"></span>`
-      }
-      ${r.name !== null ? html`<span class="key">${r.name}</span><span class="dim">: </span>` : nothing}
-      <span class="v ${r.kind}">${r.expanded ? (r.kind === "array" ? `Array(${r.preview.slice(6, -1)})` : "{…}") : r.preview}</span>
-    </div>`;
+    return renderJsonTree(value, toggled, autoDepth, (key) =>
+      this._ui({ id: "panel/nodeToggled", data: { key } }),
+    );
   }
 
   private _renderDiff(changes: readonly Change[]) {
@@ -666,41 +650,13 @@ export class KathaDevtools extends LitElement {
     </div>`;
   }
 
-  static styles = css`
-    :host {
-      --bg: #16181d;
-      --bg2: #1d2027;
-      --bg3: #262a33;
-      --line: #2f3440;
-      --fg: #d7dae0;
-      --dim: #7d8590;
-      --accent: #7aa2f7;
-      --green: #9ece6a;
-      --red: #f7768e;
-      --amber: #e0af68;
-      --purple: #bb9af7;
-      --cyan: #7dcfff;
-      display: block; height: 100%;
-      font: 12px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      color: var(--fg);
-    }
-    * { box-sizing: border-box; }
-    .mono, .seq, .time, code, .tree, .diff, .trace { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-    .dim { color: var(--dim); }
-    .grow { flex: 1; }
-    button, .btn {
-      font: inherit; color: var(--fg); background: var(--bg3); border: 1px solid var(--line);
-      border-radius: 4px; padding: 2px 8px; cursor: pointer; white-space: nowrap;
-    }
-    button:hover:not(:disabled), .btn:hover { border-color: var(--accent); }
-    button:disabled { opacity: .4; cursor: default; }
-    button.primary { background: #2b3a5c; border-color: #3d5287; }
-    input, select, textarea {
-      font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
-      border-radius: 4px; padding: 3px 6px;
-    }
-    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
-
+  static styles: CSSResultGroup = [
+    devtoolsTokens,
+    devtoolsControls,
+    jsonTreeStyles,
+    css`
+    :host { display: block; height: 100%; }
+    .seq, .time, code, .diff, .trace { font-family: var(--mono); }
 
     .dock { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
     .toolbar, .slider {
@@ -770,14 +726,6 @@ export class KathaDevtools extends LitElement {
     .note { color: var(--dim); margin-bottom: 6px; }
     .empty { color: var(--dim); padding: 12px; }
 
-    .node { display: flex; align-items: baseline; gap: 2px; white-space: nowrap; line-height: 1.6; }
-    .caret { width: 14px; border: none; background: none; padding: 0; color: var(--dim); display: inline-block; text-align: center; }
-    .key { color: var(--cyan); }
-    .v.string { color: var(--green); }
-    .v.number { color: var(--amber); }
-    .v.boolean, .v.null { color: var(--purple); }
-    .v.object, .v.array { color: var(--dim); }
-
     .change { display: flex; align-items: baseline; gap: 8px; padding: 2px 6px; border-left: 3px solid; margin-bottom: 2px; white-space: nowrap; }
     .change.added { border-color: var(--green); background: #9ece6a10; }
     .change.removed { border-color: var(--red); background: #f7768e10; }
@@ -815,7 +763,8 @@ export class KathaDevtools extends LitElement {
     .handler { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-bottom: 1px solid #ffffff08; }
     .handler .kind { font-family: ui-monospace, Menlo, monospace; }
     .handler .label { font-family: ui-monospace, Menlo, monospace; color: var(--dim); }
-  `;
+  `,
+  ];
 }
 
 if (!customElements.get("katha-devtools")) customElements.define("katha-devtools", KathaDevtools);
