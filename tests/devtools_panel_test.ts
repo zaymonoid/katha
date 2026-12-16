@@ -33,6 +33,7 @@ import {
   playbackTick,
   previewValue,
   reducePanel,
+  revealScroll,
   roleIn,
   runDuration,
   runName,
@@ -213,6 +214,36 @@ Deno.test("reducePanel", () => {
   assertEquals(go(t, { id: "panel/openSet", data: { open: false } }).playing, false);
   assertEquals(reducePanel(t, { id: "panel/openSet", data: { open: true } }), undefined);
   assertEquals(reducePanel(t, { id: "panel/playSet", data: { playing: true } }), undefined);
+});
+
+Deno.test("reducePanel: picking a row in the log keeps the log's scroll, anything else reveals", () => {
+  const s = makePanelState();
+  assertEquals(s.reveal, true);
+  const picked = reducePanel(s, { id: "panel/selected", data: { seq: 2, fromLog: true } });
+  assertEquals([picked?.selected, picked?.reveal], [2, false]);
+  // Same step, picked elsewhere (a cause link, the trace): now reveal it.
+  const elsewhere = reducePanel(picked as PanelState, { id: "panel/selected", data: { seq: 2 } });
+  assertEquals([elsewhere?.selected, elsewhere?.reveal], [2, true]);
+  // Moving the cursor (selection back to following) reveals.
+  const travel = reducePanel(picked as PanelState, { id: "panel/selected", data: { seq: null } });
+  assertEquals([travel?.selected, travel?.reveal], [null, true]);
+  const play = reducePanel(picked as PanelState, { id: "panel/playSet", data: { playing: true } });
+  assertEquals([play?.selected, play?.reveal], [null, true]);
+});
+
+Deno.test("revealScroll scrolls only when the row is not fully in view", () => {
+  // View shows content 100..200.
+  assertEquals(revealScroll(120, 20, 100, 100), undefined);
+  assertEquals(revealScroll(100, 20, 100, 100), undefined);
+  assertEquals(revealScroll(180, 20, 100, 100), undefined);
+  // Above: its top lands at the view's top.
+  assertEquals(revealScroll(40, 20, 100, 100), 40);
+  assertEquals(revealScroll(90, 20, 100, 100), 90);
+  // Below: its bottom lands at the view's bottom.
+  assertEquals(revealScroll(190, 20, 100, 100), 110);
+  assertEquals(revealScroll(500, 20, 100, 100), 420);
+  // Taller than the view: its top.
+  assertEquals(revealScroll(300, 150, 100, 100), 300);
 });
 
 Deno.test("the playback process steps the debugger to live, then stops", () =>

@@ -232,6 +232,28 @@ export const timeWindow = <S, A extends Action>(
 };
 
 // ---------------------------------------------------------------------------
+// The log's scroll
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a scroll container must scroll to bring a row fully into view, or
+ * `undefined` when the row is already fully visible. Row and view are given
+ * in the container's content coordinates (`offsetTop`, `scrollTop`); the row
+ * moves the least distance, landing at the nearest edge.
+ */
+export const revealScroll = (
+  rowTop: number,
+  rowHeight: number,
+  viewTop: number,
+  viewHeight: number,
+): number | undefined =>
+  rowTop < viewTop
+    ? rowTop
+    : rowTop + rowHeight > viewTop + viewHeight
+      ? Math.min(rowTop, rowTop + rowHeight - viewHeight)
+      : undefined;
+
+// ---------------------------------------------------------------------------
 // Value trees
 // ---------------------------------------------------------------------------
 
@@ -392,6 +414,11 @@ export interface PanelState {
   readonly open: boolean;
   /** Step being inspected; `null` follows the debugger's cursor. */
   readonly selected: number | null;
+  /**
+   * Whether the log scrolls the inspected step into view when it changes.
+   * Off after picking a row in the log itself, so the list doesn't jump.
+   */
+  readonly reveal: boolean;
   readonly filter: string;
   /** Labels hidden from the log. */
   readonly hidden: readonly string[];
@@ -408,6 +435,7 @@ export interface PanelState {
 export const makePanelState = (open = false): PanelState => ({
   open,
   selected: null,
+  reveal: true,
   filter: "",
   hidden: [],
   tab: "action",
@@ -420,7 +448,11 @@ export const makePanelState = (open = false): PanelState => ({
 
 export type PanelAction =
   | { readonly id: "panel/openSet"; readonly data: { readonly open: boolean } }
-  | { readonly id: "panel/selected"; readonly data: { readonly seq: number | null } }
+  | {
+      readonly id: "panel/selected";
+      /** `fromLog`: picked from the log's own rows, so the log keeps its scroll. */
+      readonly data: { readonly seq: number | null; readonly fromLog?: boolean };
+    }
   | { readonly id: "panel/filterSet"; readonly data: { readonly text: string } }
   | { readonly id: "panel/labelToggled"; readonly data: { readonly label: string } }
   | { readonly id: "panel/tabSet"; readonly data: { readonly tab: Tab } }
@@ -440,8 +472,12 @@ export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefin
       return s.open === a.data.open
         ? undefined
         : { ...s, open: a.data.open, playing: a.data.open && s.playing };
-    case "panel/selected":
-      return s.selected === a.data.seq ? undefined : { ...s, selected: a.data.seq };
+    case "panel/selected": {
+      const reveal = !a.data.fromLog;
+      return s.selected === a.data.seq && s.reveal === reveal
+        ? undefined
+        : { ...s, selected: a.data.seq, reveal };
+    }
     case "panel/filterSet":
       return { ...s, filter: a.data.text };
     case "panel/labelToggled":
@@ -454,7 +490,9 @@ export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefin
       // Playing follows the cursor, so drop any pinned selection.
       return s.playing === a.data.playing
         ? undefined
-        : { ...s, playing: a.data.playing, selected: a.data.playing ? null : s.selected };
+        : a.data.playing
+          ? { ...s, playing: true, selected: null, reveal: true }
+          : { ...s, playing: false };
     case "panel/speedSet":
       return { ...s, speed: Math.max(50, a.data.ms) };
     case "panel/dispatchTextSet":
