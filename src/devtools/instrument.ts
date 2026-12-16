@@ -286,16 +286,24 @@ const syncStore = <S, A extends Action>(
   Effect.gen(function* () {
     const queue = yield* PubSub.subscribe(dctx.transitions);
     let shownTravelling = false;
+    let previous = yield* dctx.select();
     yield* Effect.forkScoped(
       Effect.forever(
         Effect.gen(function* () {
           const { action, state } = yield* PubSub.take(queue);
+          const before = previous;
+          previous = state;
           // A recording follows the store rather than leading it: the store
           // may already be past the state it carries, and while travelling
           // the store's reducer holds it anyway.
           if (action.id === "devtools/recorded") return;
           const wanted = visibleState(state);
           const travelling = isTravelling(state);
+          // Nor does anything that leaves the shown state alone (a handler
+          // event): the store may be past the debugger's live state, its
+          // latest transitions not yet recorded, and overriding it with that
+          // live state would take them back.
+          if (wanted === visibleState(before) && travelling === isTravelling(before)) return;
           // Going live onto the state already shown (a commit at the cursor)
           // still needs an override, to release the hold.
           if (wanted === (yield* target.select()) && travelling === shownTravelling) return;
