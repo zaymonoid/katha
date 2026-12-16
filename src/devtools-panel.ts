@@ -744,7 +744,7 @@ export class KathaDevtools extends LitElement {
     .pos { font-family: ui-monospace, Menlo, monospace; color: var(--dim); min-width: 64px; text-align: right; }
 
     .error { background: #f7768e22; color: var(--red); padding: 4px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
-    .body { flex: 1; display: grid; grid-template-columns: minmax(320px, 44%) 1fr; min-height: 0; }
+    .body { flex: 1; display: grid; grid-template-columns: minmax(320px, 44%) minmax(0, 1fr); min-height: 0; }
     .log { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
     .filters { padding: 6px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
     .filters input { width: 100%; }
