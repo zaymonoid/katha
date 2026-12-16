@@ -4,6 +4,26 @@ All notable changes to katha are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and katha follows
 [Semantic Versioning](https://semver.org/) (pre-1.0, so minor versions may break).
 
+## [Unreleased]
+
+### Changed
+
+- `<query-devtools>` styles itself: it renders into a shadow root with its own CSS instead of
+  Tailwind classes in the light DOM, so it no longer needs the host page to load Tailwind (or scan
+  katha's sources). It looks the same. If you styled or queried its internals from outside, use the
+  new `trigger` / `panel` CSS parts and `el.shadowRoot`. Its trigger and panel now sit at
+  `z-index` 2147483001 / 2147483000 (was 50 / 40), above app UI.
+- `<query-devtools>` works when bundled: it declares its reactive properties with `static
+  properties` instead of decorators, which `deno bundle` / esbuild left in the output as syntax
+  browsers can't parse.
+
+### Added
+
+- `<query-devtools>` placement: `button-position` (`bottom-right` by default, `bottom-left`,
+  `top-right`, `top-left`) and `position` (the panel's dock, `bottom` by default, or `top`), as
+  attributes or properties. A top toggle moves just below an open top-docked panel. The panel height
+  is the `--query-devtools-height` custom property (default `40vh`).
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

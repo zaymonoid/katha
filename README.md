@@ -725,7 +725,13 @@ import "@zaymonoid/katha/query-devtools";
 <query-devtools .store="${store.handle}"></query-devtools>
 ```
 
-Implemented in Lit and available as a standard web component — drop it into any framework! Renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls.
+Implemented in Lit and available as a standard web component — drop it into any framework! Renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls. It brings its own styles (shadow DOM), so the page needs no CSS framework.
+
+Place it with `button-position` (`bottom-right` by default, `bottom-left`, `top-right`, `top-left`) and `position` (where the panel docks: `bottom` by default, or `top`); set the panel height with the `--query-devtools-height` custom property. Next to `<katha-devtools>`, which docks at the bottom, dock it at the top:
+
+```html
+<query-devtools button-position="top-left" position="top" .store="${store.handle}"></query-devtools>
+```
 
 ![Query devtools panel](docs/query-devtools.png)
 

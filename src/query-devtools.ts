@@ -7,8 +7,16 @@
  * @module
  */
 
-import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
-import { property, state } from "lit/decorators.js";
+import {
+  type CSSResult,
+  css,
+  html,
+  LitElement,
+  nothing,
+  type PropertyDeclarations,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import {
   invalidateQuery,
@@ -69,20 +77,6 @@ function groupQueries(cache: Cache): QueryGroup[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-const STATUS_STYLES = {
-  success: {
-    dot: "bg-emerald-500",
-    ring: "ring-emerald-500/50",
-    pill: "bg-emerald-500/20 text-emerald-400",
-  },
-  loading: {
-    dot: "bg-yellow-500",
-    ring: "ring-yellow-500/50",
-    pill: "bg-yellow-500/20 text-yellow-400",
-  },
-  error: { dot: "bg-red-500", ring: "ring-red-500/50", pill: "bg-red-500/20 text-red-400" },
-} as const;
-
 /**
  * Minimal English-only relative time formatter.
  * Covers the same buckets as date-fns `formatDistanceToNow` for devtools use.
@@ -136,32 +130,89 @@ function absoluteTime(ts: number | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
+// Placement
+// ---------------------------------------------------------------------------
+
+/** Corner of the viewport the toggle button sits in. */
+export type QueryDevtoolsButtonPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+
+/** Viewport edge the open panel docks to. */
+export type QueryDevtoolsPosition = "bottom" | "top";
+
+const BUTTON_POSITIONS: readonly QueryDevtoolsButtonPosition[] = [
+  "bottom-right",
+  "bottom-left",
+  "top-right",
+  "top-left",
+];
+const POSITIONS: readonly QueryDevtoolsPosition[] = ["bottom", "top"];
+
+/** `value` if it is one of `allowed`, otherwise `fallback`. */
+const oneOf = <T extends string>(allowed: readonly T[], value: unknown, fallback: T): T =>
+  allowed.includes(value as T) ? (value as T) : fallback;
+
+// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
 /**
  * Lit custom element (`<query-devtools>`) that renders an interactive panel
  * for inspecting and invalidating cached queries at runtime.
+ *
+ * Self-contained: renders into its own shadow root with its own styles, so
+ * the host page needs no CSS framework. Placement:
+ *
+ * - `button-position` (`buttonPosition`): the toggle's corner,
+ *   `bottom-right` (default), `bottom-left`, `top-right` or `top-left`;
+ * - `position`: the edge the panel docks to, `bottom` (default) or `top`.
+ *
+ * ```html
+ * <query-devtools button-position="bottom-left" position="top"></query-devtools>
+ * ```
+ *
+ * While a top-docked panel is open, a top-corner toggle moves just below it,
+ * so it doesn't cover the panel's header.
+ *
+ * Styling hooks: the `--query-devtools-height` custom property (panel height,
+ * default `40vh`), and the `trigger` and `panel` CSS parts.
  */
 export class QueryDevtools extends LitElement {
-  createRenderRoot(): this {
-    return this;
+  // `static properties` with `declare`d fields rather than decorators, so the
+  // module runs as bundled (decorators survive `deno bundle` / esbuild as-is)
+  // and class fields don't shadow Lit's reactive accessors.
+  static properties: PropertyDeclarations = {
+    store: { attribute: false },
+    buttonPosition: { attribute: "button-position", reflect: true },
+    position: { reflect: true },
+    _open: { state: true },
+    _selected: { state: true },
+    _expandedGroups: { state: true },
+    _cache: { state: true },
+  };
+
+  /** The store handle whose state has a `queries` slice. */
+  declare store: Store | undefined;
+
+  /** Corner of the viewport the toggle button sits in. Default `bottom-right`. */
+  declare buttonPosition: QueryDevtoolsButtonPosition;
+
+  /** Viewport edge the open panel docks to. Default `bottom`. */
+  declare position: QueryDevtoolsPosition;
+
+  declare private _open: boolean;
+  declare private _selected: Selection | null;
+  declare private _expandedGroups: Set<string>;
+  declare private _cache: Cache;
+
+  constructor() {
+    super();
+    this.buttonPosition = "bottom-right";
+    this.position = "bottom";
+    this._open = false;
+    this._selected = null;
+    this._expandedGroups = new Set();
+    this._cache = {};
   }
-
-  @property({ attribute: false })
-  accessor store: Store | undefined;
-
-  @state()
-  private accessor _open = false;
-
-  @state()
-  private accessor _selected: Selection | null = null;
-
-  @state()
-  private accessor _expandedGroups: Set<string> = new Set();
-
-  @state()
-  private accessor _cache: Cache = {};
 
   private _unsubscribe: (() => void) | undefined;
   private _refreshInterval: ReturnType<typeof setInterval> | undefined;
@@ -250,20 +301,24 @@ export class QueryDevtools extends LitElement {
   }
 
   private _renderTrigger(count: number, status: QueryStatus) {
+    const corner = oneOf(BUTTON_POSITIONS, this.buttonPosition, "bottom-right");
+    const edge = oneOf(POSITIONS, this.position, "bottom");
+    const overPanel = this._open && edge === "top" && corner.startsWith("top");
     return html`
       <button
         @click=${this._togglePanel}
-        class="fixed bottom-4 right-4 z-50 w-10 h-10 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center shadow-lg ring-2 ${STATUS_STYLES[status].ring} hover:bg-zinc-700 transition-colors cursor-pointer"
+        part="trigger"
+        class="trigger ${corner} ${status} ${overPanel ? "over-panel" : ""}"
         title="Query Devtools"
         aria-label="Toggle query devtools panel"
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-zinc-300">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <ellipse cx="12" cy="12" rx="10" ry="4"/>
           <path d="M2 12v4c0 2.2 4.5 4 10 4s10-1.8 10-4v-4"/>
           <path d="M2 8v4c0 2.2 4.5 4 10 4s10-1.8 10-4V8"/>
           <ellipse cx="12" cy="8" rx="10" ry="4"/>
         </svg>
-        ${count > 0 ? html`<span class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-zinc-600 text-[10px] font-bold text-zinc-200 px-1">${count}</span>` : nothing}
+        ${count > 0 ? html`<span class="count">${count}</span>` : nothing}
       </button>
     `;
   }
@@ -271,25 +326,23 @@ export class QueryDevtools extends LitElement {
   private _renderPanel() {
     const groups = groupQueries(this._cache);
     const selectedEntry = this._selected ? entryAt(this._cache, this._selected) : undefined;
+    const edge = oneOf(POSITIONS, this.position, "bottom");
 
     return html`
-      <div class="fixed bottom-0 left-0 right-0 z-40 h-[40vh] bg-zinc-900 border-t border-zinc-700 flex flex-col text-sm font-mono">
-        <!-- Header -->
-        <div class="flex items-center justify-between px-4 py-2 border-b border-zinc-700 shrink-0">
-          <div class="flex items-center gap-2">
-            <span class="text-zinc-200 font-semibold text-xs uppercase tracking-wider">Query Cache</span>
-            <span class="text-zinc-500 text-xs">(${allEntries(this._cache).length})</span>
+      <div part="panel" class="panel ${edge}">
+        <div class="header">
+          <div class="title">
+            <span class="heading">Query Cache</span>
+            <span class="muted">(${allEntries(this._cache).length})</span>
           </div>
-          <button @click=${this._togglePanel} class="text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer text-lg leading-none" aria-label="Close devtools panel">&times;</button>
+          <button @click=${this._togglePanel} class="close" aria-label="Close devtools panel">&times;</button>
         </div>
 
-        <!-- Body -->
-        <div class="flex flex-1 overflow-hidden">
-          <!-- Query list -->
-          <div class="w-[40%] border-r border-zinc-700 overflow-y-auto">
+        <div class="body">
+          <div class="list">
             ${
               groups.length === 0
-                ? html`<div class="p-4 text-zinc-500 text-xs">No queries in cache</div>`
+                ? html`<div class="empty">No queries in cache</div>`
                 : repeat(
                     groups,
                     (g) => g.name,
@@ -298,12 +351,11 @@ export class QueryDevtools extends LitElement {
             }
           </div>
 
-          <!-- Detail -->
-          <div class="w-[60%] overflow-y-auto p-4">
+          <div class="detail">
             ${
               selectedEntry && this._selected
                 ? this._renderDetail(this._selected, selectedEntry)
-                : html`<div class="text-zinc-500 text-xs">Select a query to inspect</div>`
+                : html`<div class="hint">Select a query to inspect</div>`
             }
           </div>
         </div>
@@ -315,32 +367,29 @@ export class QueryDevtools extends LitElement {
     const expanded = this._expandedGroups.has(group.name);
 
     return html`
-      <div class="border-b border-zinc-800">
-        <button
-          @click=${() => this._toggleGroup(group.name)}
-          class="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-zinc-800 transition-colors cursor-pointer text-left"
-        >
-          <span class="text-zinc-500 text-[10px]">${expanded ? "▼" : "▶"}</span>
-          <span class="w-2 h-2 rounded-full shrink-0 ${STATUS_STYLES[group.aggregateStatus].dot}"></span>
-          <span class="text-zinc-300 text-xs truncate">${group.name}</span>
-          <span class="text-zinc-600 text-[10px] ml-auto">${group.entries.length}</span>
+      <div class="group">
+        <button @click=${() => this._toggleGroup(group.name)} class="group-row">
+          <span class="caret">${expanded ? "▼" : "▶"}</span>
+          <span class="dot ${group.aggregateStatus}"></span>
+          <span class="name">${group.name}</span>
+          <span class="n">${group.entries.length}</span>
         </button>
         ${
           expanded
             ? html`
-            <div class="pl-4">
+            <div class="entries">
               ${repeat(
                 group.entries,
                 (e) => e.key,
                 (e) => html`
                   <button
                     @click=${() => this._select({ name: group.name, key: e.key })}
-                    class="w-full flex items-center gap-2 px-3 py-1 hover:bg-zinc-800/50 transition-colors cursor-pointer text-left ${this._selected?.name === group.name && this._selected.key === e.key ? "bg-zinc-800" : ""}"
+                    class="entry ${this._selected?.name === group.name && this._selected.key === e.key ? "selected" : ""}"
                   >
-                    <span class="text-zinc-400 text-xs truncate flex-1">${e.key || "(root)"}</span>
-                    <span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_STYLES[e.state.status].pill}">${e.state.status}</span>
-                    ${e.state.isFetching ? html`<span class="text-[10px] text-yellow-400 animate-pulse">⟳</span>` : nothing}
-                    <span class="text-zinc-600 text-[10px] shrink-0">${relativeTime(e.state.dataUpdatedAt)}</span>
+                    <span class="key">${e.key || "(root)"}</span>
+                    <span class="pill ${e.state.status}">${e.state.status}</span>
+                    ${e.state.isFetching ? html`<span class="fetching">⟳</span>` : nothing}
+                    <span class="ago">${relativeTime(e.state.dataUpdatedAt)}</span>
                   </button>
                 `,
               )}
@@ -354,43 +403,166 @@ export class QueryDevtools extends LitElement {
 
   private _renderDetail({ name, key }: Selection, qs: QueryState<unknown>) {
     return html`
-      <div class="flex flex-col gap-3">
-        <div class="flex items-start justify-between">
+      <div class="stack">
+        <div class="detail-head">
           <div>
-            <div class="text-zinc-200 text-xs font-semibold break-all">${name}</div>
-            <div class="text-zinc-400 text-xs break-all">${key || "(root)"}</div>
-            <div class="flex items-center gap-2 mt-1">
-              <span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_STYLES[qs.status].pill}">${qs.status}</span>
-              ${qs.isFetching ? html`<span class="text-[10px] text-yellow-400 animate-pulse">fetching</span>` : nothing}
+            <div class="detail-name">${name}</div>
+            <div class="detail-key">${key || "(root)"}</div>
+            <div class="badges">
+              <span class="pill ${qs.status}">${qs.status}</span>
+              ${qs.isFetching ? html`<span class="fetching">fetching</span>` : nothing}
             </div>
           </div>
-          <button
-            @click=${() => this._invalidateGroup(name)}
-            class="px-2 py-1 text-[10px] font-medium rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-300 transition-colors cursor-pointer shrink-0"
-          >Invalidate</button>
+          <button @click=${() => this._invalidateGroup(name)} class="invalidate">Invalidate</button>
         </div>
 
-        <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          <span class="text-zinc-500">Updated</span>
-          <span class="text-zinc-300">${relativeTime(qs.dataUpdatedAt)}${qs.dataUpdatedAt ? html` <span class="text-zinc-600">(${absoluteTime(qs.dataUpdatedAt)})</span>` : nothing}</span>
+        <div class="facts">
+          <span class="muted">Updated</span>
+          <span class="value">${relativeTime(qs.dataUpdatedAt)}${qs.dataUpdatedAt ? html` <span class="faint">(${absoluteTime(qs.dataUpdatedAt)})</span>` : nothing}</span>
 
           ${
             qs.error
               ? html`
-              <span class="text-zinc-500">Error</span>
-              <span class="text-red-400 break-all">${qs.error}</span>
+              <span class="muted">Error</span>
+              <span class="error-text">${qs.error}</span>
             `
               : nothing
           }
         </div>
 
         <div>
-          <div class="text-zinc-500 text-[10px] uppercase tracking-wider mb-1">Data</div>
-          <pre class="bg-zinc-950 rounded p-3 text-xs text-zinc-300 overflow-auto max-h-[20vh] whitespace-pre-wrap break-all">${qs.data !== undefined ? JSON.stringify(qs.data, null, 2) : "undefined"}</pre>
+          <div class="label">Data</div>
+          <pre class="data">${qs.data !== undefined ? JSON.stringify(qs.data, null, 2) : "undefined"}</pre>
         </div>
       </div>
     `;
   }
+
+  // Tailwind's zinc / emerald / yellow / red palette, so the panel looks as it
+  // did when it was styled with Tailwind classes, without the host loading it.
+  static styles: CSSResult = css`
+    :host {
+      --zinc-300: #d4d4d8;
+      --zinc-400: #a1a1aa;
+      --zinc-500: #71717a;
+      --zinc-600: #52525b;
+      --zinc-700: #3f3f46;
+      --zinc-800: #27272a;
+      --zinc-900: #18181b;
+      --zinc-950: #09090b;
+      --success: #10b981;
+      --success-fg: #34d399;
+      --loading: #eab308;
+      --loading-fg: #facc15;
+      --error: #ef4444;
+      --error-fg: #f87171;
+      --query-devtools-height: 40vh;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    * { box-sizing: border-box; }
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+
+    .trigger {
+      position: fixed; z-index: 2147483001; width: 40px; height: 40px; border-radius: 9999px;
+      background: var(--zinc-800); border: 1px solid var(--zinc-700); color: var(--zinc-300);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1), 0 0 0 2px var(--ring);
+      transition: background-color .15s;
+    }
+    .trigger:hover { background: var(--zinc-700); }
+    .trigger.success { --ring: rgb(16 185 129 / .5); }
+    .trigger.loading { --ring: rgb(234 179 8 / .5); }
+    .trigger.error { --ring: rgb(239 68 68 / .5); }
+    .trigger.bottom-right { bottom: 16px; right: 16px; }
+    .trigger.bottom-left { bottom: 16px; left: 16px; }
+    .trigger.top-right { top: 16px; right: 16px; }
+    .trigger.top-left { top: 16px; left: 16px; }
+    /* Over an open top-docked panel a top trigger would cover its header:
+       it moves to just below the panel instead. */
+    .trigger.top-left.over-panel, .trigger.top-right.over-panel { top: calc(var(--query-devtools-height) + 16px); }
+    .count {
+      position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px;
+      display: flex; align-items: center; justify-content: center; border-radius: 9999px;
+      background: var(--zinc-600); color: #e4e4e7; font-size: 10px; font-weight: 700; line-height: 1;
+    }
+
+    .panel {
+      position: fixed; left: 0; right: 0; z-index: 2147483000; height: var(--query-devtools-height);
+      background: var(--zinc-900); display: flex; flex-direction: column;
+      font: 14px/20px var(--mono); color: var(--zinc-300);
+    }
+    .panel.bottom { bottom: 0; border-top: 1px solid var(--zinc-700); }
+    .panel.top { top: 0; border-bottom: 1px solid var(--zinc-700); }
+
+    .header {
+      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+      padding: 8px 16px; border-bottom: 1px solid var(--zinc-700);
+    }
+    .title { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
+    .heading { color: #e4e4e7; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+    .close { color: var(--zinc-500); font-size: 18px; line-height: 1; transition: color .15s; }
+    .close:hover { color: var(--zinc-300); }
+
+    .body { display: flex; flex: 1; overflow: hidden; }
+    .list { width: 40%; border-right: 1px solid var(--zinc-700); overflow-y: auto; }
+    .detail { width: 60%; overflow-y: auto; padding: 16px; }
+    .empty { padding: 16px; color: var(--zinc-500); font-size: 12px; line-height: 16px; }
+    .hint { color: var(--zinc-500); font-size: 12px; line-height: 16px; }
+
+    .group { border-bottom: 1px solid var(--zinc-800); }
+    .group-row, .entry { width: 100%; display: flex; align-items: center; gap: 8px; transition: background-color .15s; }
+    .group-row { padding: 6px 12px; }
+    .group-row:hover, .entry.selected { background: var(--zinc-800); }
+    .entries { padding-left: 16px; }
+    .entry { padding: 4px 12px; }
+    .entry:hover { background: rgb(39 39 42 / .5); }
+    .caret { color: var(--zinc-500); font-size: 10px; }
+    .dot { width: 8px; height: 8px; border-radius: 9999px; flex-shrink: 0; }
+    .dot.success { background: var(--success); }
+    .dot.loading { background: var(--loading); }
+    .dot.error { background: var(--error); }
+    .name, .key { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .name { color: var(--zinc-300); }
+    .key { color: var(--zinc-400); flex: 1; }
+    .n { color: var(--zinc-600); font-size: 10px; margin-left: auto; }
+    .ago { color: var(--zinc-600); font-size: 10px; flex-shrink: 0; }
+
+    .pill { padding: 2px 6px; border-radius: 4px; font-size: 10px; line-height: 14px; font-weight: 500; }
+    .pill.success { background: rgb(16 185 129 / .2); color: var(--success-fg); }
+    .pill.loading { background: rgb(234 179 8 / .2); color: var(--loading-fg); }
+    .pill.error { background: rgb(239 68 68 / .2); color: var(--error-fg); }
+    .fetching { font-size: 10px; color: var(--loading-fg); animation: pulse 2s cubic-bezier(.4, 0, .6, 1) infinite; }
+    @keyframes pulse { 50% { opacity: .5; } }
+
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .detail-head { display: flex; align-items: flex-start; justify-content: space-between; }
+    .detail-name, .detail-key { font-size: 12px; line-height: 16px; word-break: break-all; }
+    .detail-name { color: #e4e4e7; font-weight: 600; }
+    .detail-key { color: var(--zinc-400); }
+    .badges { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+    .invalidate {
+      flex-shrink: 0; padding: 4px 8px; border-radius: 4px; font-size: 10px; line-height: 14px; font-weight: 500;
+      background: var(--zinc-700); color: var(--zinc-300); transition: background-color .15s;
+    }
+    .invalidate:hover { background: var(--zinc-600); }
+
+    .facts { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 4px; font-size: 12px; line-height: 16px; }
+    .muted { color: var(--zinc-500); }
+    .faint { color: var(--zinc-600); }
+    .value { color: var(--zinc-300); }
+    .error-text { color: var(--error-fg); word-break: break-all; }
+    .label { color: var(--zinc-500); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
+    .data {
+      margin: 0; padding: 12px; border-radius: 4px; background: var(--zinc-950); color: var(--zinc-300);
+      font: 12px/16px var(--mono); overflow: auto; max-height: 20vh; white-space: pre-wrap; word-break: break-all;
+    }
+  `;
 }
 
 customElements.define("query-devtools", QueryDevtools);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "query-devtools": QueryDevtools;
+  }
+}
