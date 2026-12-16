@@ -9,6 +9,8 @@
  *   from and which action's handler put it;
  * - honours an override action, so the debugger can set its state — the only
  *   way time travel, skipping and import reach the store;
+ * - reports the lifecycle of every combinator handler (started, ended,
+ *   dropped) to the debugger's process monitor;
  * - while the debugger is travelling, holds its state at the cursor: new
  *   actions are recorded (and folded onto live history) but not shown.
  *
@@ -31,7 +33,7 @@ import {
   type Source,
   visibleState,
 } from "./history.ts";
-import { CurrentTrigger } from "./trace.ts";
+import { CurrentTrigger, type HandlerTracer, withHandlerTracer } from "./trace.ts";
 
 /** Id of the action the debugger puts to set the store's state. */
 export const OVERRIDE = "@@katha/devtools/override";
@@ -73,6 +75,13 @@ export function makeDevtools<S, A extends Action>(options: DevtoolsOptions = {})
     // Actions put through the traced ctx, with the trigger they ran under.
     // Anything else on the transition stream came through the handle.
     const fromProcess = new WeakMap<Action, { trigger: Action | undefined }>();
+    // Handler lifecycle events go through the handle: synchronous (the
+    // combinators report from fiber observers) and buffered until boot.
+    let lastHandlerId = 0;
+    const tracer: HandlerTracer = {
+      nextId: () => ++lastHandlerId,
+      emit: (event) => ref.put({ id: "devtools/handler", data: { event, at: now() } }),
+    };
 
     const reduce = (state: S, action: A): S | undefined => {
       if (isOverride<S>(action)) return action.state;
@@ -121,7 +130,7 @@ export function makeDevtools<S, A extends Action>(options: DevtoolsOptions = {})
             yield* ctx.put(action);
           });
 
-        yield* config.process({ ...ctx, put: tracedPut });
+        yield* config.process({ ...ctx, put: tracedPut }).pipe(withHandlerTracer(tracer));
       });
 
     return { initialState: config.initialState, reduce, process };

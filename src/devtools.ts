@@ -16,6 +16,8 @@ export type {
   Change,
   DevtoolsAction,
   DevtoolsState,
+  HandlerRun,
+  HandlerStatus,
   Path,
   Session,
   SetStep,
@@ -27,6 +29,8 @@ export {
   diffAt,
   effectsOf,
   formatPath,
+  handlerRuns,
+  handlersOf,
   indexOfSeq,
   isSkipped,
   isTravelling,
@@ -40,4 +44,15 @@ export {
 } from "./devtools/history.ts";
 export type { Devtools, DevtoolsOptions } from "./devtools/instrument.ts";
 export { makeDevtools, OVERRIDE } from "./devtools/instrument.ts";
-export { CurrentTrigger, withTrigger } from "./devtools/trace.ts";
+export type {
+  HandlerEvent,
+  HandlerKind,
+  HandlerOutcome,
+  HandlerTracer,
+} from "./devtools/trace.ts";
+export {
+  CurrentHandlerTracer,
+  CurrentTrigger,
+  withHandlerTracer,
+  withTrigger,
+} from "./devtools/trace.ts";

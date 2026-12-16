@@ -14,6 +14,7 @@
 
 import type { Reducer } from "../reducer.ts";
 import type { Action } from "../types.ts";
+import type { HandlerEvent, HandlerKind, HandlerOutcome } from "./trace.ts";
 
 // ---------------------------------------------------------------------------
 // State
@@ -51,6 +52,23 @@ export interface SetStep<S> {
 
 export type Step<S, A extends Action> = ActionStep<A> | SetStep<S>;
 
+/** Where a handler run is: running, how it ended, or never run at all. */
+export type HandlerStatus = "running" | HandlerOutcome | "dropped";
+
+/** One handler a combinator forked — or a trigger it dropped. */
+export interface HandlerRun {
+  readonly id: number;
+  readonly kind: HandlerKind;
+  /** The action that triggered it. */
+  readonly trigger: Action;
+  /** `seq` of the trigger's step, once recorded. */
+  readonly triggerSeq?: number;
+  readonly status: HandlerStatus;
+  /** Epoch ms. */
+  readonly startedAt: number;
+  readonly endedAt?: number;
+}
+
 export interface DevtoolsState<S, A extends Action> {
   /** State before the first step. */
   readonly base: S;
@@ -65,6 +83,11 @@ export interface DevtoolsState<S, A extends Action> {
   readonly nextSeq: number;
   /** Oldest steps beyond this are folded into `base`. */
   readonly maxAge: number;
+  /**
+   * Handler runs by id — the live process monitor. Keeps at most `maxAge`,
+   * dropping the oldest finished first. Not part of a session.
+   */
+  readonly handlers: Readonly<Record<number, HandlerRun>>;
 }
 
 export const makeDevtoolsState = <S, A extends Action>(
@@ -79,6 +102,7 @@ export const makeDevtoolsState = <S, A extends Action>(
   recording: true,
   nextSeq: 1,
   maxAge,
+  handlers: {},
 });
 
 // ---------------------------------------------------------------------------
@@ -118,7 +142,11 @@ export type DevtoolsAction<S, A extends Action> =
       readonly id: "devtools/stateSet";
       readonly data: { readonly state: S; readonly label: string; readonly at: number };
     }
-  | { readonly id: "devtools/imported"; readonly data: Session<S, A> };
+  | { readonly id: "devtools/imported"; readonly data: Session<S, A> }
+  | {
+      readonly id: "devtools/handler";
+      readonly data: { readonly event: HandlerEvent; readonly at: number };
+    };
 
 // ---------------------------------------------------------------------------
 // Selectors
@@ -164,6 +192,16 @@ export const effectsOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: numb
   }
   return out;
 };
+
+/** Handler runs, oldest first. */
+export const handlerRuns = <S, A extends Action>(h: DevtoolsState<S, A>): HandlerRun[] =>
+  Object.values(h.handlers).sort((a, b) => a.id - b.id);
+
+/** Handler runs the step `seq` triggered, oldest first. */
+export const handlersOf = <S, A extends Action>(
+  h: DevtoolsState<S, A>,
+  seq: number,
+): HandlerRun[] => handlerRuns(h).filter((r) => r.triggerSeq === seq);
 
 export const toSession = <S, A extends Action>(h: DevtoolsState<S, A>): Session<S, A> => ({
   version: 1,
@@ -235,6 +273,65 @@ const seqOfAction = <S, A extends Action>(
   return undefined;
 };
 
+/** Link runs whose trigger was not yet recorded to the step just made. */
+const linkHandlers = <S, A extends Action>(
+  h: DevtoolsState<S, A>,
+  step: ActionStep<A>,
+): DevtoolsState<S, A> => {
+  const unlinked = Object.values(h.handlers).filter(
+    (r) => r.triggerSeq === undefined && r.trigger === step.action,
+  );
+  if (unlinked.length === 0) return h;
+  const handlers = { ...h.handlers };
+  for (const r of unlinked) handlers[r.id] = { ...r, triggerSeq: step.seq };
+  return { ...h, handlers };
+};
+
+/** Keep at most `maxAge` runs, dropping the oldest finished ones first. */
+const trimHandlers = (
+  handlers: Record<number, HandlerRun>,
+  maxAge: number,
+): Record<number, HandlerRun> => {
+  const runs = Object.values(handlers).sort((a, b) => a.id - b.id);
+  let excess = runs.length - maxAge;
+  if (excess <= 0) return handlers;
+  const out = { ...handlers };
+  for (const r of runs) {
+    if (excess <= 0) break;
+    if (r.status === "running") continue;
+    delete out[r.id];
+    excess--;
+  }
+  return out;
+};
+
+/** Apply a handler lifecycle event. */
+const reduceHandler = <S, A extends Action>(
+  h: DevtoolsState<S, A>,
+  event: HandlerEvent,
+  at: number,
+): DevtoolsState<S, A> | undefined => {
+  if (event.type === "ended") {
+    const run = h.handlers[event.id];
+    if (!run) return undefined;
+    return {
+      ...h,
+      handlers: { ...h.handlers, [run.id]: { ...run, status: event.outcome, endedAt: at } },
+    };
+  }
+  const triggerSeq = seqOfAction(h, event.trigger);
+  const run: HandlerRun = {
+    id: event.id,
+    kind: event.kind,
+    trigger: event.trigger,
+    ...(triggerSeq !== undefined && { triggerSeq }),
+    status: event.type === "started" ? "running" : "dropped",
+    startedAt: at,
+    ...(event.type === "dropped" && { endedAt: at }),
+  };
+  return { ...h, handlers: trimHandlers({ ...h.handlers, [run.id]: run }, h.maxAge) };
+};
+
 // ---------------------------------------------------------------------------
 // Reducer
 // ---------------------------------------------------------------------------
@@ -283,7 +380,7 @@ export const makeDevtoolsReducer =
           source,
           ...(cause !== undefined && { cause }),
         };
-        return append(h, step, state);
+        return append(linkHandlers(h, step), step, state);
       }
       case "devtools/jumped": {
         const index = indexOfSeq(h, action.data.seq);
@@ -344,6 +441,8 @@ export const makeDevtoolsReducer =
         const nextSeq = steps.reduce((n, s) => Math.max(n, s.seq + 1), 1);
         return refold(reduce, { ...h, base, steps, skipped, states: [], cursor: null, nextSeq });
       }
+      case "devtools/handler":
+        return reduceHandler(h, action.data.event, action.data.at);
     }
   };
 
