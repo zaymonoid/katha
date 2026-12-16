@@ -9,6 +9,7 @@ await build({
     { name: "./react", path: "./src/react.ts" },
     { name: "./query", path: "./src/query.ts" },
     { name: "./query-devtools", path: "./src/query-devtools.ts" },
+    { name: "./devtools", path: "./src/devtools.ts" },
   ],
   outDir: "./npm",
   shims: {},

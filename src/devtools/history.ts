@@ -1,0 +1,413 @@
+/**
+ * Debugger history — the pure model behind katha's store debugger.
+ *
+ * The debugger is itself a katha store: this module is its state, its actions
+ * and its reducer. Everything here is pure; `instrument.ts` wires it to the
+ * store under debug.
+ *
+ * The model is Redux DevTools' "lifted state": a base state, a list of steps
+ * recorded after it, and the state each step produced. Time travel moves a
+ * cursor; skipping a step re-folds the user's (pure) reducer over the rest.
+ *
+ * @module
+ */
+
+import type { Reducer } from "../reducer.ts";
+import type { Action } from "../types.ts";
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+/** Where a recorded action was put from. */
+export type Source = "handle" | "process";
+
+/** An action the store reduced. */
+export interface ActionStep<A extends Action> {
+  readonly kind: "action";
+  /** Stable id, unique within a session; survives trimming. */
+  readonly seq: number;
+  /** Epoch ms when it was reduced. */
+  readonly at: number;
+  readonly action: A;
+  readonly source: Source;
+  /** `seq` of the action whose handler put this one, when known. */
+  readonly cause?: number;
+}
+
+/**
+ * A state set wholesale rather than reduced — a hand edit, or the actions
+ * reduced while recording was paused, collapsed into one.
+ */
+export interface SetStep<S> {
+  readonly kind: "set";
+  readonly seq: number;
+  readonly at: number;
+  readonly state: S;
+  readonly label: string;
+  /** How many actions it stands for (paused recording). */
+  readonly count: number;
+}
+
+export type Step<S, A extends Action> = ActionStep<A> | SetStep<S>;
+
+export interface DevtoolsState<S, A extends Action> {
+  /** State before the first step. */
+  readonly base: S;
+  readonly steps: readonly Step<S, A>[];
+  /** `states[i]` is the state after `steps[i]`, skips applied. */
+  readonly states: readonly S[];
+  /** Seqs of steps left out of the fold. */
+  readonly skipped: readonly number[];
+  /** Seq of the step being viewed; `null` follows the latest (live). */
+  readonly cursor: number | null;
+  readonly recording: boolean;
+  readonly nextSeq: number;
+  /** Oldest steps beyond this are folded into `base`. */
+  readonly maxAge: number;
+}
+
+export const makeDevtoolsState = <S, A extends Action>(
+  base: S,
+  maxAge = 500,
+): DevtoolsState<S, A> => ({
+  base,
+  steps: [],
+  states: [],
+  skipped: [],
+  cursor: null,
+  recording: true,
+  nextSeq: 1,
+  maxAge,
+});
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+/** A portable session: enough to rebuild history with the reducer. */
+export interface Session<S, A extends Action> {
+  readonly version: 1;
+  readonly base: S;
+  readonly steps: readonly Step<S, A>[];
+  readonly skipped: readonly number[];
+}
+
+export type DevtoolsAction<S, A extends Action> =
+  | {
+      readonly id: "devtools/recorded";
+      readonly data: {
+        readonly action: A;
+        /** The state the store's reduction produced. */
+        readonly state: S;
+        readonly at: number;
+        readonly source: Source;
+        /** The action whose handler put this one. */
+        readonly trigger?: Action;
+      };
+    }
+  | { readonly id: "devtools/jumped"; readonly data: { readonly seq: number } }
+  | { readonly id: "devtools/stepped"; readonly data: { readonly by: number } }
+  | { readonly id: "devtools/live" }
+  | { readonly id: "devtools/skipToggled"; readonly data: { readonly seq: number } }
+  | { readonly id: "devtools/committed" }
+  | { readonly id: "devtools/reverted" }
+  | { readonly id: "devtools/swept" }
+  | { readonly id: "devtools/recordingSet"; readonly data: { readonly recording: boolean } }
+  | {
+      readonly id: "devtools/stateSet";
+      readonly data: { readonly state: S; readonly label: string; readonly at: number };
+    }
+  | { readonly id: "devtools/imported"; readonly data: Session<S, A> };
+
+// ---------------------------------------------------------------------------
+// Selectors
+// ---------------------------------------------------------------------------
+
+export const indexOfSeq = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): number =>
+  h.steps.findIndex((s) => s.seq === seq);
+
+/** State after the step at `index`; `-1` is the base. */
+export const stateAtIndex = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): S =>
+  index < 0 ? h.base : h.states[index];
+
+/** The latest state — what the store holds while live. */
+export const liveState = <S, A extends Action>(h: DevtoolsState<S, A>): S =>
+  stateAtIndex(h, h.states.length - 1);
+
+/** Index of the step being viewed: the cursor's, or the last while live. */
+export const viewedIndex = <S, A extends Action>(h: DevtoolsState<S, A>): number =>
+  h.cursor === null ? h.steps.length - 1 : indexOfSeq(h, h.cursor);
+
+/** The state the store should hold: the cursor's while travelling, else live. */
+export const visibleState = <S, A extends Action>(h: DevtoolsState<S, A>): S =>
+  stateAtIndex(h, viewedIndex(h));
+
+export const isTravelling = <S, A extends Action>(h: DevtoolsState<S, A>): boolean =>
+  h.cursor !== null;
+
+export const isSkipped = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): boolean =>
+  h.skipped.includes(seq);
+
+/** The steps a given step caused, transitively — the saga chain it set off. */
+export const effectsOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): number[] => {
+  const out: number[] = [];
+  const frontier = [seq];
+  while (frontier.length > 0) {
+    const parent = frontier.shift();
+    for (const s of h.steps) {
+      if (s.kind === "action" && s.cause === parent) {
+        out.push(s.seq);
+        frontier.push(s.seq);
+      }
+    }
+  }
+  return out;
+};
+
+export const toSession = <S, A extends Action>(h: DevtoolsState<S, A>): Session<S, A> => ({
+  version: 1,
+  base: h.base,
+  steps: h.steps,
+  skipped: h.skipped,
+});
+
+// ---------------------------------------------------------------------------
+// Folding
+// ---------------------------------------------------------------------------
+
+const applyStep = <S, A extends Action>(reduce: Reducer<S, A>, state: S, step: Step<S, A>): S =>
+  step.kind === "set" ? step.state : (reduce(state, step.action) ?? state);
+
+/** Re-fold `states` from `from` on, with the user's reducer and skips. */
+const refold = <S, A extends Action>(
+  reduce: Reducer<S, A>,
+  h: DevtoolsState<S, A>,
+  from = 0,
+): DevtoolsState<S, A> => {
+  const states = h.states.slice(0, from);
+  let prev = stateAtIndex(h, from - 1);
+  for (let i = from; i < h.steps.length; i++) {
+    const step = h.steps[i];
+    if (!h.skipped.includes(step.seq)) prev = applyStep(reduce, prev, step);
+    states.push(prev);
+  }
+  return { ...h, states };
+};
+
+/** Fold the oldest steps beyond `maxAge` into the base. */
+const trim = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> => {
+  const excess = h.steps.length - h.maxAge;
+  if (excess <= 0) return h;
+  const dropped = new Set(h.steps.slice(0, excess).map((s) => s.seq));
+  const steps = h.steps.slice(excess);
+  return {
+    ...h,
+    base: h.states[excess - 1],
+    steps,
+    states: h.states.slice(excess),
+    skipped: h.skipped.filter((seq) => !dropped.has(seq)),
+    cursor: h.cursor !== null && dropped.has(h.cursor) ? (steps[0]?.seq ?? null) : h.cursor,
+  };
+};
+
+const append = <S, A extends Action>(
+  h: DevtoolsState<S, A>,
+  step: Step<S, A>,
+  state: S,
+): DevtoolsState<S, A> =>
+  trim({
+    ...h,
+    steps: [...h.steps, step],
+    states: [...h.states, state],
+    nextSeq: Math.max(h.nextSeq, step.seq + 1),
+  });
+
+/** Seq of the latest recorded step whose action is `action` (by reference). */
+const seqOfAction = <S, A extends Action>(
+  h: DevtoolsState<S, A>,
+  action: Action,
+): number | undefined => {
+  for (let i = h.steps.length - 1; i >= 0; i--) {
+    const s = h.steps[i];
+    if (s.kind === "action" && s.action === action) return s.seq;
+  }
+  return undefined;
+};
+
+// ---------------------------------------------------------------------------
+// Reducer
+// ---------------------------------------------------------------------------
+
+/**
+ * The debugger store's reducer, closed over the reducer of the store under
+ * debug — which must be pure, since skipping and importing replay it.
+ */
+export const makeDevtoolsReducer =
+  <S, A extends Action>(reduce: Reducer<S, A>) =>
+  (h: DevtoolsState<S, A>, action: DevtoolsAction<S, A>): DevtoolsState<S, A> | undefined => {
+    switch (action.id) {
+      case "devtools/recorded": {
+        const { action: recorded, at, source, trigger } = action.data;
+        // While live the store's own reduction is exact. While travelling the
+        // store is frozen at the cursor, so fold the action onto live history.
+        const state = isTravelling(h)
+          ? (reduce(liveState(h), recorded) ?? liveState(h))
+          : action.data.state;
+        if (!h.recording) {
+          // Collapse into one trailing "paused" step, so the fold stays exact
+          // without keeping each action.
+          const last = h.steps.at(-1);
+          const tail = last?.kind === "set" && last.label === "paused" ? last : undefined;
+          const step: SetStep<S> = {
+            kind: "set",
+            seq: tail?.seq ?? h.nextSeq,
+            at,
+            state,
+            label: "paused",
+            count: (tail?.count ?? 0) + 1,
+          };
+          if (!tail) return append(h, step, state);
+          return {
+            ...h,
+            steps: [...h.steps.slice(0, -1), step],
+            states: [...h.states.slice(0, -1), state],
+          };
+        }
+        const cause = trigger ? seqOfAction(h, trigger) : undefined;
+        const step: ActionStep<A> = {
+          kind: "action",
+          seq: h.nextSeq,
+          at,
+          action: recorded,
+          source,
+          ...(cause !== undefined && { cause }),
+        };
+        return append(h, step, state);
+      }
+      case "devtools/jumped": {
+        const index = indexOfSeq(h, action.data.seq);
+        if (index < 0) return undefined;
+        return { ...h, cursor: index === h.steps.length - 1 ? null : action.data.seq };
+      }
+      case "devtools/stepped": {
+        if (h.steps.length === 0) return undefined;
+        const index = Math.min(h.steps.length - 1, Math.max(0, viewedIndex(h) + action.data.by));
+        return { ...h, cursor: index === h.steps.length - 1 ? null : h.steps[index].seq };
+      }
+      case "devtools/live":
+        return h.cursor === null ? undefined : { ...h, cursor: null };
+      case "devtools/skipToggled": {
+        const index = indexOfSeq(h, action.data.seq);
+        if (index < 0) return undefined;
+        const skipped = isSkipped(h, action.data.seq)
+          ? h.skipped.filter((s) => s !== action.data.seq)
+          : [...h.skipped, action.data.seq];
+        return refold(reduce, { ...h, skipped }, index);
+      }
+      case "devtools/committed":
+        return { ...h, base: visibleState(h), steps: [], states: [], skipped: [], cursor: null };
+      case "devtools/reverted":
+        return { ...h, steps: [], states: [], skipped: [], cursor: null };
+      case "devtools/swept": {
+        if (h.skipped.length === 0) return undefined;
+        const keep = h.steps
+          .map((step, i) => ({ step, state: h.states[i] }))
+          .filter(({ step }) => !h.skipped.includes(step.seq));
+        return {
+          ...h,
+          steps: keep.map((k) => k.step),
+          states: keep.map((k) => k.state),
+          skipped: [],
+          cursor: h.cursor !== null && h.skipped.includes(h.cursor) ? null : h.cursor,
+        };
+      }
+      case "devtools/recordingSet":
+        return h.recording === action.data.recording
+          ? undefined
+          : { ...h, recording: action.data.recording };
+      case "devtools/stateSet": {
+        const { state, label, at } = action.data;
+        const step: SetStep<S> = { kind: "set", seq: h.nextSeq, at, state, label, count: 0 };
+        // Editing while travelling forks history there: drop what came after.
+        const cut = viewedIndex(h) + 1;
+        const kept = {
+          ...h,
+          steps: h.steps.slice(0, cut),
+          states: h.states.slice(0, cut),
+          cursor: null,
+        };
+        return append(kept, step, state);
+      }
+      case "devtools/imported": {
+        const { base, steps, skipped } = action.data;
+        const nextSeq = steps.reduce((n, s) => Math.max(n, s.seq + 1), 1);
+        return refold(reduce, { ...h, base, steps, skipped, states: [], cursor: null, nextSeq });
+      }
+    }
+  };
+
+// ---------------------------------------------------------------------------
+// Diff
+// ---------------------------------------------------------------------------
+
+export type Path = readonly (string | number)[];
+
+export type Change =
+  | { readonly kind: "added"; readonly path: Path; readonly after: unknown }
+  | { readonly kind: "removed"; readonly path: Path; readonly before: unknown }
+  | {
+      readonly kind: "changed";
+      readonly path: Path;
+      readonly before: unknown;
+      readonly after: unknown;
+    };
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Structural diff of two plain values. Reference-equal subtrees are skipped
+ * without descent, so diffing two states that share structure — the norm for
+ * reducer output — costs only the changed path.
+ */
+export const diff = (before: unknown, after: unknown, path: Path = []): Change[] => {
+  if (Object.is(before, after)) return [];
+  if (Array.isArray(before) && Array.isArray(after)) {
+    const out: Change[] = [];
+    const n = Math.max(before.length, after.length);
+    for (let i = 0; i < n; i++) {
+      if (i >= after.length) out.push({ kind: "removed", path: [...path, i], before: before[i] });
+      else if (i >= before.length) out.push({ kind: "added", path: [...path, i], after: after[i] });
+      else out.push(...diff(before[i], after[i], [...path, i]));
+    }
+    return out;
+  }
+  if (isRecord(before) && isRecord(after)) {
+    const out: Change[] = [];
+    for (const key of Object.keys(before)) {
+      if (!Object.hasOwn(after, key))
+        out.push({ kind: "removed", path: [...path, key], before: before[key] });
+      else out.push(...diff(before[key], after[key], [...path, key]));
+    }
+    for (const key of Object.keys(after)) {
+      if (!Object.hasOwn(before, key))
+        out.push({ kind: "added", path: [...path, key], after: after[key] });
+    }
+    return out;
+  }
+  return [{ kind: "changed", path, before, after }];
+};
+
+/** Changes the step at `index` made — against the state before it. */
+export const diffAt = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): Change[] =>
+  index < 0 || index >= h.states.length
+    ? []
+    : diff(stateAtIndex(h, index - 1), stateAtIndex(h, index));
+
+/** Render a path the way you'd write it in code: `todos[2].done`. */
+export const formatPath = (path: Path): string =>
+  path.reduce<string>(
+    (acc, p) => (typeof p === "number" ? `${acc}[${p}]` : acc ? `${acc}.${p}` : p),
+    "",
+  ) || "(root)";
