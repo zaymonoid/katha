@@ -273,6 +273,15 @@ const seqOfAction = <S, A extends Action>(
   return undefined;
 };
 
+/** State after the latest recorded step whose action is `action`, if kept. */
+export const stateOfAction = <S, A extends Action>(
+  h: DevtoolsState<S, A>,
+  action: Action,
+): S | undefined => {
+  const seq = seqOfAction(h, action);
+  return seq === undefined ? undefined : h.states[indexOfSeq(h, seq)];
+};
+
 /** Link runs whose trigger was not yet recorded to the step just made. */
 const linkHandlers = <S, A extends Action>(
   h: DevtoolsState<S, A>,

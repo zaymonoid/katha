@@ -38,6 +38,7 @@ export {
   makeDevtoolsReducer,
   makeDevtoolsState,
   stateAtIndex,
+  stateOfAction,
   toSession,
   viewedIndex,
   visibleState,

@@ -20,17 +20,19 @@
  * @module
  */
 
-import { Effect, PubSub } from "effect";
+import { Effect, PubSub, SubscriptionRef } from "effect";
 import { makeStore } from "../makeStore.ts";
 import { createStoreRef } from "../ref.ts";
-import type { Action, StoreConfig, StoreContext, StoreHandle } from "../types.ts";
+import type { Action, StoreConfig, StoreContext, StoreHandle, Transition } from "../types.ts";
 import {
   type DevtoolsAction,
   type DevtoolsState,
   isTravelling,
+  liveState,
   makeDevtoolsReducer,
   makeDevtoolsState,
   type Source,
+  stateOfAction,
   visibleState,
 } from "./history.ts";
 import { CurrentTrigger, type HandlerTracer, withHandlerTracer } from "./trace.ts";
@@ -102,11 +104,40 @@ export function makeDevtools<S, A extends Action>(options: DevtoolsOptions = {})
         });
         attach(debuggerStore);
 
+        // What user processes see. While the debugger travels, the store is
+        // overridden to past states; processes must not react to that (a
+        // query would refetch for a state the user is only looking at). So
+        // they get their own transitions and state, held while travelling and
+        // caught up on going live — each held action paired with the state
+        // its fold produced, as if it had just happened.
+        const held: A[] = [];
+        const processState = yield* SubscriptionRef.make<S>(config.initialState);
+        const processTransitions = yield* PubSub.unbounded<Transition<S, A>>();
+        const forward = (action: A, state: S) =>
+          Effect.gen(function* () {
+            yield* SubscriptionRef.set(processState, state);
+            yield* PubSub.publish(processTransitions, { action, state });
+          });
+        const release = (h: DevtoolsState<S, A>) =>
+          Effect.forEach(held.splice(0), (a) => forward(a, stateOfAction(h, a) ?? liveState(h)), {
+            discard: true,
+          });
+
+        // One fiber records and forwards, so a held action is always recorded
+        // before it is released with its recorded state.
         yield* Effect.forkScoped(
           Effect.forever(
             Effect.gen(function* () {
               const { action, state } = yield* PubSub.take(transitions);
-              if (isOverride(action)) return;
+              if (isOverride<S>(action)) {
+                const h = yield* debuggerStore.select();
+                if (isTravelling(h)) return;
+                // Going live, or a skip / edit while live: catch up, then
+                // show processes the new state (without the override action).
+                yield* release(h);
+                yield* SubscriptionRef.set(processState, action.state);
+                return;
+              }
               const traced = fromProcess.get(action);
               const source: Source = traced ? "process" : "handle";
               yield* debuggerStore.put({
@@ -119,6 +150,13 @@ export function makeDevtools<S, A extends Action>(options: DevtoolsOptions = {})
                   ...(traced?.trigger && { trigger: traced.trigger }),
                 },
               });
+              const h = yield* debuggerStore.select();
+              if (isTravelling(h)) {
+                held.push(action);
+                return;
+              }
+              yield* release(h);
+              yield* forward(action, state);
             }),
           ),
         );
@@ -130,7 +168,13 @@ export function makeDevtools<S, A extends Action>(options: DevtoolsOptions = {})
             yield* ctx.put(action);
           });
 
-        yield* config.process({ ...ctx, put: tracedPut }).pipe(withHandlerTracer(tracer));
+        const processCtx: StoreContext<S, A> = {
+          transitions: processTransitions,
+          state: processState,
+          select: () => SubscriptionRef.get(processState),
+          put: tracedPut,
+        };
+        yield* config.process(processCtx).pipe(withHandlerTracer(tracer));
       });
 
     return { initialState: config.initialState, reduce, process };
