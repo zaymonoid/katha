@@ -30,7 +30,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { forkHandler, isolateDeduped } from "./defects.ts";
-import { withTrigger } from "./devtools/trace.ts";
+import { withTriggerIfTraced } from "./devtools/trace.ts";
 import {
   type QueryOverlay,
   registerOverlays,
@@ -951,7 +951,7 @@ const onMutationRun = <S, A extends Action, R>(
           inflight = yield* forkHandler(`Mutation ${name} handler failed`, () =>
             // Run under its trigger so the debugger links the mutation's
             // started / success / error puts back to the run action.
-            handler(action.data.variables, state).pipe(withTrigger(action)),
+            handler(action.data.variables, state).pipe(withTriggerIfTraced(action)),
           );
         }),
       ),

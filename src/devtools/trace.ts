@@ -80,3 +80,15 @@ export const withHandlerTracer =
   (tracer: HandlerTracer) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.provideService(effect, CurrentHandlerTracer, tracer);
+
+/**
+ * {@linkcode withTrigger}, but only while a debugger is listening (a handler
+ * tracer is installed). Otherwise `effect` runs as is: one reference read.
+ */
+export const withTriggerIfTraced =
+  (trigger: Action) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.gen(function* () {
+      const tracer = yield* CurrentHandlerTracer;
+      return yield* tracer ? withTrigger(trigger)(effect) : effect;
+    });

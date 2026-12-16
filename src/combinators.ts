@@ -64,10 +64,11 @@ const forkTraced = <R>(
   Effect.gen(function* () {
     const label = `${kind} handler for ${trigger.id} failed`;
     const tracer = yield* CurrentHandlerTracer;
-    const body = withTrigger(trigger)(Effect.suspend(run));
     const delayed = (eff: Effect.Effect<void, never, R>) =>
       delay === undefined ? eff : Effect.andThen(Effect.sleep(delay), eff);
-    if (!tracer) return yield* forkHandler(label, () => delayed(body));
+    // No debugger: nothing reads the trigger, so don't pay to provide it.
+    if (!tracer) return yield* forkHandler(label, () => delayed(Effect.suspend(run)));
+    const body = withTrigger(trigger)(Effect.suspend(run));
 
     let id: number | undefined;
     let failed = false;
