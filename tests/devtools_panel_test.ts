@@ -219,7 +219,7 @@ Deno.test("reducePanel", () => {
 
 Deno.test("the playback process steps the debugger to live, then stops", () =>
   Effect.gen(function* () {
-    const devtools = makeDevtools<State, TestAction>();
+    const devtools = makeDevtools();
     const app = yield* makeStore(
       devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
     );
@@ -247,7 +247,7 @@ Deno.test({
   fn: () =>
     Effect.gen(function* () {
       yield* Effect.promise(() => import("../src/devtools-panel.ts"));
-      const devtools = makeDevtools<State, TestAction>();
+      const devtools = makeDevtools();
       const app = yield* makeStore(
         devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
       );

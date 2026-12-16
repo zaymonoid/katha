@@ -16,7 +16,7 @@ import {
   withHandlerTracer,
 } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
-import type { Process } from "../src/types.ts";
+import type { Action, Process } from "../src/types.ts";
 import { captureLogs, letProcessSubscribe, settle } from "./test-helpers.ts";
 
 type State = { readonly log: readonly string[] };
@@ -36,9 +36,9 @@ const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Act>
 
 const setup = <R>(process: Process<State, Act, R>) =>
   Effect.gen(function* () {
-    const devtools = makeDevtools<State, Act>({ now: () => 0 });
+    const devtools = makeDevtools({ now: () => 0 });
     const store = yield* makeStore(
-      devtools.instrument({ initialState: { log: [] }, reduce, process }),
+      devtools.instrument({ initialState: { log: [] } as State, reduce, process }),
     );
     yield* letProcessSubscribe;
     return { dbg: devtools.handle, app: store.handle };
@@ -50,14 +50,14 @@ const all =
     Effect.forEach(ps, (p) => p(ctx), { discard: true });
 
 /** `[action id, cause action id]` for each recorded step. */
-const causes = (h: DevtoolsState<State, Act>) =>
+const causes = <S, A extends Action>(h: DevtoolsState<S, A>) =>
   h.steps.map((s) => {
     if (s.kind !== "action") return [s.label, undefined];
     const cause = h.steps.find((c) => c.seq === s.cause);
     return [s.action.id, cause?.kind === "action" ? cause.action.id : undefined];
   });
 
-const allSettled = (h: DevtoolsState<State, Act>, n: number) => {
+const allSettled = <S, A extends Action>(h: DevtoolsState<S, A>, n: number) => {
   const runs = handlerRuns(h);
   return runs.length === n && runs.every((r) => r.status !== "running");
 };
@@ -170,7 +170,7 @@ Deno.test("takeLatest: a search typed three times — two interrupted, one compl
     const h = dbg.getState();
     assertEquals(h.steps.length, 4);
     const [s1, s2, s3, results] = h.steps;
-    assertEquals(results.kind === "action" && [results.action, results.cause], [
+    assertEquals(results.kind === "action" && [results.action as Act, results.cause], [
       { id: "results", q: "kat" },
       s3.seq,
     ]);

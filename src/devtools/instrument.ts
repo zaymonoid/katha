@@ -23,7 +23,14 @@
 import { Effect, PubSub, SubscriptionRef } from "effect";
 import { makeStore } from "../makeStore.ts";
 import { createStoreRef } from "../ref.ts";
-import type { Action, StoreConfig, StoreContext, StoreHandle, Transition } from "../types.ts";
+import type {
+  Action,
+  Store,
+  StoreConfig,
+  StoreContext,
+  StoreHandle,
+  Transition,
+} from "../types.ts";
 import {
   type DevtoolsAction,
   type DevtoolsState,
@@ -54,25 +61,59 @@ export interface DevtoolsOptions {
   readonly now?: () => number;
 }
 
-export interface Devtools<S, A extends Action> {
+/**
+ * The debugger store's handle. Its consumers — the panel, the extension
+ * bridge — treat the app's states and actions as opaque data, so it is not
+ * typed by the app's own.
+ */
+export type DevtoolsHandle = StoreHandle<
+  DevtoolsState<unknown, Action>,
+  DevtoolsAction<unknown, Action>
+>;
+
+/**
+ * Any app store's handle, for putting actions the user typed in (the panel's
+ * dispatch box, the extension's dispatcher). Those are unchecked JSON, so it
+ * only needs to accept one; every `StoreHandle<S, A>` fits.
+ */
+export type DispatchTarget = { readonly put: (action: never) => void };
+
+/** Put an untyped action into an app store: the caller vouches for its shape. */
+export const putUnchecked = (target: DispatchTarget, action: Action): void =>
+  (target.put as (action: Action) => void)(action);
+
+export interface Devtools {
   /**
    * The debugger's store handle — hand it to a panel or bridge. Usable before
    * the instrumented store boots: puts buffer until then.
    */
-  readonly handle: StoreHandle<DevtoolsState<S, A>, DevtoolsAction<S, A>>;
-  /** Wrap the config of the store to debug. Use once. */
-  readonly instrument: <R>(config: StoreConfig<S, A, R>) => StoreConfig<S, A, R>;
+  readonly handle: DevtoolsHandle;
+  /**
+   * Wrap the config of the store to debug; its types are inferred from the
+   * config. Use once.
+   */
+  readonly instrument: <S, A extends Action, R>(
+    config: StoreConfig<S, A, R>,
+  ) => StoreConfig<S, A, R>;
 }
 
-export function makeDevtools<S, A extends Action>(options: DevtoolsOptions = {}): Devtools<S, A> {
+export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
   const now = options.now ?? Date.now;
   // The base is unknown until instrument sees the initial state; nothing
   // reads it before attach replaces the handle.
-  const { ref, attach } = createStoreRef<DevtoolsState<S, A>, DevtoolsAction<S, A>>(
-    makeDevtoolsState<S, A>(undefined as S, options.maxAge),
-  );
+  const { ref: handle, attach: attachAny } = createStoreRef<
+    DevtoolsState<unknown, Action>,
+    DevtoolsAction<unknown, Action>
+  >(makeDevtoolsState(undefined));
 
-  const instrument = <R>(config: StoreConfig<S, A, R>): StoreConfig<S, A, R> => {
+  const instrument = <S, A extends Action, R>(
+    config: StoreConfig<S, A, R>,
+  ): StoreConfig<S, A, R> => {
+    // The one place the debugger store meets the app's types.
+    const ref = handle as unknown as StoreHandle<DevtoolsState<S, A>, DevtoolsAction<S, A>>;
+    const attach = attachAny as unknown as (
+      store: Store<DevtoolsState<S, A>, DevtoolsAction<S, A>>,
+    ) => void;
     const userReduce = config.reduce ?? ((s: S) => s);
     // Actions put through the traced ctx, with the trigger they ran under.
     // Anything else on the transition stream came through the handle.
@@ -180,7 +221,7 @@ export function makeDevtools<S, A extends Action>(options: DevtoolsOptions = {})
     return { initialState: config.initialState, reduce, process };
   };
 
-  return { handle: ref, instrument };
+  return { handle, instrument };
 }
 
 /**

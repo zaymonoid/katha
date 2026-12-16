@@ -8,7 +8,7 @@ import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
 
 const setup = <R>(process: Parameters<typeof makeStore<State, TestAction, R>>[0]["process"]) =>
   Effect.gen(function* () {
-    const devtools = makeDevtools<State, TestAction>({ now: () => 0 });
+    const devtools = makeDevtools({ now: () => 0 });
     const store = yield* makeStore(
       devtools.instrument({ initialState: { count: 0 }, reduce, process }),
     );

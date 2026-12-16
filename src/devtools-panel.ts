@@ -5,7 +5,7 @@
  * ```ts
  * import "@zaymonoid/katha/devtools-panel";
  *
- * const devtools = makeDevtools<State, Action>();
+ * const devtools = makeDevtools();
  * // makeStore(devtools.instrument({ initialState, reduce, process })) …
  * const panel = document.createElement("katha-devtools");
  * panel.devtools = devtools.handle;
@@ -45,6 +45,7 @@ import {
   viewedIndex,
   visibleState,
 } from "./devtools/history.ts";
+import { type DevtoolsHandle, type DispatchTarget, putUnchecked } from "./devtools/instrument.ts";
 import {
   type ChainRole,
   chainOf,
@@ -78,8 +79,6 @@ import { makeStore } from "./makeStore.ts";
 import { createStoreRef } from "./ref.ts";
 import type { Action, StoreHandle } from "./types.ts";
 
-// biome-ignore lint/suspicious/noExplicitAny: the panel is generic over any store.
-type AnyDevtools = StoreHandle<DevtoolsState<any, Action>, DevtoolsAction<any, Action>>;
 type AnyStep = Step<unknown, Action>;
 
 const TABS: readonly { id: Tab; label: string }[] = [
@@ -124,16 +123,16 @@ export class KathaDevtools extends LitElement {
   };
 
   /** The debugger handle from `makeDevtools()`. */
-  declare devtools: AnyDevtools | undefined;
+  declare devtools: DevtoolsHandle | undefined;
 
   /** The app store's handle — enables the dispatch box. */
-  declare store: StoreHandle<unknown, Action> | undefined;
+  declare store: DispatchTarget | undefined;
 
   private _panel: StoreHandle<PanelState, PanelAction> | undefined;
   private _panelFiber: Fiber.Fiber<unknown> | undefined;
   private _panelState: PanelState = makePanelState();
   private _unsubs: (() => void)[] = [];
-  private _subscribedTo: AnyDevtools | undefined;
+  private _subscribedTo: DevtoolsHandle | undefined;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -172,8 +171,8 @@ export class KathaDevtools extends LitElement {
   private _startPanel(initial: PanelState) {
     const { ref, attach } = createStoreRef<PanelState, PanelAction>(initial);
     // Playback reads the debugger through whatever `devtools` is right now.
-    const devtools: AnyDevtools = {
-      getState: () => (this.devtools as AnyDevtools).getState(),
+    const devtools: DevtoolsHandle = {
+      getState: () => (this.devtools as DevtoolsHandle).getState(),
       put: (a) => this.devtools?.put(a),
       subscribe: (fn) => this.devtools?.subscribe(fn) ?? (() => {}),
     };
@@ -261,7 +260,7 @@ export class KathaDevtools extends LitElement {
     const parsed = parseAction(this._panelState.dispatchText);
     if (!parsed.ok) return this._ui({ id: "panel/errorSet", data: { error: parsed.error } });
     this._ui({ id: "panel/errorSet", data: { error: null } });
-    this.store?.put(parsed.value);
+    if (this.store) putUnchecked(this.store, parsed.value);
   }
 
   private _applyState() {

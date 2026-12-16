@@ -192,7 +192,7 @@ const process: Process<State, Action> = (ctx) =>
 // Boot
 // ---------------------------------------------------------------------------
 
-const devtools = makeDevtools<State, Action>();
+const devtools = makeDevtools();
 const { ref: store, attach } = createStoreRef<State, Action>(initialState);
 
 Effect.runFork(
@@ -278,6 +278,6 @@ customElements.define("demo-app", DemoApp);
 
 const panel = document.createElement("katha-devtools");
 panel.setAttribute("open", "");
-panel.devtools = devtools.handle as unknown as typeof panel.devtools;
-panel.store = store as unknown as typeof panel.store;
+panel.devtools = devtools.handle;
+panel.store = store;
 document.body.append(panel);
