@@ -17,8 +17,9 @@
  * its own styles; it fills its container. Keyboard while `active` (the
  * frame sets it while the tab is on screen): ←/→ step, Esc back to live.
  *
- * The panel's UI state is a katha store of its own (`devtools/panel.ts`), and
- * playback is a process on it.
+ * The panel's UI state is a katha store of its own (`devtools/panel.ts`).
+ * Playback belongs to the debugger store; the tab stops it when it goes off
+ * screen or is unmounted.
  *
  * @module
  */
@@ -58,7 +59,6 @@ import {
   labelCounts,
   labelGroups,
   layoutRuns,
-  makePanelProcess,
   makePanelState,
   type PanelAction,
   type PanelState,
@@ -150,7 +150,7 @@ export class KathaDevtools extends LitElement {
     active: { type: Boolean },
   };
 
-  /** On screen: keys and playback work. Set by the devtools frame. */
+  /** On screen: keys work, and playback stops when it turns off. Set by the devtools frame. */
   declare active: boolean;
 
   constructor() {
@@ -178,21 +178,38 @@ export class KathaDevtools extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    // Playback is the debugger's: it outlives the tab unless stopped.
+    this._dbg({ id: "devtools/playStopped" });
     window.removeEventListener("keydown", this._onKey);
     this._unsubscribeDevtools();
     this._stopPanel();
   }
 
   protected willUpdate(): void {
-    if (this.active !== this._panelState.open)
+    if (this.active !== this._panelState.open) {
       this._ui({ id: "panel/openSet", data: { open: this.active } });
+      // Out of sight, playback stops.
+      if (!this.active) this._dbg({ id: "devtools/playStopped" });
+    }
     if (this.devtools !== this._subscribedTo) {
       this._unsubscribeDevtools();
       this._subscribedTo = this.devtools;
-      const off = this.devtools?.subscribe(() => this.requestUpdate());
+      this._seenCursor = this.devtools?.getState().cursor;
+      const off = this.devtools?.subscribe((h) => {
+        // Whatever moves the cursor (playback, another tool), the inspector
+        // follows it: drop any pinned selection and reveal the step.
+        if (h.cursor !== this._seenCursor) {
+          this._seenCursor = h.cursor;
+          this._ui({ id: "panel/selected", data: { seq: null } });
+        }
+        this.requestUpdate();
+      });
       if (off) this._unsubs.push(off);
     }
   }
+
+  /** The debugger's cursor when last seen, to notice it moving. */
+  private _seenCursor: number | null | undefined;
 
   /** The step the log last showed as selected, to scroll only when it changes. */
   private _shownSeq: number | null | undefined;
@@ -234,12 +251,6 @@ export class KathaDevtools extends LitElement {
 
   private _startPanel(initial: PanelState) {
     const { ref, attach } = createStoreRef<PanelState, PanelAction>(initial);
-    // Playback reads the debugger through whatever `devtools` is right now.
-    const devtools: DevtoolsHandle = {
-      getState: () => (this.devtools as DevtoolsHandle).getState(),
-      put: (a) => this.devtools?.put(a),
-      subscribe: (fn) => this.devtools?.subscribe(fn) ?? (() => {}),
-    };
     this._panel = ref;
     this._panelState = initial;
     this._panelFiber = Effect.runFork(
@@ -248,7 +259,7 @@ export class KathaDevtools extends LitElement {
           const store = yield* makeStore({
             initialState: initial,
             reduce: reducePanel,
-            process: makePanelProcess(devtools),
+            process: () => Effect.void,
           });
           attach(store);
           yield* Effect.never;
@@ -283,9 +294,11 @@ export class KathaDevtools extends LitElement {
   private _ui = (a: PanelAction) => this._panel?.put(a);
   private _dbg = (a: DevtoolsAction<unknown, Action>) => this.devtools?.put(a);
 
-  /** Move the debugger's cursor; the inspector follows it. */
+  /**
+   * Move the debugger's cursor (which stops playback); the inspector follows
+   * it, even when the cursor doesn't move (Esc while live).
+   */
   private _travel = (a: DevtoolsAction<unknown, Action>) => {
-    this._ui({ id: "panel/playSet", data: { playing: false } });
     this._ui({ id: "panel/selected", data: { seq: null } });
     this._dbg(a);
   };
@@ -376,7 +389,7 @@ export class KathaDevtools extends LitElement {
     const chain = selectedSeq !== null ? chainOf(h, selectedSeq) : undefined;
     return html`
       <section class="dock" part="dock">
-        ${this._renderToolbar(h)} ${this._renderSlider(ui, h, viewed)}
+        ${this._renderToolbar(h)} ${this._renderSlider(h, viewed)}
         ${this._renderLanes(h, selectedSeq)}
         ${ui.error ? html`<div class="error" @click=${() => this._ui({ id: "panel/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
         <div class="body" style="grid-template-columns:${splitColumns(ui.logWidth)}">
@@ -427,7 +440,7 @@ export class KathaDevtools extends LitElement {
     `;
   }
 
-  private _renderSlider(ui: PanelState, h: DevtoolsState<unknown, Action>, viewed: number) {
+  private _renderSlider(h: DevtoolsState<unknown, Action>, viewed: number) {
     const n = h.steps.length;
     const atStart = viewed <= 0;
     const atEnd = viewed >= n - 1;
@@ -436,11 +449,11 @@ export class KathaDevtools extends LitElement {
         <button title="First step" ?disabled=${n === 0 || atStart} @click=${() => this._travel({ id: "devtools/jumped", data: { seq: h.steps[0].seq } })}>⏮</button>
         <button title="Step back (←)" ?disabled=${n === 0 || atStart} @click=${() => this._travel({ id: "devtools/stepped", data: { by: -1 } })}>◀</button>
         <button
-          class="play ${ui.playing ? "on" : ""}"
-          title=${ui.playing ? "Pause playback" : "Play from the start"}
+          class="play ${h.playing ? "on" : ""}"
+          title=${h.playing ? "Pause playback" : "Play from the start"}
           ?disabled=${n < 2}
-          @click=${() => this._ui({ id: "panel/playSet", data: { playing: !ui.playing } })}
-        >${ui.playing ? "❚❚" : "▶"}</button>
+          @click=${() => this._dbg({ id: h.playing ? "devtools/playStopped" : "devtools/playStarted" })}
+        >${h.playing ? "❚❚" : "▶"}</button>
         <button title="Step forward (→)" ?disabled=${n === 0 || atEnd} @click=${() => this._travel({ id: "devtools/stepped", data: { by: 1 } })}>▶︎|</button>
         <button title="Live (Esc)" ?disabled=${!isTravelling(h)} @click=${() => this._travel({ id: "devtools/live" })}>⏭</button>
         <div class="track">
@@ -467,8 +480,8 @@ export class KathaDevtools extends LitElement {
           </div>
         </div>
         <span class="pos">${n === 0 ? "0 / 0" : `${viewed + 1} / ${n}`}</span>
-        <select title="Playback speed" @change=${(e: Event) => this._ui({ id: "panel/speedSet", data: { ms: Number((e.target as HTMLSelectElement).value) } })}>
-          ${SPEEDS.map((ms) => html`<option value=${ms} ?selected=${ms === ui.speed}>${ms}ms</option>`)}
+        <select title="Playback speed" @change=${(e: Event) => this._dbg({ id: "devtools/speedSet", data: { ms: Number((e.target as HTMLSelectElement).value) } })}>
+          ${SPEEDS.map((ms) => html`<option value=${ms} ?selected=${ms === h.speed}>${ms}ms</option>`)}
         </select>
       </div>
     `;
@@ -579,7 +592,6 @@ export class KathaDevtools extends LitElement {
         <span class="row-actions">
           <button title="Jump to this step" @click=${(e: Event) => {
             e.stopPropagation();
-            this._ui({ id: "panel/playSet", data: { playing: false } });
             this._dbg({ id: "devtools/jumped", data: { seq: s.seq } });
           }}>Jump</button>
         </span>

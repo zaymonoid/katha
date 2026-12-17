@@ -267,3 +267,60 @@ for (const enabled of [true, false]) {
     }
   });
 }
+
+Deno.test("playback steps the store from the first step to live, then stops", () =>
+  Effect.gen(function* () {
+    const { dbg, app } = yield* setup(() => Effect.void);
+    for (let i = 0; i < 4; i++) app.put({ id: "inc" });
+    yield* settle(() => dbg.getState().steps.length === 4);
+    const seen: number[] = [];
+    app.subscribe((s) => seen.push(s.count));
+
+    dbg.put({ id: "devtools/speedSet", data: { ms: 50 } });
+    dbg.put({ id: "devtools/playStarted" });
+    yield* settle(() => dbg.getState().playing);
+    yield* settle(() => !dbg.getState().playing);
+    assertEquals(dbg.getState().cursor, null);
+    // It replayed from the first step up to live.
+    assert(seen.includes(1) && seen.at(-1) === 4, `seen ${seen}`);
+    // Playback's own runs are not the app's: the process monitor stays empty.
+    assertEquals(dbg.getState().handlers, {});
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("playback halts on stop and on a hand move; speed applies on the next tick", () =>
+  Effect.gen(function* () {
+    const { dbg, app } = yield* setup(() => Effect.void);
+    for (let i = 0; i < 8; i++) app.put({ id: "inc" });
+    yield* settle(() => dbg.getState().steps.length === 8);
+    const cursor = () => dbg.getState().cursor;
+    const holds = Effect.gen(function* () {
+      const at = cursor();
+      yield* Effect.sleep(200);
+      assertEquals(cursor(), at);
+      assert(at !== null, "stopped before live");
+    });
+    dbg.put({ id: "devtools/speedSet", data: { ms: 50 } });
+
+    dbg.put({ id: "devtools/playStarted" });
+    yield* settle(() => cursor() === 2);
+    dbg.put({ id: "devtools/playStopped" });
+    yield* settle(() => !dbg.getState().playing);
+    yield* holds;
+
+    // Resuming continues from the cursor; stepping back by hand stops it.
+    dbg.put({ id: "devtools/playStarted" });
+    yield* settle(() => cursor() === 3);
+    dbg.put({ id: "devtools/stepped", data: { by: -1 } });
+    yield* settle(() => !dbg.getState().playing);
+    assertEquals(cursor(), 2);
+    yield* holds;
+
+    // Slowed mid-playback: the tick already waiting keeps its speed, then it slows.
+    dbg.put({ id: "devtools/playStarted" });
+    yield* settle(() => cursor() === 3);
+    dbg.put({ id: "devtools/speedSet", data: { ms: 10_000 } });
+    yield* Effect.sleep(250);
+    assertEquals(cursor(), 4);
+    assert(dbg.getState().playing);
+    dbg.put({ id: "devtools/playStopped" });
+  }).pipe(Effect.scoped, Effect.runPromise));

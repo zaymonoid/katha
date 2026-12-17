@@ -14,6 +14,9 @@
  * - while the debugger is travelling, holds its state at the cursor: new
  *   actions are recorded (and folded onto live history) but not shown.
  *
+ * The debugger store's own process overrides the store's state to follow the
+ * cursor, and plays history back.
+ *
  * The debugger runs inside the instrumented store's root process, so it lives
  * and dies with the store's scope.
  *
@@ -21,11 +24,13 @@
  */
 
 import { Effect, Layer, PubSub, SubscriptionRef } from "effect";
+import { takeLatest } from "../combinators.ts";
 import { makeStore, StoreInstrument } from "../makeStore.ts";
 import { createStoreRef } from "../ref.ts";
 import { CurrentTrigger, type HandlerTracer, withHandlerTracer } from "../trace.ts";
 import type {
   Action,
+  Process,
   Store,
   StoreConfig,
   StoreContext,
@@ -212,7 +217,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         const debuggerStore = yield* makeStore({
           initialState: makeDevtoolsState<S, A>(config.initialState, options.maxAge),
           reduce: makeDevtoolsReducer<S, A>(userReduce, config.restore),
-          process: (dctx) => syncStore(dctx, ctx),
+          process: (dctx) => Effect.andThen(syncStore(dctx, ctx), playback<S, A>()(dctx)),
         }).pipe(Effect.provideService(StoreInstrument, identity));
         attach(debuggerStore);
 
@@ -352,3 +357,34 @@ const syncStore = <S, A extends Action>(
       ),
     );
   });
+
+/**
+ * The debugger store's playback: from `devtools/playStarted`, step the cursor
+ * every `speed` ms (read each tick, so a change applies to the next) until it
+ * reaches live, then put `devtools/playStopped`. A stop cancels the run;
+ * anything else that ends playback (moving the cursor by hand) ends it by the
+ * next tick.
+ */
+const playback = <S, A extends Action>(): Process<DevtoolsState<S, A>, DevtoolsAction<S, A>> =>
+  takeLatest<
+    DevtoolsState<S, A>,
+    DevtoolsAction<S, A>,
+    "devtools/playStarted" | "devtools/playStopped",
+    never
+  >(["devtools/playStarted", "devtools/playStopped"], (action, ctx) =>
+    Effect.gen(function* () {
+      if (action.id === "devtools/playStopped") return;
+      while (true) {
+        const { playing, speed } = yield* ctx.select();
+        if (!playing) return;
+        yield* Effect.sleep(speed);
+        const h = yield* ctx.select();
+        if (!h.playing) return;
+        if (h.cursor === null) {
+          yield* ctx.put({ id: "devtools/playStopped" });
+          return;
+        }
+        yield* ctx.put({ id: "devtools/playStepped" });
+      }
+    }),
+  );

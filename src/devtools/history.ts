@@ -92,7 +92,18 @@ export interface DevtoolsState<S, A extends Action> {
    * dropping the oldest finished first. Not part of a session.
    */
   readonly handlers: Readonly<Record<number, HandlerRun>>;
+  /**
+   * Playback: stepping the cursor forward on its own, every `speed` ms, until
+   * it reaches live. Moving the cursor any other way stops it. Not part of a
+   * session.
+   */
+  readonly playing: boolean;
+  /** Ms between playback steps. */
+  readonly speed: number;
 }
+
+/** Fastest playback step, in ms. */
+export const MIN_SPEED = 50;
 
 export const makeDevtoolsState = <S, A extends Action>(
   base: S,
@@ -106,6 +117,8 @@ export const makeDevtoolsState = <S, A extends Action>(
   nextSeq: 1,
   maxAge,
   handlers: {},
+  playing: false,
+  speed: 400,
 });
 
 // ---------------------------------------------------------------------------
@@ -144,6 +157,12 @@ export type DevtoolsAction<S, A extends Action> =
   | { readonly id: "devtools/reverted" }
   | { readonly id: "devtools/recordingSet"; readonly data: { readonly recording: boolean } }
   | { readonly id: "devtools/imported"; readonly data: Session<S, A> }
+  /** Start playback; from live it begins at the first step. */
+  | { readonly id: "devtools/playStarted" }
+  /** One step forward by playback itself, which (unlike `stepped`) keeps playing. */
+  | { readonly id: "devtools/playStepped" }
+  | { readonly id: "devtools/playStopped" }
+  | { readonly id: "devtools/speedSet"; readonly data: { readonly ms: number } }
   | {
       readonly id: "devtools/handler";
       readonly data: { readonly event: HandlerEvent; readonly at: number };
@@ -375,6 +394,14 @@ const withRestored = <S, A extends Action>(
   );
 };
 
+/** Moving the cursor by hand ends playback. */
+const stopped = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> =>
+  h.playing ? { ...h, playing: false } : h;
+
+/** The cursor at `index`: `null` (live) at the last step. */
+const cursorAt = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): number | null =>
+  index === h.steps.length - 1 ? null : h.steps[index].seq;
+
 /**
  * The debugger store's reducer, closed over the reducer of the store under
  * debug — which must be pure, since importing replays it — and
@@ -427,23 +454,36 @@ export const makeDevtoolsReducer =
       case "devtools/jumped": {
         const index = indexOfSeq(h, action.data.seq);
         if (index < 0) return undefined;
-        return { ...h, cursor: index === h.steps.length - 1 ? null : action.data.seq };
+        return { ...stopped(h), cursor: cursorAt(h, index) };
       }
       case "devtools/stepped": {
         if (h.steps.length === 0) return undefined;
         const index = Math.min(h.steps.length - 1, Math.max(0, viewedIndex(h) + action.data.by));
-        return { ...h, cursor: index === h.steps.length - 1 ? null : h.steps[index].seq };
+        return { ...stopped(h), cursor: cursorAt(h, index) };
       }
       case "devtools/live":
-        return h.cursor === null ? undefined : { ...h, cursor: null };
+        return h.cursor === null && !h.playing ? undefined : { ...stopped(h), cursor: null };
+      case "devtools/playStarted":
+        // Nothing to play back with fewer than two steps.
+        if (h.playing || h.steps.length < 2) return undefined;
+        return { ...h, playing: true, cursor: h.cursor ?? h.steps[0].seq };
+      case "devtools/playStepped":
+        if (!h.playing || h.cursor === null) return undefined;
+        return { ...h, cursor: cursorAt(h, viewedIndex(h) + 1) };
+      case "devtools/playStopped":
+        return h.playing ? stopped(h) : undefined;
+      case "devtools/speedSet": {
+        const speed = Math.max(MIN_SPEED, action.data.ms);
+        return h.speed === speed ? undefined : { ...h, speed };
+      }
       case "devtools/committed":
         return withRestored(
           restore,
-          { ...h, base: visibleState(h), steps: [], states: [], cursor: null },
+          { ...stopped(h), base: visibleState(h), steps: [], states: [], cursor: null },
           h.steps[viewedIndex(h)]?.at ?? 0,
         );
       case "devtools/reverted":
-        return { ...h, steps: [], states: [], cursor: null };
+        return { ...stopped(h), steps: [], states: [], cursor: null };
       case "devtools/recordingSet":
         return h.recording === action.data.recording
           ? undefined
@@ -454,7 +494,7 @@ export const makeDevtoolsReducer =
         const states = foldStates(reduce, base, steps);
         return withRestored(
           restore,
-          { ...h, base, steps, states, cursor: null, nextSeq },
+          { ...stopped(h), base, steps, states, cursor: null, nextSeq },
           steps.at(-1)?.at ?? 0,
         );
       }

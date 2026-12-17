@@ -54,6 +54,51 @@ Deno.test("jumping shows a past state; stepping walks; live returns", () => {
   assertEquals(visibleState(h), { count: 3 });
 });
 
+Deno.test("playback: starts at the first step from live, steps, and stops on a hand move", () => {
+  const h = live(fresh(), { id: "inc" }, { id: "inc" }, { id: "inc" });
+  assertEquals([h.playing, h.speed], [false, 400]);
+  // Nothing to play with fewer than two steps.
+  assertEquals(step(live(fresh(), { id: "inc" }), { id: "devtools/playStarted" }), undefined);
+  // Stepping while stopped, or stopping while stopped, does nothing.
+  assertEquals(step(h, { id: "devtools/playStepped" }), undefined);
+  assertEquals(step(h, { id: "devtools/playStopped" }), undefined);
+
+  const p = run(h, { id: "devtools/playStarted" });
+  assertEquals([p.playing, p.cursor], [true, 1]);
+  assertEquals(step(p, { id: "devtools/playStarted" }), undefined);
+  // From a past step it starts there.
+  const mid = run(h, { id: "devtools/jumped", data: { seq: 2 } }, { id: "devtools/playStarted" });
+  assertEquals(mid.cursor, 2);
+  // Its own steps keep playing; the last goes live, and there it stops stepping.
+  const p2 = run(p, { id: "devtools/playStepped" });
+  assertEquals([p2.playing, p2.cursor], [true, 2]);
+  const end = run(p2, { id: "devtools/playStepped" });
+  assertEquals([end.playing, end.cursor], [true, null]);
+  assertEquals(step(end, { id: "devtools/playStepped" }), undefined);
+  assertEquals(run(end, { id: "devtools/playStopped" }).playing, false);
+
+  // Moving the cursor by hand stops it, as does anything that resets history.
+  for (const a of [
+    { id: "devtools/jumped", data: { seq: 3 } },
+    { id: "devtools/stepped", data: { by: -1 } },
+    { id: "devtools/live" },
+    { id: "devtools/committed" },
+    { id: "devtools/reverted" },
+    { id: "devtools/imported", data: toSession(h) },
+  ] as DA[])
+    assertEquals(run(p, a).playing, false, a.id);
+  // Going live while already live still stops it.
+  assertEquals(run(end, { id: "devtools/live" }).playing, false);
+  // Recording doesn't.
+  assertEquals(live(p, { id: "inc" }).playing, true);
+
+  // Speed has a floor, and setting the same speed is a no-op.
+  assertEquals(run(h, { id: "devtools/speedSet", data: { ms: 10 } }).speed, 50);
+  assertEquals(step(h, { id: "devtools/speedSet", data: { ms: 400 } }), undefined);
+  // Neither is part of a session.
+  assertEquals(Object.keys(toSession(p)).sort(), ["base", "steps", "version"]);
+});
+
 Deno.test("actions recorded while travelling fold onto live history", () => {
   let h = live(fresh(), { id: "inc" }, { id: "inc" });
   h = run(h, { id: "devtools/jumped", data: { seq: 1 } });

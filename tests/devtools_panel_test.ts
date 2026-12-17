@@ -26,7 +26,6 @@ import {
   labelCounts,
   labelGroups,
   layoutRuns,
-  makePanelProcess,
   makePanelState,
   type PanelAction,
   type PanelState,
@@ -34,7 +33,6 @@ import {
   parseLogWidth,
   parseSession,
   pathKey,
-  playbackTick,
   previewValue,
   reducePanel,
   revealScroll,
@@ -220,16 +218,6 @@ Deno.test("parseAction and parseSession validate shape", () => {
   assertEquals(parseSession('{"version":2,"steps":[]}').ok, false);
 });
 
-Deno.test("playbackTick starts at the first step, steps, then stops", () => {
-  const h = makeHistory();
-  assertEquals(playbackTick(h, true), { id: "devtools/jumped", data: { seq: 1 } });
-  assertEquals(playbackTick(h, false), "stop");
-  const travelling = run(h, { id: "devtools/jumped", data: { seq: 3 } });
-  assertEquals(playbackTick(travelling, false), { id: "devtools/stepped", data: { by: 1 } });
-  const atEnd = run(travelling, { id: "devtools/stepped", data: { by: 2 } });
-  assertEquals(playbackTick(atEnd, false), "stop");
-});
-
 Deno.test("reducePanel", () => {
   const go = (s: PanelState, ...as: PanelAction[]) =>
     as.reduce((acc, a) => reducePanel(acc, a) ?? acc, s);
@@ -243,20 +231,12 @@ Deno.test("reducePanel", () => {
     { id: "panel/labelToggled", data: { label: "inc" } },
   );
   assertEquals([s.open, s.selected, s.toggled, s.hidden], [true, 3, ["a"], ["dec"]]);
-  // A tab switch resets tree toggles; playing follows the cursor.
-  const t = go(
-    s,
-    { id: "panel/tabSet", data: { tab: "state" } },
-    {
-      id: "panel/playSet",
-      data: { playing: true },
-    },
-  );
-  assertEquals([t.tab, t.toggled, t.playing, t.selected], ["state", [], true, null]);
-  // Going out of sight stops playback; setting the same open state is a no-op.
-  assertEquals(go(t, { id: "panel/openSet", data: { open: false } }).playing, false);
+  // A tab switch resets tree toggles.
+  const t = go(s, { id: "panel/tabSet", data: { tab: "state" } });
+  assertEquals([t.tab, t.toggled], ["state", []]);
+  // Setting the same open state is a no-op.
+  assertEquals(go(t, { id: "panel/openSet", data: { open: false } }).open, false);
   assertEquals(reducePanel(t, { id: "panel/openSet", data: { open: true } }), undefined);
-  assertEquals(reducePanel(t, { id: "panel/playSet", data: { playing: true } }), undefined);
 });
 
 Deno.test("reducePanel: picking a row in the log keeps the log's scroll, anything else reveals", () => {
@@ -270,8 +250,6 @@ Deno.test("reducePanel: picking a row in the log keeps the log's scroll, anythin
   // Moving the cursor (selection back to following) reveals.
   const travel = reducePanel(picked as PanelState, { id: "panel/selected", data: { seq: null } });
   assertEquals([travel?.selected, travel?.reveal], [null, true]);
-  const play = reducePanel(picked as PanelState, { id: "panel/playSet", data: { playing: true } });
-  assertEquals([play?.selected, play?.reveal], [null, true]);
 });
 
 Deno.test("revealScroll scrolls only when the row is not fully in view", () => {
@@ -308,30 +286,6 @@ Deno.test("the log/inspector split: clamping, columns, stored width", () => {
   assertEquals(reducePanel(s, { id: "panel/logWidthSet", data: { width: null } })?.logWidth, null);
 });
 
-Deno.test("the playback process steps the debugger to live, then stops", () =>
-  Effect.gen(function* () {
-    const devtools = makeDevtools();
-    const app = yield* makeStore(
-      devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
-    );
-    for (let i = 0; i < 4; i++) app.handle.put({ id: "inc" });
-    yield* settle(() => devtools.handle.getState().steps.length === 4);
-
-    const panel = yield* makeStore({
-      initialState: { ...makePanelState(), speed: 50 },
-      reduce: reducePanel,
-      process: makePanelProcess(devtools.handle),
-    });
-    const seen: number[] = [];
-    app.handle.subscribe((s) => seen.push(s.count));
-    panel.handle.put({ id: "panel/playSet", data: { playing: true } });
-    yield* settle(() => panel.handle.getState().playing);
-    yield* settle(() => !panel.handle.getState().playing);
-    assertEquals(devtools.handle.getState().cursor, null);
-    // It replayed from the first step up to live.
-    assert(seen.includes(1) && seen.at(-1) === 4, `seen ${seen}`);
-  }).pipe(Effect.scoped, Effect.runPromise));
-
 Deno.test({
   name: "<katha-devtools> renders the log and inspector",
   ...sanitize,
@@ -359,7 +313,19 @@ Deno.test({
       assertEquals(labels, ["inc", "dec"]);
       assertEquals(root.querySelector(".insp-head .label")?.textContent, "dec");
       assert(root.querySelector(".badge.live"));
+
+      // The tab stops the debugger's playback when it goes off screen…
+      const playing = () => devtools.handle.getState().playing;
+      devtools.handle.put({ id: "devtools/playStarted" });
+      yield* settle(playing);
+      el.active = false;
+      yield* settle(() => !playing());
+      // …and when it is unmounted.
+      el.active = true;
+      devtools.handle.put({ id: "devtools/playStarted" });
+      yield* settle(playing);
       el.remove();
+      yield* settle(() => !playing());
     }).pipe(Effect.scoped, Effect.runPromise),
 });
 

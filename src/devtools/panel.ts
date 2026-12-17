@@ -4,17 +4,14 @@
  * `<katha-devtools>` (see `devtools-panel.ts`) only renders and forwards
  * events. What it shows is computed here: the filtered log, causal chains, the
  * trace tree, flattened state trees, labels. Its UI state (selection, filter,
- * tab, expanded nodes, drafts, playback) is a katha store, and playback is a
- * process on it.
+ * tab, expanded nodes, drafts) is a katha store. Playback is the debugger's
+ * own (`history.ts`).
  *
  * @module
  */
 
-import { Effect } from "effect";
-import { takeLatest } from "../combinators.ts";
-import type { Action, Process, StoreHandle } from "../types.ts";
+import type { Action } from "../types.ts";
 import {
-  type DevtoolsAction,
   type DevtoolsState,
   type HandlerRun,
   type HandlerStatus,
@@ -22,7 +19,6 @@ import {
   type Path,
   type Session,
   type Step,
-  viewedIndex,
 } from "./history.ts";
 
 // ---------------------------------------------------------------------------
@@ -445,22 +441,6 @@ export const parseSession = <S, A extends Action>(text: string): Parsed<Session<
 // Playback
 // ---------------------------------------------------------------------------
 
-/**
- * What one playback tick does: start from the first step when live, step
- * forward while travelling, and stop once the cursor has caught up.
- */
-export const playbackTick = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
-  starting: boolean,
-): DevtoolsAction<S, A> | "stop" => {
-  if (h.steps.length < 2) return "stop";
-  if (h.cursor === null)
-    return starting ? { id: "devtools/jumped", data: { seq: h.steps[0].seq } } : "stop";
-  return viewedIndex(h) >= h.steps.length - 1
-    ? "stop"
-    : { id: "devtools/stepped", data: { by: 1 } };
-};
-
 // ---------------------------------------------------------------------------
 // The log/inspector split
 // ---------------------------------------------------------------------------
@@ -517,9 +497,6 @@ export interface PanelState {
   readonly tab: Tab;
   /** Tree nodes toggled away from their default, by `pathKey`. */
   readonly toggled: readonly string[];
-  readonly playing: boolean;
-  /** Ms between playback steps. */
-  readonly speed: number;
   readonly dispatchText: string;
   readonly error: string | null;
   /** The log column's dragged width in px; `null` is the default split. */
@@ -534,8 +511,6 @@ export const makePanelState = (open = false, logWidth: number | null = null): Pa
   hidden: [],
   tab: "action",
   toggled: [],
-  playing: false,
-  speed: 400,
   dispatchText: '{ "id": "" }',
   error: null,
   logWidth,
@@ -552,8 +527,6 @@ export type PanelAction =
   | { readonly id: "panel/labelToggled"; readonly data: { readonly label: string } }
   | { readonly id: "panel/tabSet"; readonly data: { readonly tab: Tab } }
   | { readonly id: "panel/nodeToggled"; readonly data: { readonly key: string } }
-  | { readonly id: "panel/playSet"; readonly data: { readonly playing: boolean } }
-  | { readonly id: "panel/speedSet"; readonly data: { readonly ms: number } }
   | { readonly id: "panel/dispatchTextSet"; readonly data: { readonly text: string } }
   | { readonly id: "panel/errorSet"; readonly data: { readonly error: string | null } }
   | { readonly id: "panel/logWidthSet"; readonly data: { readonly width: number | null } };
@@ -564,10 +537,7 @@ const toggle = <T>(xs: readonly T[], x: T): T[] =>
 export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefined => {
   switch (a.id) {
     case "panel/openSet":
-      // Out of sight, playback stops.
-      return s.open === a.data.open
-        ? undefined
-        : { ...s, open: a.data.open, playing: a.data.open && s.playing };
+      return s.open === a.data.open ? undefined : { ...s, open: a.data.open };
     case "panel/selected": {
       const reveal = !a.data.fromLog;
       return s.selected === a.data.seq && s.reveal === reveal
@@ -582,15 +552,6 @@ export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefin
       return { ...s, tab: a.data.tab, toggled: [] };
     case "panel/nodeToggled":
       return { ...s, toggled: toggle(s.toggled, a.data.key) };
-    case "panel/playSet":
-      // Playing follows the cursor, so drop any pinned selection.
-      return s.playing === a.data.playing
-        ? undefined
-        : a.data.playing
-          ? { ...s, playing: true, selected: null, reveal: true }
-          : { ...s, playing: false };
-    case "panel/speedSet":
-      return { ...s, speed: Math.max(50, a.data.ms) };
     case "panel/dispatchTextSet":
       return { ...s, dispatchText: a.data.text };
     case "panel/errorSet":
@@ -599,29 +560,3 @@ export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefin
       return s.logWidth === a.data.width ? undefined : { ...s, logWidth: a.data.width };
   }
 };
-
-/**
- * The panel store's process: while playing, step the debugger forward every
- * `speed` ms until it catches up. `takeLatest` cancels a run when playback is
- * toggled again.
- */
-export const makePanelProcess = <S, A extends Action>(
-  devtools: StoreHandle<DevtoolsState<S, A>, DevtoolsAction<S, A>>,
-): Process<PanelState, PanelAction> =>
-  takeLatest<PanelState, PanelAction, "panel/playSet", never>(["panel/playSet"], (action, ctx) =>
-    Effect.gen(function* () {
-      if (!action.data.playing) return;
-      let starting = true;
-      while (true) {
-        const next = playbackTick(devtools.getState(), starting);
-        starting = false;
-        if (next === "stop") {
-          yield* ctx.put({ id: "panel/playSet", data: { playing: false } });
-          return;
-        }
-        devtools.put(next);
-        const { speed } = yield* ctx.select();
-        yield* Effect.sleep(speed);
-      }
-    }),
-  );
