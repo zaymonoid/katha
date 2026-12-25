@@ -1,7 +1,7 @@
 # katha devtools demo
 
-A todo list, a fruit search and a favourites list wired through
-`makeDevtools().instrument(...)`, with two devtools sharing one frame
+The shared demo app ([`../demo-app`](../demo-app)): a todo list, a fruit search
+and a favourites list, its store instrumented by `makeDevtools()`, with two devtools sharing one frame
 (`@zaymonoid/katha/devtools-shell`): the store debugger (`mountStoreDevtools`)
 and the query cache (`mountQueryDevtools`), each a tab. One trigger
 (bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
@@ -53,6 +53,10 @@ would for a user. Its own `deno.json` holds its tasks and dependencies; being a
 member without a `name`, it is never published (JSR) and the npm build
 (`scripts/build_npm.ts`) never sees it.
 
-Set `devtoolsEnabled` in the Boot section of `app.ts` to `false` to run the
+The app itself (store, reducers, processes, queries, view) lives in the
+`@katha-examples/demo-app` member, imported by name; `app.ts` is just the
+devtools wiring, handing the app its store layer and mounting the tools.
+
+Set `devtoolsEnabled` in `app.ts` to `false` to run the
 same app without devtools: they are created and attached only when enabled,
 and both tools (and the frame they share) are separate chunks, loaded only then.

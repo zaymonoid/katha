@@ -81,7 +81,7 @@ import {
 } from "./devtools/panel.ts";
 import { devtoolsControls, devtoolsTokens } from "./devtools/theme.ts";
 import { mountDevtoolsTab } from "./devtools-shell.ts";
-import { makeStore } from "./makeStore.ts";
+import { makeStore, StoreInstrument } from "./makeStore.ts";
 import { PACKAGE_NAME } from "./package.ts";
 import { createStoreRef } from "./ref.ts";
 import type { Action, StoreHandle } from "./types.ts";
@@ -163,6 +163,12 @@ export class KathaDevtools extends LitElement {
 
   /** The app store's handle — enables the dispatch box. */
   declare store: DispatchTarget | undefined;
+
+  /**
+   * Instrument for the panel's own UI store: another debugger's `instrument`,
+   * to debug this panel. Read when the panel connects. Default: none.
+   */
+  declare instrument: StoreInstrument | undefined;
 
   private _panel: StoreHandle<PanelState, PanelAction> | undefined;
   private _panelFiber: Fiber.Fiber<unknown> | undefined;
@@ -253,6 +259,7 @@ export class KathaDevtools extends LitElement {
     const { ref, attach } = createStoreRef<PanelState, PanelAction>(initial);
     this._panel = ref;
     this._panelState = initial;
+    const instrument: StoreInstrument = this.instrument ?? ((config) => config);
     this._panelFiber = Effect.runFork(
       Effect.scoped(
         Effect.gen(function* () {
@@ -260,7 +267,7 @@ export class KathaDevtools extends LitElement {
             initialState: initial,
             reduce: reducePanel,
             process: () => Effect.void,
-          });
+          }).pipe(Effect.provideService(StoreInstrument, instrument));
           attach(store);
           yield* Effect.never;
         }),

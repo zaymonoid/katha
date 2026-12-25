@@ -6,6 +6,15 @@ All notable changes to katha are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Devtoolception: debug the store debugger with another one. `makeDevtools({ instrumentSelf })`
+  instruments the debugger's own store with another debugger's `instrument` (default: none, as
+  before), and `<katha-devtools>` takes an `instrument` property for its panel's UI store.
+  `<katha-devtools-shell>` reads an optional `storage-key` attribute, so a second frame keeps its
+  own prefs. See the new `examples/devtoolception`, which shares the demo app
+  (`examples/demo-app`) with `examples/devtools`.
+
 ### Changed
 
 - **Breaking:** mutation action ids move under `katha/query/`: `katha/mutation/run`, `started`,

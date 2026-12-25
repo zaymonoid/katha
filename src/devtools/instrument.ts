@@ -66,6 +66,11 @@ export interface DevtoolsOptions {
   readonly maxAge?: number;
   /** Clock for step timestamps. Default `Date.now`. */
   readonly now?: () => number;
+  /**
+   * Instrument for the debugger's own store: another debugger's `instrument`,
+   * to debug this one ("devtoolception"). Default: none, never instrumented.
+   */
+  readonly instrumentSelf?: StoreInstrument;
 }
 
 /**
@@ -213,12 +218,13 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         // Subscribe first — the startup contract — so no early put is missed.
         const transitions = yield* PubSub.subscribe(ctx.transitions);
 
-        // Not instrumented itself: this fiber may run under `layer`.
+        // Not instrumented by `layer` (this fiber may run under it), only by
+        // an explicit `instrumentSelf`.
         const debuggerStore = yield* makeStore({
           initialState: makeDevtoolsState<S, A>(config.initialState, options.maxAge),
           reduce: makeDevtoolsReducer<S, A>(userReduce, config.restore),
           process: (dctx) => Effect.andThen(syncStore(dctx, ctx), playback<S, A>()(dctx)),
-        }).pipe(Effect.provideService(StoreInstrument, identity));
+        }).pipe(Effect.provideService(StoreInstrument, options.instrumentSelf ?? identity));
         attach(debuggerStore);
 
         // What user processes see. While the debugger travels, the store is

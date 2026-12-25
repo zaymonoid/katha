@@ -414,6 +414,18 @@
       ]
     },
     "members": {
+      "examples/demo-app": {
+        "dependencies": [
+          "npm:effect@4",
+          "npm:lit@3"
+        ]
+      },
+      "examples/devtoolception": {
+        "dependencies": [
+          "npm:effect@4",
+          "npm:lit@3"
+        ]
+      },
       "examples/devtools": {
         "dependencies": [
           "npm:effect@4",

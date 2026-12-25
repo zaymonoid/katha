@@ -135,17 +135,17 @@ export const isToggleKey = (
 
 const viewportHeight = (): number => window.innerHeight || 800;
 
-const readStorage = (): string | null => {
+const readStorage = (key: string): string | null => {
   try {
-    return window.localStorage?.getItem(STORAGE_KEY) ?? null;
+    return window.localStorage?.getItem(key) ?? null;
   } catch {
     return null;
   }
 };
 
-const writeStorage = (prefs: ShellPrefs) => {
+const writeStorage = (key: string, prefs: ShellPrefs) => {
   try {
-    window.localStorage?.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    window.localStorage?.setItem(key, JSON.stringify(prefs));
   } catch {
     // storage full or blocked: prefs just don't persist
   }
@@ -176,7 +176,8 @@ export const mountDevtoolsTab = (tab: DevtoolsTab): (() => void) =>
 /**
  * `<katha-devtools-shell>`: the shared frame. Prefer {@linkcode mountDevtoolsTab};
  * the attributes `open`, `position` and `button-position` are defaults that
- * persisted prefs override.
+ * persisted prefs override. `storage-key` sets where those prefs persist, so a
+ * second frame keeps its own.
  */
 export class KathaDevtoolsShell extends LitElement {
   static properties: PropertyDeclarations = {
@@ -187,6 +188,11 @@ export class KathaDevtoolsShell extends LitElement {
 
   /** Corner of the viewport the trigger sits in. Default `bottom-right`. */
   declare buttonPosition: string | null;
+
+  /** Where prefs persist: the `storage-key` attribute (for a second frame), else the default. */
+  private get _storageKey(): string {
+    return this.getAttribute("storage-key") ?? STORAGE_KEY;
+  }
 
   declare private _tabs: readonly DevtoolsTab[];
   declare private _prefs: ShellPrefs;
@@ -205,7 +211,7 @@ export class KathaDevtoolsShell extends LitElement {
       open: this.hasAttribute("open"),
       position: oneOf(POSITIONS, this.getAttribute("position"), "bottom"),
     };
-    this._prefs = parsePrefs(readStorage(), defaults);
+    this._prefs = parsePrefs(readStorage(this._storageKey), defaults);
     window.addEventListener("keydown", this._onKey);
   }
 
@@ -246,7 +252,7 @@ export class KathaDevtoolsShell extends LitElement {
 
   private _setPrefs(patch: Partial<ShellPrefs>) {
     this._prefs = { ...this._prefs, ...patch };
-    writeStorage(this._prefs);
+    writeStorage(this._storageKey, this._prefs);
   }
 
   private _onKey = (e: KeyboardEvent) => {
@@ -268,7 +274,7 @@ export class KathaDevtoolsShell extends LitElement {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      writeStorage(this._prefs);
+      writeStorage(this._storageKey, this._prefs);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);

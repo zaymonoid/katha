@@ -2,7 +2,7 @@
   "name": "@zaymonoid/katha",
   "version": "0.5.0",
   "license": "MIT",
-  "workspace": ["./examples/devtools"],
+  "workspace": ["./examples/demo-app", "./examples/devtools", "./examples/devtoolception"],
   "compilerOptions": {
     "noImplicitOverride": false,
     "experimentalDecorators": true,
