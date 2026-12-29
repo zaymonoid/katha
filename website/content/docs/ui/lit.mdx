@@ -1,0 +1,74 @@
+---
+title: "Lit"
+description: "The Lit adapter has one function, fromStore, which reads a value from the store and updates the component when the value changes."
+---
+
+```bash
+npm install lit
+```
+
+## fromStore
+
+```ts twoslash title="counter.ts"
+// @filename: store.ts
+export { store } from "@/snippets/counter";
+// @filename: counter.ts
+// ---cut---
+import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement } from "lit";
+import { store } from "./store.ts";
+
+export class CounterElement extends LitElement {
+  private count = fromStore(this, store, (state) => state.count);
+  private active = fromStore(this, store, (state) => state.items.filter((item) => item.active));
+
+  render() {
+    return html`
+      <button @click=${() => store.dispatch({ id: "counter/increment" })}>
+        Count ${this.count.value}, ${this.active.value.length} active
+      </button>
+    `;
+  }
+}
+
+customElements.define("counter-element", CounterElement);
+```
+
+`fromStore` returns a [reactive controller](https://lit.dev/docs/composition/controllers/). `value` is read-only.
+
+The controller compares values [by content](/docs/concepts/value-equality), so the `filter` above does not cause an update when the same items are active.
+
+## Selectors that use properties
+
+A selector can read the component's properties. `value` matches the current properties in both `willUpdate` and `render`.
+
+```ts twoslash title="user-name.ts"
+// @filename: store.ts
+import { createStoreRef } from "@zaymonoid/katha";
+import type { Action, State } from "./state.ts";
+export const { ref: store, attach } = createStoreRef<State, Action>({ users: {} });
+// @filename: state.ts
+export type State = { readonly users: Readonly<Record<string, { readonly name: string }>> };
+export type Action = { readonly id: "users/loaded"; readonly data: State["users"] };
+// @filename: user-name.ts
+// ---cut---
+import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement } from "lit";
+import { property } from "lit/decorators.js";
+import { store } from "./store.ts";
+
+export class UserName extends LitElement {
+  @property() userId = "";
+
+  // The state is { users: Record<string, { name: string }> }.
+  private user = fromStore(this, store, (state) => state.users[this.userId]);
+
+  render() {
+    return html`${this.user.value?.name ?? "Unknown"}`;
+  }
+}
+```
+
+## Mutations
+
+Pass the `select` of a [mutation](/docs/query/mutations) to `fromStore`, and dispatch the action that `makeAction` builds. [Triggering mutations](/docs/query/triggering-mutations) has a complete button.

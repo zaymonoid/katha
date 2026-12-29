@@ -1,0 +1,59 @@
+---
+title: "katha/react"
+description: "Every export of @zaymonoid/katha/react: the hooks useSelector and useMutation."
+---
+
+The [React](/docs/ui/react) hooks need `react` 18 or 19 and `use-sync-external-store`.
+
+```ts twoslash
+import { useMutation, useSelector } from "@zaymonoid/katha/react";
+```
+
+## useSelector
+
+Reads a value from the [store](/docs/concepts/store) and renders the component again when the value changes. See [useSelector](/docs/ui/react#useselector).
+
+```ts twoslash signature
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+// ---cut---
+declare function useSelector<S, A extends Action, T>(
+  store: StoreHandle<S, A>,
+  select: (s: S) => T,
+): T;
+```
+
+## useMutation
+
+Starts runs of a [mutation](/docs/query/mutations) and reads the mutation's status. See [useMutation](/docs/ui/react#usemutation).
+
+```ts twoslash signature
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+import type { MutationDefinition, QueriesState } from "@zaymonoid/katha/query";
+import type { UseMutationResult } from "@zaymonoid/katha/react";
+// ---cut---
+declare function useMutation<
+  V,
+  S extends {
+    queries: QueriesState;
+  },
+  A extends Action,
+>(
+  store: StoreHandle<S, A>,
+  mutation: MutationDefinition<string, V, S, unknown>,
+): UseMutationResult<V>;
+```
+
+## UseMutationResult
+
+The return type of `useMutation`. See [useMutation](/docs/ui/react#usemutation) and [MutationState](/docs/reference/query#mutationstate).
+
+```ts twoslash signature
+import type { MutationState } from "@zaymonoid/katha/query";
+// ---cut---
+type UseMutationResult<V> = MutationState<V> & {
+  readonly isPending: boolean;
+  readonly error: string | undefined;
+  readonly variables: V | undefined;
+  readonly trigger: (variables: V) => void;
+};
+```

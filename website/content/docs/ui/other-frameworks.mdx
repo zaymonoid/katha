@@ -1,0 +1,227 @@
+---
+title: "Other frameworks"
+description: "An adapter is a function that connects a store to a user interface framework. Write one for Vue, Solid, Svelte or any other framework."
+---
+
+## What the store gives you
+
+An adapter uses a [store handle](/docs/concepts/store#store-handle):
+
+```ts twoslash
+import type { Action } from "@zaymonoid/katha";
+import type { StoreHandle as KathaHandle } from "@zaymonoid/katha";
+// ---cut---
+interface StoreHandle<S, A extends Action> {
+  readonly dispatch: (action: A) => void;
+  readonly getState: () => S;
+  readonly subscribe: (listener: (state: S) => void) => () => void;
+}
+// ---cut-after---
+type Same<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
+type S = { readonly n: number };
+const same: Same<StoreHandle<S, Action>["subscribe"], KathaHandle<S, Action>["subscribe"]> = true;
+```
+
+## A general adapter
+
+```ts twoslash title="watch.ts"
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+import { deepEqual } from "fast-equals";
+
+export function watch<S, A extends Action, T>(
+  store: StoreHandle<S, A>,
+  select: (state: S) => T,
+  onChange: (selected: T) => void,
+): () => void {
+  let selected = select(store.getState());
+  onChange(selected);
+
+  return store.subscribe((state) => {
+    const next = select(state);
+    if (deepEqual(selected, next)) return;
+    selected = next;
+    onChange(next);
+  });
+}
+```
+
+Call `watch` when the component mounts, and copy the value into the component's state in `onChange`. Call the returned function when the component unmounts.
+
+- The first call to `onChange` covers a change between the first render and the mount.
+- A comparison with `===` would render the component after every action, because a selector such as `state.items.filter(…)` returns a new array each time.
+- The store records listeners by function. Pass a new function for each component, or the first component to unsubscribe removes the subscription for the others.
+
+## Vue, Solid and Svelte
+
+<Tabs items={["Vue", "Solid", "Svelte"]}>
+<Tab>
+
+```ts twoslash title="use-selector.ts"
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+import { deepEqual } from "fast-equals";
+import { type ComputedRef, computed, onMounted, onUnmounted, shallowRef } from "vue";
+
+export function useSelector<S, A extends Action, T>(
+  store: StoreHandle<S, A>,
+  select: (state: S) => T,
+): ComputedRef<T> {
+  const state = shallowRef(store.getState());
+  let unsubscribe = () => {};
+
+  onMounted(() => {
+    unsubscribe = store.subscribe((next) => {
+      state.value = next;
+    });
+  });
+  onUnmounted(() => unsubscribe());
+
+  return computed<T>((previous) => {
+    const next = select(state.value);
+    return previous !== undefined && deepEqual(previous, next) ? previous : next;
+  });
+}
+```
+
+Needs Vue 3.4 or later.
+
+</Tab>
+<Tab>
+
+```ts twoslash title="create-selector.ts"
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+import { deepEqual } from "fast-equals";
+import { type Accessor, createMemo, createSignal, onSettled } from "solid-js";
+
+export function createSelector<S, A extends Action, T>(
+  store: StoreHandle<S, A>,
+  select: (state: S) => T,
+): Accessor<T> {
+  const [state, setState] = createSignal({ current: store.getState() });
+
+  onSettled(() =>
+    store.subscribe((current) => {
+      setState({ current });
+    }),
+  );
+
+  return createMemo(() => select(state().current), { equals: deepEqual });
+}
+```
+
+Needs Solid 2.
+
+</Tab>
+<Tab>
+
+```ts twoslash title="create-selector.svelte.ts"
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+import { deepEqual } from "fast-equals";
+import { createSubscriber } from "svelte/reactivity";
+
+export function createSelector<S, A extends Action, T>(
+  store: StoreHandle<S, A>,
+  select: (state: S) => T,
+): { readonly current: T } {
+  const subscribe = createSubscriber((update) => store.subscribe(update));
+  let previous = select(store.getState());
+
+  const selected = $derived.by(() => {
+    subscribe();
+    const next = select(store.getState());
+    if (!deepEqual(previous, next)) previous = next;
+    return previous;
+  });
+
+  return {
+    get current() {
+      return selected;
+    },
+  };
+}
+```
+
+Needs Svelte 5.7 or later. The file name must end in `.svelte.ts`. A component reads `selected.current`.
+
+</Tab>
+</Tabs>
+
+A selector can read props in all three adapters.
+
+## Before the store has started
+
+Components usually import a [store ref](/docs/concepts/store-ref), which behaves differently [before and after `attach`](/docs/concepts/store-ref#before-and-after-attach):
+
+- Take the first value from `getState`. Before `attach`, `subscribe` does not call the listener.
+- Expect the listener to run during `subscribe`, after `attach`. React's `useSyncExternalStore` does not allow such a call, so the React adapter ignores calls that happen before `subscribe` returns:
+
+```ts twoslash
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+// ---cut---
+const subscribeOnly = <S, A extends Action>(store: StoreHandle<S, A>, onStoreChange: () => void) => {
+  let subscribed = false;
+  const unsubscribe = store.subscribe(() => {
+    if (subscribed) onStoreChange();
+  });
+  subscribed = true;
+  return unsubscribe;
+};
+```
+
+If a selector throws while `attach` runs, the ref drops the listener, and the component never updates again.
+
+## Server rendering
+
+Subscribe in a hook that runs only in the browser, such as Vue's `onMounted` or Solid's `onSettled`. A subscription made on the server is never removed, because the server does not unmount components.
+
+Attach the store after hydration, so that the HTML and the first render in the browser agree.
+
+A module on the server is shared by every request. Do not put one user's data into a store that a module exports.
+
+## Mutations
+
+A helper for [mutations](/docs/query/mutations), with the Vue adapter:
+
+```ts twoslash title="use-mutation.ts"
+// @filename: use-selector.ts
+export * from "@/snippets/vue/use-selector";
+// @filename: use-mutation.ts
+// ---cut---
+import type { StoreHandle } from "@zaymonoid/katha";
+import type { MutationDefinition, QueriesAction, QueriesState } from "@zaymonoid/katha/query";
+import { useSelector } from "./use-selector.ts";
+
+export function useMutation<V, S extends { queries: QueriesState }>(
+  store: StoreHandle<S, QueriesAction>,
+  mutation: MutationDefinition<string, V, S, unknown>,
+) {
+  return {
+    state: useSelector(store, mutation.select),
+    trigger: (variables: V) => store.dispatch(mutation.makeAction(variables)),
+  };
+}
+```
+
+## Test your adapter
+
+Test the adapter against a real store:
+
+- The component renders the initial state before `attach`.
+- An action that the component dispatches before `attach` changes the component after `attach`.
+- An action that changes other state does not render the component again.
+- A selector that returns an equal new array does not render the component again.
+- A changed prop changes the selected value without an action.
+- An action dispatched between the first render and the mount is not lost.
+- No listener remains after the component unmounts.
+
+See the tests of the [React](https://github.com/zaymonoid/katha/blob/main/tests/react_test.ts) and [Lit](https://github.com/zaymonoid/katha/blob/main/tests/lit_test.ts) adapters.
+
+## Add your framework to katha
+
+If you use Vue, Solid, Svelte, Angular, Preact, Qwik or something newer, [open an issue](https://github.com/zaymonoid/katha/issues), even if you do not plan to write the adapter yourself. Include:
+
+- the framework and the versions you need
+- the name and signature a user of the framework would expect, such as `useSelector` or `fromStore`
+- how the framework subscribes to an external store, with a link to its documentation
+- your adapter, if you have one
+
+The source of the existing adapters is in [`src/react.ts`](https://github.com/zaymonoid/katha/blob/main/src/react.ts) and [`src/lit.ts`](https://github.com/zaymonoid/katha/blob/main/src/lit.ts).

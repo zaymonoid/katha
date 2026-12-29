@@ -1,0 +1,135 @@
+---
+title: "Startup and lifetime"
+description: "The order in which a store starts, how long each part runs, and how to stop a store."
+---
+
+A [store](/docs/concepts/store) starts its [processes](/docs/concepts/processes) once, and runs them until the store closes. The order of startup decides which [actions](/docs/concepts/actions) a process can see.
+
+## Startup order
+
+1. `makeStore` creates the state from `initialState`.
+2. `makeStore` starts the [root process](/docs/concepts/processes#the-root-process), which runs until its first wait.
+3. `makeStore` returns the store, and the store begins to reduce actions dispatched through the [store handle](/docs/concepts/store#store-handle).
+
+A process built by a [combinator](/docs/concepts/combinators) waits for actions as soon as the root process starts the process with `yield*`. If the root process only starts such processes, all of them are waiting before `makeStore` returns, and no action is missed.
+
+Code that runs before the store exists can dispatch to a [store ref](/docs/concepts/store-ref). The ref buffers the actions until `attach` runs.
+
+<Callout type="warn" title="Waiting in the root process">
+If the root process waits, for example with `Effect.sleep` or a request, the processes after the wait start later. Those processes miss every action dispatched before they start. Start the combinators first and wait afterwards.
+</Callout>
+
+A process that you fork with `Effect.forkScoped` normally starts after the root process continues. If the forked process must see the first actions, pass [`{ startImmediately: true }`](/docs/concepts/processes#processes-that-wait).
+
+## Work at startup
+
+The initial state is not the result of an action, so the initial state does not start a handler. To run a handler at startup, dispatch an action at the end of the root process, after the process that waits for the action:
+
+```ts twoslash
+import { combinators, type Process } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+type State = { readonly theme: string };
+type Action =
+  | { readonly id: "app/started" }
+  | { readonly id: "theme/loaded"; readonly data: string };
+
+const { takeEvery } = combinators<State, Action>();
+
+const loadTheme = takeEvery(["app/started"], (_action, ctx) =>
+  ctx.dispatch({ id: "theme/loaded", data: localStorage.getItem("theme") ?? "light" }),
+);
+
+const rootProcess: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    yield* loadTheme(ctx);
+    yield* ctx.dispatch({ id: "app/started" });
+  });
+```
+
+[Queries](/docs/query) do not need a startup action. A query reads the state when its process starts, and fetches what the state needs.
+
+## Restoring saved state
+
+Pass the saved state as `initialState` to both `createStoreRef` and `makeStore`. Leave the cache out, and use `initialQueriesState` for the `queries` slice.
+
+<Callout type="warn" title="Do not restore the query cache">
+A saved cache can contain an entry whose fetch was still running. The new store treats the entry as fresh and does not fetch, so the entry stays `"loading"`.
+</Callout>
+
+## How long each part runs
+
+A scope is Effect's record of what to clean up. When a scope closes, Effect stops the fibers and releases the resources in the scope.
+
+| Part | Runs until |
+| --- | --- |
+| The store and its processes | The scope in which `makeStore` ran closes |
+| A handler | The handler ends, a combinator interrupts the handler, or the store closes |
+| A resource acquired in a handler | The store closes, unless you use `Effect.scoped` |
+| A process or a `forkScoped` [fiber](/docs/reference/glossary#fiber) started in a handler | The store closes, even if the handler ended earlier |
+| A query fetch, and the resources in the fetch | The fetch ends, a newer fetch replaces the fetch, or the store closes |
+| A [mutation](/docs/query/mutations) run, and the resources in the run | The run ends or the store closes |
+
+## Resources in handlers
+
+A handler uses the store's scope, so a resource that the handler acquires stays open until the store closes. Add `Effect.scoped` to release the resource when the handler ends:
+
+```ts twoslash
+type State = null;
+type Action = { readonly id: "import/start"; readonly data: string };
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+const { takeEvery } = combinators<State, Action>();
+
+const openChannel = (name: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => new BroadcastChannel(name)),
+    (channel) => Effect.sync(() => channel.close()),
+  );
+
+const announceImport = takeEvery(["import/start"], (action) =>
+  Effect.gen(function* () {
+    const channel = yield* openChannel("imports");
+    channel.postMessage(action.data);
+  }).pipe(Effect.scoped),
+);
+```
+
+Without `Effect.scoped`, every `import/start` action leaves a channel open until the store closes, and TypeScript does not report the omission.
+
+## Closing the store
+
+To close a store built with `ManagedRuntime`, call `runtime.dispose()`. The call interrupts the running handlers, fetches and mutation runs. The promise resolves when their [finalizers](/docs/concepts/take-latest#interruption-and-finalizers) have finished.
+
+An application with one store for the life of the page does not need to call `dispose`. Close the store in a test, in a widget that is removed from the page, and during [hot reload](#hot-reload).
+
+To start again, create a new store and a new [store ref](/docs/concepts/store-ref#limits). Do not attach a second store to a ref, because the listeners that subscribed earlier stay on the first store.
+
+## Hot reload
+
+During development, a bundler runs the store module again when you edit the module or a process that the module imports. The new module creates a new store, and the state starts again from `initialState`. The old store continues to run its processes until you dispose the old runtime.
+
+Vite passes `import.meta.hot.data` from one version of a module to the next. Keep the runtime there, and dispose the previous one. Add this code at the end of `store.ts`:
+
+```ts twoslash title="store.ts"
+/// <reference types="vite/client" />
+import { makeStore, type Store } from "@zaymonoid/katha";
+import { Context, Layer, ManagedRuntime } from "effect";
+import { type Action, type State, reduce, rootProcess } from "@/snippets/counter";
+class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
+const runtime = ManagedRuntime.make(
+  Layer.effect(
+    AppStore,
+    makeStore({ initialState: { count: 0, items: [] }, reduce, process: rootProcess }),
+  ),
+);
+// ---cut---
+if (import.meta.hot) {
+  import.meta.hot.data.runtime?.dispose();
+  import.meta.hot.data.runtime = runtime;
+}
+```
+
+`import.meta.hot.dispose` does not work here, because Vite calls the dispose callback only in the module that accepts the update. That module is usually a component that imports the store.

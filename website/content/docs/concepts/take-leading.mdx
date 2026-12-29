@@ -1,0 +1,82 @@
+---
+title: "takeLeading"
+description: "takeLeading is a combinator that runs one handler at a time, and ignores matching actions while the handler is running."
+---
+
+import { orders } from "./take-leading.demo";
+
+<Timeline demo={orders} />
+
+## Example: placing an order
+
+```ts twoslash title="orders.ts"
+// @filename: api.ts
+export { placeOrder } from "@/snippets/fakes";
+// @filename: orders.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { placeOrder } from "./api.ts";
+
+export type State = { readonly status: "open" | "placing" | "placed" | "failed" };
+export type Action =
+  | { readonly id: "order/place"; readonly data: { readonly basketId: string } }
+  | { readonly id: "order/placed" }
+  | { readonly id: "order/failed"; readonly data: string };
+
+const { takeLeading } = combinators<State, Action>();
+
+export const orders = takeLeading(["order/place"], (action, ctx) =>
+  placeOrder(action.data.basketId).pipe(
+    Effect.flatMap(() => ctx.dispatch({ id: "order/placed" })),
+    Effect.catch((error) => ctx.dispatch({ id: "order/failed", data: error.message })),
+  ),
+);
+```
+
+## Overlapping actions
+
+`takeLeading` does not queue an ignored [action](/docs/concepts/actions).
+
+The [reducer](/docs/concepts/reducers) still runs for every action, including the ignored ones.
+
+## Handlers that never end
+
+A handler that never ends blocks every later action, so give a request a time limit with `Effect.timeout`. The server may have placed the order before the timeout, so check with the server before the customer tries again.
+
+## Limits
+
+`takeLeading` prevents a second order only while the first handler is running. To prevent an order after `order/placed`, leave a placed order unchanged in the reducer, and check the state in the handler:
+
+```ts twoslash
+import { combinators, type Reducer } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { placeOrder } from "@/snippets/fakes";
+import type { Action, State } from "@/snippets/orders";
+const { takeLeading } = combinators<State, Action>();
+// ---cut---
+const reduce: Reducer<State, Action> = (state, action) => {
+  switch (action.id) {
+    case "order/place":
+      return state.status === "placed" ? state : { status: "placing" };
+    case "order/placed":
+      return { status: "placed" };
+    case "order/failed":
+      return { status: "failed" };
+    default:
+      return undefined;
+  }
+};
+
+const orders = takeLeading(["order/place"], (action, ctx, state) => {
+  if (state.status === "placed") return Effect.void;
+  return placeOrder(action.data.basketId).pipe(
+    Effect.flatMap(() => ctx.dispatch({ id: "order/placed" })),
+    Effect.catch((error) => ctx.dispatch({ id: "order/failed", data: error.message })),
+  );
+});
+```
+
+A reducer that sets `"placing"` for every `order/place` would replace `"placed"` before the handler starts, and the check would never match.
+
+One [watcher](/docs/concepts/combinators#several-ids) waits for every action the combinator matches, so an order for one basket also blocks an order for another.

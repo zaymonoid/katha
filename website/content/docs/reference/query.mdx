@@ -1,0 +1,675 @@
+---
+title: "katha/query"
+description: "Every export of @zaymonoid/katha/query: queries, mutations, and the reducer that stores the results of both."
+---
+
+```ts twoslash
+import { defineMutation, defineQuery, queriesReducer } from "@zaymonoid/katha/query";
+```
+
+Most applications need `defineQuery`, `defineMutation`, `queriesReducer` and `initialQueriesState`.
+
+## Queries
+
+### defineQuery
+
+Defines data to fetch as a function of the state. See [Defining queries](/docs/query/defining-queries).
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { MultiQueryDefinition, QueriesState, QueryEntry, SingleQueryDefinition } from "@zaymonoid/katha/query";
+// ---cut---
+declare function defineQuery<
+  T,
+  S extends {
+    queries: QueriesState;
+  },
+  E extends QueryEntry<T, unknown> = QueryEntry<T>,
+>(
+  name: string,
+  derive: (state: S) => E | null,
+): SingleQueryDefinition<
+  Effect.Success<E["fetch"]>,
+  S,
+  Exclude<Effect.Services<E["fetch"]>, Scope.Scope>
+>;
+
+declare function defineQuery<
+  T,
+  S extends {
+    queries: QueriesState;
+  },
+  E extends QueryEntry<T, unknown> = QueryEntry<T>,
+>(
+  name: string,
+  derive: (state: S) => Array<E>,
+): MultiQueryDefinition<
+  Effect.Success<E["fetch"]>,
+  S,
+  Exclude<Effect.Services<E["fetch"]>, Scope.Scope>
+>;
+```
+
+### QueryEntry
+
+A key, and the Effect that fetches the data for the key. See [Defining queries](/docs/query/defining-queries).
+
+```ts twoslash signature
+import type { Effect } from "effect";
+// ---cut---
+type QueryEntry<T, R = never> = {
+  readonly key: string;
+  readonly fetch: Effect.Effect<T, unknown, R>;
+};
+```
+
+### SingleQueryDefinition
+
+What `defineQuery` returns for a query with one entry at a time. See [Defining queries](/docs/query/defining-queries).
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { Action, StoreContext } from "@zaymonoid/katha";
+import type { InvalidateOptions, QueriesState, QueryInvalidateAction, QueryState } from "@zaymonoid/katha/query";
+interface QueryDefinitionBase<S extends {
+    queries: QueriesState;
+}, R = never> {
+    readonly name: string;
+    readonly makeInvalidateAction: (options?: InvalidateOptions) => QueryInvalidateAction;
+    readonly process: <A extends Action>(ctx: StoreContext<S, A>) => Effect.Effect<void, never, R | Scope.Scope>;
+}
+// ---cut---
+interface SingleQueryDefinition<
+  T,
+  S extends {
+    queries: QueriesState;
+  },
+  R = never,
+> extends QueryDefinitionBase<S, R> {
+  readonly select: (state: S) => QueryState<T> | undefined;
+  readonly selectByKey?: "Use .select() for single-key queries";
+}
+```
+
+### MultiQueryDefinition
+
+What `defineQuery` returns for a query with several entries.
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { Action, StoreContext } from "@zaymonoid/katha";
+import type { InvalidateOptions, QueriesState, QueryInvalidateAction, QueryState } from "@zaymonoid/katha/query";
+interface QueryDefinitionBase<S extends {
+    queries: QueriesState;
+}, R = never> {
+    readonly name: string;
+    readonly makeInvalidateAction: (options?: InvalidateOptions) => QueryInvalidateAction;
+    readonly process: <A extends Action>(ctx: StoreContext<S, A>) => Effect.Effect<void, never, R | Scope.Scope>;
+}
+// ---cut---
+interface MultiQueryDefinition<
+  T,
+  S extends {
+    queries: QueriesState;
+  },
+  R = never,
+> extends QueryDefinitionBase<S, R> {
+  readonly select?: "Use .selectByKey(state, key) for multi-key queries";
+  readonly selectByKey: (state: S, key: string) => QueryState<T> | undefined;
+}
+```
+
+Both definitions extend a base that katha does not export:
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { Action, StoreContext } from "@zaymonoid/katha";
+import type { InvalidateOptions, QueriesState, QueryInvalidateAction } from "@zaymonoid/katha/query";
+// ---cut---
+interface QueryDefinitionBase<
+  S extends {
+    queries: QueriesState;
+  },
+  R = never,
+> {
+  readonly name: string;
+  readonly makeInvalidateAction: (options?: InvalidateOptions) => QueryInvalidateAction;
+  readonly process: <A extends Action>(
+    ctx: StoreContext<S, A>,
+  ) => Effect.Effect<void, never, R | Scope.Scope>;
+}
+```
+
+### QueryState
+
+The state of one entry. See [Reading a query](/docs/query/defining-queries#reading-a-query) for the meaning of each field.
+
+```ts twoslash signature
+import type { QueryStatus } from "@zaymonoid/katha/query";
+// ---cut---
+interface QueryState<T> {
+  readonly status: QueryStatus;
+  readonly data: T | undefined;
+  readonly error: string | undefined;
+  readonly isFetching: boolean;
+  readonly isStale: boolean;
+  readonly dataUpdatedAt: number | undefined;
+}
+```
+
+### QueryStatus
+
+The `status` of an entry. See [Reading a query](/docs/query/defining-queries#reading-a-query).
+
+```ts twoslash signature
+type QueryStatus = "loading" | "success" | "error";
+```
+
+## Invalidation
+
+### InvalidateOptions
+
+The argument of a query's `makeInvalidateAction`. See [Invalidation](/docs/query/invalidation).
+
+```ts twoslash signature
+interface InvalidateOptions {
+  readonly key?: string;
+  readonly soft?: boolean;
+}
+```
+
+### invalidateQuery
+
+Builds an invalidation from a query's name. See [By name](/docs/query/invalidation#by-name).
+
+```ts twoslash signature
+import type { InvalidateOptions, QueryInvalidateAction } from "@zaymonoid/katha/query";
+// ---cut---
+declare const invalidateQuery: (
+  query: string,
+  options?: InvalidateOptions,
+) => QueryInvalidateAction;
+```
+
+### QueryInvalidateAction
+
+The action that `makeInvalidateAction` and `invalidateQuery` build. See [Invalidation](/docs/query/invalidation).
+
+```ts twoslash signature
+import type { ActionOf } from "@zaymonoid/katha";
+import type { QueriesAction, QueryActionId } from "@zaymonoid/katha/query";
+// ---cut---
+type QueryInvalidateAction = ActionOf<QueriesAction, typeof QueryActionId.invalidate>;
+```
+
+### Invalidation
+
+One soft invalidation. Without `key`, the invalidation covers every entry of the query. See [Soft invalidation](/docs/query/invalidation#soft-invalidation).
+
+```ts twoslash signature
+interface Invalidation {
+  readonly query: string;
+  readonly key?: string;
+}
+```
+
+## Mutations
+
+### defineMutation
+
+Defines a write to the server. See [Mutations](/docs/query/mutations).
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { MultiQueryDefinition, MutationDefinition, MutationTarget, QueriesState, SingleQueryDefinition } from "@zaymonoid/katha/query";
+interface MutationConfigBase<V, R = never> {
+    readonly run: (variables: V) => Effect.Effect<unknown, unknown, R>;
+    readonly invalidates?: ReadonlyArray<string | {
+        readonly name: string;
+    }>;
+    readonly concurrency?: "every" | "leading";
+}
+// ---cut---
+declare function defineMutation<
+  Name extends string,
+  T,
+  V,
+  S extends {
+    queries: QueriesState;
+  },
+  R = never,
+>(
+  name: Name,
+  config: MutationConfigBase<V, R> & {
+    readonly query: SingleQueryDefinition<T, S, unknown>;
+    readonly optimistic?: (data: T, variables: V) => T;
+  },
+): MutationDefinition<Name, V, S, Exclude<R, Scope.Scope>>;
+
+declare function defineMutation<
+  Name extends string,
+  T,
+  V,
+  S extends {
+    queries: QueriesState;
+  },
+  R = never,
+>(
+  name: Name,
+  config: MutationConfigBase<V, R> & {
+    readonly query: MultiQueryDefinition<T, S, unknown>;
+    readonly key: (variables: V) => string;
+    readonly optimistic?: (data: T, variables: V) => T;
+  },
+): MutationDefinition<Name, V, S, Exclude<R, Scope.Scope>>;
+
+declare function defineMutation<
+  Name extends string,
+  V,
+  S extends {
+    queries: QueriesState;
+  },
+  R = never,
+>(
+  name: Name,
+  config: MutationConfigBase<V, R> & {
+    readonly optimistic?: ReadonlyArray<MutationTarget<V>>;
+  },
+): MutationDefinition<Name, V, S, Exclude<R, Scope.Scope>>;
+```
+
+The third overload has no target query, and needs [explicit type arguments](/docs/query/mutations#a-mutation-without-a-target).
+
+The three overloads share options that katha does not export as a type:
+
+```ts twoslash signature
+import type { Effect } from "effect";
+// ---cut---
+interface MutationConfigBase<V, R = never> {
+  readonly run: (variables: V) => Effect.Effect<unknown, unknown, R>;
+  readonly invalidates?: ReadonlyArray<
+    | string
+    | {
+        readonly name: string;
+      }
+  >;
+  readonly concurrency?: "every" | "leading";
+}
+```
+
+### MutationDefinition
+
+What `defineMutation` returns. See [Start the process](/docs/query/mutations#start-the-process).
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { Action, StoreContext } from "@zaymonoid/katha";
+import type { MutationRunAction, MutationState, QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+interface MutationDefinition<
+  Name extends string,
+  V,
+  S extends {
+    queries: QueriesState;
+  },
+  R = never,
+> {
+  readonly name: Name;
+  readonly makeAction: (variables: V) => MutationRunAction<Name, V>;
+  readonly select: (state: S) => MutationState<V>;
+  readonly process: <A extends Action>(
+    ctx: StoreContext<S, A>,
+  ) => Effect.Effect<void, never, R | Scope.Scope>;
+}
+```
+
+### MutationState
+
+What a mutation's `select` returns. See [Status](/docs/query/mutations#status).
+
+```ts twoslash signature
+import type { MutationRun } from "@zaymonoid/katha/query";
+// ---cut---
+type MutationState<V = unknown> =
+  | {
+      readonly status: "idle";
+    }
+  | MutationRun<V>;
+```
+
+### MutationRun
+
+The latest run of a mutation. The three members have different values of `status`. See [Status](/docs/query/mutations#status).
+
+```ts twoslash signature
+type MutationRun<V = unknown> =
+  | {
+      readonly status: "pending";
+      readonly intentId: string;
+      readonly variables: V;
+      readonly submittedAt: number;
+    }
+  | {
+      readonly status: "success";
+      readonly intentId: string;
+      readonly variables: V;
+      readonly submittedAt: number;
+    }
+  | {
+      readonly status: "error";
+      readonly intentId: string;
+      readonly variables: V;
+      readonly submittedAt: number;
+      readonly error: string;
+    };
+```
+
+### MutationStatus
+
+The `status` of a mutation. See [Status](/docs/query/mutations#status).
+
+```ts twoslash signature
+import type { MutationState } from "@zaymonoid/katha/query";
+// ---cut---
+type MutationStatus = MutationState["status"];
+```
+
+### MutationRunAction
+
+The action that `makeAction` builds. See [Triggering mutations](/docs/query/triggering-mutations).
+
+```ts twoslash signature
+import type { MutationActionId } from "@zaymonoid/katha/query";
+// ---cut---
+type MutationRunAction<Name extends string, V> = {
+  readonly id: typeof MutationActionId.run;
+  readonly data: {
+    readonly name: Name;
+    readonly variables: V;
+  };
+};
+```
+
+## Optimistic updates
+
+### onQuery
+
+Changes a query with one entry, from a mutation without a target query. See [One write that changes several queries](/docs/query/optimistic-updates#one-write-that-changes-several-queries).
+
+```ts twoslash signature
+import type { MutationTarget, SingleQueryDefinition } from "@zaymonoid/katha/query";
+// ---cut---
+declare function onQuery<T, V>(
+  query: SingleQueryDefinition<T, any, unknown>,
+  apply: (data: T, variables: V) => T,
+): MutationTarget<V>;
+```
+
+### onQueryKey
+
+Changes one entry of a query with several entries, from a mutation without a target query. See [One write that changes several queries](/docs/query/optimistic-updates#one-write-that-changes-several-queries).
+
+```ts twoslash signature
+import type { MultiQueryDefinition, MutationTarget } from "@zaymonoid/katha/query";
+// ---cut---
+declare function onQueryKey<T, V>(
+  query: MultiQueryDefinition<T, any, unknown>,
+  keyOf: (variables: V) => string,
+  apply: (data: T, variables: V) => T,
+): MutationTarget<V>;
+```
+
+### MutationTarget
+
+What `onQuery` and `onQueryKey` return: a query that a mutation changes, with an optional overlay. See [One write that changes several queries](/docs/query/optimistic-updates#one-write-that-changes-several-queries).
+
+```ts twoslash signature
+type MutationTarget<V> =
+  | {
+      readonly query: string;
+      readonly key: "every";
+    }
+  | {
+      readonly query: string;
+      readonly key: "current" | ((variables: V) => string);
+      readonly overlay?: (data: unknown, variables: V) => unknown;
+    };
+```
+
+### TargetKey
+
+Which entries of a query a target covers. See [One write that changes several queries](/docs/query/optimistic-updates#one-write-that-changes-several-queries).
+
+```ts twoslash signature
+type TargetKey<V> = "every" | "current" | ((variables: V) => string);
+```
+
+- `"every"` covers all entries, and is used for `invalidates`.
+- `"current"` covers the entry whose key `derive` returns when the run starts.
+- A function computes the key from the variables.
+
+### OverlayIntent
+
+The record of one optimistic run. See [How the value is computed](/docs/query/optimistic-updates#how-the-value-is-computed).
+
+```ts twoslash signature
+import type { IntentPhase, IntentTarget } from "@zaymonoid/katha/query";
+// ---cut---
+interface OverlayIntent {
+  readonly intentId: string;
+  readonly mutation: string;
+  readonly variables: unknown;
+  readonly phase: IntentPhase;
+  readonly targets: readonly IntentTarget[];
+}
+```
+
+### IntentPhase
+
+Whether the run is pending, or waits for the refetch. See [How the value is computed](/docs/query/optimistic-updates#how-the-value-is-computed).
+
+```ts twoslash signature
+type IntentPhase = "pending" | "settling";
+```
+
+### IntentTarget
+
+The entry that an intent changes. See [How the value is computed](/docs/query/optimistic-updates#how-the-value-is-computed).
+
+```ts twoslash signature
+interface IntentTarget {
+  readonly query: string;
+  readonly key: string;
+}
+```
+
+## State and actions
+
+### queriesReducer
+
+The reducer for the `queries` slice. See [Wiring into the store](/docs/query/wiring).
+
+```ts twoslash signature
+import type { Reducer } from "@zaymonoid/katha";
+import type { QueriesAction, QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+declare const queriesReducer: Reducer<QueriesState, QueriesAction>;
+```
+
+### initialQueriesState
+
+The empty state for the `queries` slice. See [Wiring into the store](/docs/query/wiring).
+
+```ts twoslash signature
+import type { QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+declare const initialQueriesState: QueriesState;
+```
+
+### QueriesState
+
+The state of the `queries` slice. `cache` has the entries by query name and key. `overlays` has the open intents. `mutations` has the latest run of each mutation by name. See [Cache and reconciliation](/docs/query/cache).
+
+```ts twoslash signature
+import type { MutationRun, OverlayIntent, QueryState } from "@zaymonoid/katha/query";
+// ---cut---
+interface QueriesState {
+  readonly cache: Record<string, Record<string, QueryState<unknown>>>;
+  readonly overlays: readonly OverlayIntent[];
+  readonly mutations: Record<string, MutationRun>;
+}
+```
+
+### QueryActionId
+
+The ids of the actions that report fetches and invalidate entries.
+
+```ts twoslash signature
+declare const QueryActionId: {
+  readonly started: "katha/query/started";
+  readonly success: "katha/query/success";
+  readonly error: "katha/query/error";
+  readonly invalidate: "katha/query/invalidate";
+};
+```
+
+### MutationActionId
+
+The ids of the actions that start and report runs. See [Responding to the result](/docs/query/triggering-mutations#responding-to-the-result).
+
+```ts twoslash signature
+declare const MutationActionId: {
+  readonly run: "katha/mutation/run";
+  readonly started: "katha/mutation/started";
+  readonly success: "katha/mutation/success";
+  readonly error: "katha/mutation/error";
+};
+```
+
+### QueriesAction
+
+The union of every action that `queriesReducer` handles. See [Responding to the result](/docs/query/triggering-mutations#responding-to-the-result).
+
+```ts twoslash signature
+import type { IntentTarget, Invalidation, MutationActionId, QueryActionId } from "@zaymonoid/katha/query";
+// ---cut---
+type QueriesAction =
+  | {
+      readonly id: typeof QueryActionId.started;
+      readonly data: {
+        readonly query: string;
+        readonly key: string;
+      };
+    }
+  | {
+      readonly id: typeof QueryActionId.success;
+      readonly data: {
+        readonly query: string;
+        readonly key: string;
+        readonly result: unknown;
+        readonly dataUpdatedAt: number;
+      };
+    }
+  | {
+      readonly id: typeof QueryActionId.error;
+      readonly data: {
+        readonly query: string;
+        readonly key: string;
+        readonly error: string;
+      };
+    }
+  | {
+      readonly id: typeof QueryActionId.invalidate;
+      readonly data: {
+        readonly query: string;
+        readonly key?: string;
+        readonly soft?: boolean;
+      };
+    }
+  | {
+      readonly id: typeof MutationActionId.run;
+      readonly data: {
+        readonly name: string;
+        readonly variables: unknown;
+      };
+    }
+  | {
+      readonly id: typeof MutationActionId.started;
+      readonly data: {
+        readonly name: string;
+        readonly intentId: string;
+        readonly variables: unknown;
+        readonly targets: readonly IntentTarget[];
+        readonly submittedAt: number;
+      };
+    }
+  | {
+      readonly id: typeof MutationActionId.success;
+      readonly data: {
+        readonly name: string;
+        readonly intentId: string;
+        readonly invalidations: readonly Invalidation[];
+      };
+    }
+  | {
+      readonly id: typeof MutationActionId.error;
+      readonly data: {
+        readonly name: string;
+        readonly intentId: string;
+        readonly error: string;
+      };
+    };
+```
+
+## Functions for tools
+
+### mutationTargets
+
+Lists the queries that a mutation's configuration changes.
+
+```ts twoslash signature
+import type { MutationTarget, MutationTargetsConfig } from "@zaymonoid/katha/query";
+// ---cut---
+declare const mutationTargets: <V>(
+  config: MutationTargetsConfig<V>,
+) => readonly MutationTarget<V>[];
+```
+
+### MutationTargetsConfig
+
+The part of a mutation's configuration that `mutationTargets` reads.
+
+```ts twoslash signature
+import type { MutationTarget } from "@zaymonoid/katha/query";
+// ---cut---
+interface MutationTargetsConfig<V> {
+  readonly query?: {
+    readonly name: string;
+  };
+  readonly key?: (variables: V) => string;
+  readonly optimistic?: ((data: never, variables: V) => unknown) | ReadonlyArray<MutationTarget<V>>;
+  readonly invalidates?: ReadonlyArray<
+    | string
+    | {
+        readonly name: string;
+      }
+  >;
+}
+```
+
+### resolveTargets
+
+Computes the keys of a run's targets, and the invalidations to apply after a success. `currentKeys` has the current key of each query by name.
+
+```ts twoslash signature
+import type { IntentTarget, Invalidation, MutationTarget } from "@zaymonoid/katha/query";
+// ---cut---
+declare const resolveTargets: <V>(
+  targets: readonly MutationTarget<V>[],
+  variables: V,
+  currentKeys: Readonly<Record<string, string | undefined>>,
+) => {
+  readonly targets: readonly IntentTarget[];
+  readonly invalidations: readonly Invalidation[];
+};
+```

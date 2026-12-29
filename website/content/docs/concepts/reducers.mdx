@@ -1,0 +1,91 @@
+---
+title: "Reducers"
+description: "A reducer is a pure function that computes the next state from the current state and an action."
+---
+
+```ts twoslash
+import type { Reducer } from "@zaymonoid/katha";
+
+type Toast = { readonly id: number; readonly message: string; readonly duration: number };
+
+type ToastAction =
+  | { readonly id: "toast/show"; readonly data: Omit<Toast, "id"> }
+  | { readonly id: "toast/clear"; readonly data: { readonly id: number } };
+
+interface ToastState {
+  readonly lastId: number;
+  readonly toasts: readonly Toast[];
+}
+
+const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
+  switch (action.id) {
+    case "toast/show": {
+      const id = state.lastId + 1;
+      return { lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
+    }
+    case "toast/clear":
+      return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.data.id) };
+    default:
+      return undefined;
+  }
+};
+```
+
+Return `undefined` when the [action](/docs/concepts/actions) changes nothing.
+
+## Purity
+
+Return a new object for a change, and leave the current state unmodified.
+
+A reducer can compute an id from the state, as `toast/show` does with `lastId`. Read the clock and generate random values [before you dispatch the action](/docs/concepts/actions#action-constructors). Work that takes time, such as a request, goes in a [process](/docs/concepts/processes).
+
+If a reducer throws, the [store](/docs/concepts/store) [logs the error](/docs/guides/errors), drops the action and keeps the state.
+
+## Combining reducers
+
+`combineReducers` builds one reducer from several. Each reducer computes one property of the state, called a **slice**.
+
+```ts twoslash title="reducer.ts"
+import type { Reducer } from "@zaymonoid/katha";
+import { toastReducer } from "@/snippets/toast";
+// ---cut---
+import { combineReducers } from "@zaymonoid/katha";
+
+type User = { readonly id: string; readonly name: string };
+type SessionState = { readonly user: User | null };
+type SessionAction =
+  | { readonly id: "session/started"; readonly data: { readonly user: User } }
+  | { readonly id: "session/ended" };
+
+const sessionReducer: Reducer<SessionState, SessionAction> = (_state, action) => {
+  switch (action.id) {
+    case "session/started":
+      return { user: action.data.user };
+    case "session/ended":
+      return { user: null };
+    default:
+      return undefined;
+  }
+};
+
+export const reduce = combineReducers({
+  session: sessionReducer,
+  toasts: toastReducer,
+});
+```
+
+Every slice's reducer runs for every action, and can read only its own slice. If a change depends on another slice, include the data in the action.
+
+## StateOf and ActionsOf
+
+```ts twoslash
+import { reduce } from "@/snippets/reducer";
+// ---cut---
+import type { ActionsOf, StateOf } from "@zaymonoid/katha";
+
+type AppState = StateOf<typeof reduce>;
+//   ^?
+
+type AppAction = ActionsOf<typeof reduce>;
+//   ^?
+```

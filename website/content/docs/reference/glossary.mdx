@@ -1,0 +1,188 @@
+---
+title: "Glossary"
+description: "Definitions of the terms that the katha documentation uses."
+---
+
+## Action
+
+A plain object with a string `id` that describes an event or a request. See [Actions](/docs/concepts/actions).
+
+## Adapter
+
+A function that connects a [store](/docs/concepts/store) to a user interface framework. See [Other frameworks](/docs/ui/other-frameworks).
+
+## Attach
+
+To connect a [store ref](/docs/concepts/store-ref) to a [store](/docs/concepts/store) that has started.
+
+## Combinator
+
+A function that builds a [process](/docs/concepts/processes) from action ids and a handler. See [Combinators](/docs/concepts/combinators).
+
+## Defect
+
+An unexpected error that does not appear in an Effect's type, such as an exception. See [Errors and defects](/docs/guides/errors).
+
+## Derive
+
+The function passed to `defineQuery`, which computes the keys and fetches a query needs from the state. See [Defining queries](/docs/query/defining-queries).
+
+## Dispatch
+
+To send an action to the store. `store.dispatch` adds the action to a queue. See [Dispatching an action](/docs/concepts/actions#dispatching-an-action).
+
+## Entry
+
+The cached status and data for one key of a [query](/docs/query). See [Cache and reconciliation](/docs/query/cache).
+
+## Failure
+
+An expected error that appears in an Effect's type. See [Errors and defects](/docs/guides/errors).
+
+## Fiber
+
+A unit of work that Effect runs. Fibers run concurrently, and a fiber can be interrupted.
+
+## Finalizer
+
+An Effect that runs when another Effect ends, including by interruption. See [Interruption and finalizers](/docs/concepts/take-latest#interruption-and-finalizers).
+
+## Fresh
+
+Said of an entry that exists and is not stale. See [Reconciliation](/docs/query/cache#reconciliation).
+
+## Handler
+
+The function passed to a [combinator](/docs/concepts/combinators). The arguments are an action, the [store context](/docs/concepts/store-context) and the state the action produced. A handler returns an Effect.
+
+## Hard invalidation
+
+An invalidation that removes entries. Components go back to their loading state until the next fetch finishes. See [Hard invalidation](/docs/query/invalidation#hard-invalidation).
+
+## Intent
+
+The record of one optimistic run: the mutation's name, the variables and the entries to change. An intent is open until katha removes the intent. See [Optimistic updates](/docs/query/optimistic-updates#how-the-value-is-computed).
+
+## Interrupt
+
+To stop a running fiber. Effect runs the fiber's finalizers before the fiber ends.
+
+## Invalidation
+
+An action that marks entries stale or removes them, so that katha fetches again. See [Invalidation](/docs/query/invalidation).
+
+## Key
+
+The string that identifies an entry within a query. See [Defining queries](/docs/query/defining-queries).
+
+## Layer
+
+Effect's description of how to build a [service](/docs/guides/services).
+
+## Listener
+
+A function passed to `subscribe`. The store calls the function with the current state, and again after every action. See [subscribe](/docs/concepts/store#subscribe).
+
+## Mutation
+
+A write to the server. After a success, katha refetches the queries that the mutation lists. See [Mutations](/docs/query/mutations).
+
+## Optimistic update
+
+The expected result of a mutation, shown before the server has answered. See [Optimistic updates](/docs/query/optimistic-updates).
+
+## Overlay
+
+The change that a mutation's `optimistic` function makes to cached data when the data is read. See [Optimistic updates](/docs/query/optimistic-updates#how-the-value-is-computed).
+
+## Process
+
+A long-running Effect that waits for actions and performs side effects. See [Processes](/docs/concepts/processes).
+
+## Publish
+
+To send a transition to every process that subscribed. See [Transitions](/docs/concepts/transitions).
+
+## Query
+
+A description of data to fetch, computed from the state. See [Queries](/docs/query/defining-queries).
+
+## Reconciliation
+
+The comparison of the entries a query needs with the entries in the cache. See [Reconciliation](/docs/query/cache#reconciliation).
+
+## Reducer
+
+A pure function that computes the next state from the current state and an action. See [Reducers](/docs/concepts/reducers).
+
+## Root process
+
+The process that the store starts. The root process starts the others. See [The root process](/docs/concepts/processes#the-root-process).
+
+## Run
+
+One execution of a mutation. See [Mutations](/docs/query/mutations#status).
+
+## Scope
+
+Effect's record of what to clean up. The store and its processes stop when the store's scope closes. See [Lifetime](/docs/concepts/store#lifetime).
+
+## Selector
+
+A function that computes a value from the state. See [Value equality](/docs/concepts/value-equality).
+
+## Service
+
+A dependency that Effect code requires by name and a layer provides. See [Services and dependency injection](/docs/guides/services).
+
+## Settling
+
+The phase of an intent after the write has succeeded and before the refetched data is in the cache. See [Optimistic updates](/docs/query/optimistic-updates#how-the-value-is-computed).
+
+## Slice
+
+One property of the state, with its own reducer. See [Combining reducers](/docs/concepts/reducers#combining-reducers).
+
+## Soft invalidation
+
+An invalidation that marks entries stale. Components keep the old data during the refetch. See [Soft invalidation](/docs/query/invalidation#soft-invalidation).
+
+## Stale
+
+Said of an entry that an invalidation has marked as out of date. See [Soft invalidation](/docs/query/invalidation#soft-invalidation).
+
+## Store
+
+The object that contains the state, runs the reducer and starts the processes. See [Store](/docs/concepts/store).
+
+## Store context
+
+The object a process uses to read state and dispatch actions. See [Store context](/docs/concepts/store-context).
+
+## Store handle
+
+The plain JavaScript interface of a store: `dispatch`, `getState` and `subscribe`. See [Store handle](/docs/concepts/store#store-handle).
+
+## Store ref
+
+A store handle that works before the store has started. See [Store ref](/docs/concepts/store-ref).
+
+## Target
+
+A query that a mutation changes. See [Options](/docs/query/mutations#options).
+
+## Transition
+
+An action paired with the state its reduction produced. See [Transitions](/docs/concepts/transitions).
+
+## Value equality
+
+Two values are equal when their contents are equal. See [Value equality](/docs/concepts/value-equality).
+
+## Variables
+
+The argument of a mutation's `run`. See [Mutations](/docs/query/mutations).
+
+## Watcher
+
+The fiber that a [combinator](/docs/concepts/combinators) starts. A watcher waits for matching actions and starts the handler. See [Several ids](/docs/concepts/combinators#several-ids).

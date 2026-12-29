@@ -1,0 +1,95 @@
+---
+title: "Queries and mutations"
+description: "katha/query fetches data from a server, caches the data in the store, and sends changes back. A query describes the data to fetch."
+---
+
+```ts twoslash title="queries.ts"
+// @filename: api.ts
+export { fetchUser } from "@/snippets/app";
+// @filename: state.ts
+export type { AppState } from "@/snippets/app";
+// @filename: queries.ts
+// ---cut---
+import { defineQuery } from "@zaymonoid/katha/query";
+import { fetchUser } from "./api.ts";
+import type { AppState } from "./state.ts";
+
+export const userQuery = defineQuery("user", ({ selection }: AppState) =>
+  selection.userId ? { key: selection.userId, fetch: fetchUser(selection.userId) } : null,
+);
+```
+
+When `selection.userId` changes to a user that is not cached, katha fetches the user. No component asks for the fetch.
+
+<FrameworkTabs>
+<ReactExample>
+
+```tsx twoslash title="user-name.tsx"
+// @filename: store.ts
+export { store } from "@/snippets/app";
+// @filename: queries.ts
+export { userQuery } from "@/snippets/app";
+// @filename: user-name.tsx
+// ---cut---
+import { useSelector } from "@zaymonoid/katha/react";
+import { userQuery } from "./queries.ts";
+import { store } from "./store.ts";
+
+export function UserName() {
+  const user = useSelector(store, userQuery.select);
+
+  if (user?.data) return <p>{user.data.name}</p>;
+  if (user?.status === "error") return <p role="alert">{user.error}</p>;
+  return <p>Loading</p>;
+}
+```
+
+</ReactExample>
+<LitExample>
+
+```ts twoslash title="user-name.ts"
+// @filename: store.ts
+export { store } from "@/snippets/app";
+// @filename: queries.ts
+export { userQuery } from "@/snippets/app";
+// @filename: user-name.ts
+// ---cut---
+import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement } from "lit";
+import { userQuery } from "./queries.ts";
+import { store } from "./store.ts";
+
+export class UserName extends LitElement {
+  private user = fromStore(this, store, userQuery.select);
+
+  render() {
+    const user = this.user.value;
+    if (user?.data) return html`<p>${user.data.name}</p>`;
+    if (user?.status === "error") return html`<p role="alert">${user.error}</p>`;
+    return html`<p>Loading</p>`;
+  }
+}
+```
+
+</LitExample>
+</FrameworkTabs>
+
+## From state to screen
+
+The function you pass to `defineQuery` is called `derive`.
+
+<QueryDiagram />
+
+## Compared with TanStack Query
+
+The table describes the default behavior of TanStack Query for React.
+
+| TanStack Query | katha/query |
+| -------------- | ----------- |
+| A mounted component usually starts the fetch. `queryClient` can fetch earlier | The state starts the fetch, whether or not a component reads the data |
+| `useQuery` with a key and a function, which `queryOptions` can share | `defineQuery`, read with a selector |
+| Data is stale immediately unless you set `staleTime`. Unused data is removed after five minutes (`gcTime`) | Data becomes stale only by invalidation, and entries stay until removed |
+| Retries a failed fetch three times in the browser | No retries. Add [`Effect.retry`](/docs/query/defining-queries#failed-fetches) to the fetch |
+| Refetches stale data on mount, on window focus and on reconnect | No automatic refetch. [Dispatch an invalidation](/docs/query/invalidation#refetching-on-focus-or-on-a-timer) |
+| Has infinite queries | No equivalent |
+| A component shows the mutation's `variables`, or `onMutate` writes to the cache and `onError` restores the cache | `optimistic` computes the shown value, and the cache keeps the server's data |

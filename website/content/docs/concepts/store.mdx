@@ -1,0 +1,72 @@
+---
+title: "Store"
+description: "The store is the object that contains the application's state, runs the reducer and starts the processes."
+---
+
+When an [action](/docs/concepts/actions) is dispatched, the store calls the [reducer](/docs/concepts/reducers), then its [listeners](#subscribe), and publishes the action to the [processes](/docs/concepts/processes).
+
+## makeStore
+
+```ts twoslash
+import { type Action, type State, reduce, rootProcess } from "@/snippets/counter";
+// ---cut---
+import { makeStore } from "@zaymonoid/katha";
+import type { Store } from "@zaymonoid/katha";
+import { Context, Layer, ManagedRuntime } from "effect";
+
+const initialState: State = { count: 0, items: [] };
+
+class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
+
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({ initialState, reduce, process: rootProcess }),
+);
+
+const runtime = ManagedRuntime.make(AppStoreLive);
+```
+
+| Option         | Purpose                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `initialState` | The state before the first action                                                              |
+| `reduce`       | Optional. Without a reducer, actions are published and the state never changes    |
+| `process`      | The [root process](/docs/concepts/processes#the-root-process). Required                        |
+
+The first use of the runtime creates the store. To import the store before then, use a [store ref](/docs/concepts/store-ref).
+
+## Lifetime
+
+A scope is Effect's record of what to clean up. The store runs until the scope that created the store closes. `runtime.dispose()` closes the scope and stops every process.
+
+<Callout type="warn" title="Dispatching an action after the store has closed">
+The store handle still accepts actions after the scope closes. The actions are queued and never reduced. katha reports nothing until the queue is full, when `dispatch` throws.
+</Callout>
+
+## Store handle
+
+A **store handle** is the plain JavaScript interface of a store, with no Effect types. On these pages, `store` is a store handle.
+
+```ts twoslash
+import { store } from "@/snippets/counter";
+// ---cut---
+const unsubscribe = store.subscribe((state) => console.log(state.count));
+
+store.dispatch({ id: "counter/increment" });
+console.log(store.getState().count); // the count before the increment
+
+unsubscribe();
+```
+
+`makeStore` returns a `Store`, which contains the handle as `handle`, beside the members of the [store context](/docs/concepts/store-context).
+
+### dispatch
+
+`dispatch` adds the action to a queue and returns. The store reduces queued actions in order, after the current JavaScript task.
+
+The queue holds 8,192 actions. `dispatch` throws when the queue is full, which usually means that code is dispatching actions in a loop.
+
+### subscribe
+
+`subscribe` calls the listener immediately with the current state, then after every action, including an action that changes nothing. [Compare the state object](/docs/concepts/value-equality#comparisons-that-use-references) before doing expensive work.
+
+Subscribing the same function twice creates one subscription, and the first unsubscribe removes the listener.

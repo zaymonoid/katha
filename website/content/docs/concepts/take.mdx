@@ -1,0 +1,67 @@
+---
+title: "take"
+description: "take is an Effect that waits for one matching action and returns the action."
+---
+
+## Example: confirming a deletion
+
+```ts twoslash
+// @filename: api.ts
+export { deleteFile } from "@/snippets/fakes";
+// @filename: deletions.ts
+// ---cut---
+import { combinators, take } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { deleteFile } from "./api.ts";
+
+type State = { readonly question: string | null; readonly error: string | null };
+type Action =
+  | { readonly id: "file/delete"; readonly data: string }
+  | { readonly id: "dialog/ask"; readonly data: string }
+  | { readonly id: "dialog/confirmed" }
+  | { readonly id: "dialog/declined" }
+  | { readonly id: "file/deleted"; readonly data: string }
+  | { readonly id: "file/failed"; readonly data: string };
+
+const { takeLeading } = combinators<State, Action>();
+
+const deletions = takeLeading(["file/delete"], (action, ctx) =>
+  Effect.gen(function* () {
+    yield* ctx.dispatch({ id: "dialog/ask", data: `Delete ${action.data}?` });
+
+    const answer = yield* take(ctx, ["dialog/confirmed", "dialog/declined"]);
+    if (answer.id === "dialog/declined") return;
+
+    yield* deleteFile(action.data);
+    yield* ctx.dispatch({ id: "file/deleted", data: action.data });
+  }).pipe(Effect.catch((error) => ctx.dispatch({ id: "file/failed", data: error.message }))),
+);
+```
+
+## Waiting blocks the process
+
+`take` has no time limit. A [process](/docs/concepts/processes) that waits also blocks the process that started it with `yield*`, so [fork the process](/docs/concepts/processes#processes-that-wait).
+
+To give up after a time, use `Effect.timeoutOption`:
+
+```ts twoslash
+import { type Process, take } from "@zaymonoid/katha";
+import { Effect, Option } from "effect";
+type Action = { readonly id: "dialog/confirmed" } | { readonly id: "dialog/declined" };
+// ---cut---
+const waitBriefly: Process<unknown, Action> = (ctx) =>
+  Effect.gen(function* () {
+    const answer = yield* take(ctx, ["dialog/confirmed", "dialog/declined"]).pipe(
+      Effect.timeoutOption("10 seconds"),
+    );
+    if (Option.isNone(answer)) yield* Effect.log("no answer");
+  });
+```
+
+## Actions between two calls
+
+An [action](/docs/concepts/actions) dispatched before `take` runs is missed.
+
+<Callout type="warn" title="take in a loop misses actions">
+An action that arrives while the loop is doing other work is lost. Use a [combinator](/docs/concepts/combinators), or subscribe once to the [transitions](/docs/concepts/transitions#subscribing-to-transitions).
+</Callout>

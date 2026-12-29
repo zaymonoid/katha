@@ -1,0 +1,72 @@
+---
+title: "Combinators"
+description: "A combinator is a function that builds a process from action ids and a handler. Each combinator treats overlapping actions differently."
+---
+
+import { allFour } from "./combinators.demo";
+
+The handler is a function that returns an Effect. katha runs the handler when a matching [action](/docs/concepts/actions) is dispatched.
+
+<Timeline demo={allFour} />
+
+## Choosing a combinator
+
+| Combinator                                   | When actions overlap                                                            | Suits                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------- |
+| [`takeEvery`](/docs/concepts/take-every)     | Every action gets a handler, and the handlers run concurrently                  | Work that is independent per item  |
+| [`takeLatest`](/docs/concepts/take-latest)   | A new action interrupts the running handler                                     | Results that a newer request replaces |
+| [`takeLeading`](/docs/concepts/take-leading) | Actions are ignored while a handler runs                                        | Work that must not start twice     |
+| [`debounce`](/docs/concepts/debounce)        | The handler starts after a set time with no new action. A new action restarts the wait, and interrupts a running handler | Work after a burst of input        |
+
+[`take`](/docs/concepts/take) waits for one action in the middle of a [process](/docs/concepts/processes).
+
+## Binding the types
+
+Call `combinators` once and export the result from a shared module:
+
+```ts twoslash title="combinators.ts"
+// @filename: store-types.ts
+export type { Action, State } from "@/snippets/search";
+// @filename: combinators.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import type { Action, State } from "./store-types.ts";
+
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
+```
+
+`combinators` does not include `take`. Import `take` from `@zaymonoid/katha`.
+
+## The handler's arguments
+
+```ts twoslash
+import type { Action, State } from "@/snippets/search";
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+const { takeEvery } = combinators<State, Action>();
+
+const trackOpen = takeEvery(["panel/open"], (action, ctx, state) =>
+  Effect.gen(function* () {
+    yield* Effect.log(`${state.openPanels.length} panels open`);
+    yield* ctx.dispatch({ id: "analytics/track", data: action.data });
+  }),
+);
+```
+
+`ctx` is the [store context](/docs/concepts/store-context). `state` is the state that the action produced, and the state from `ctx.select()` can already include later actions.
+
+## Several ids
+
+A combinator starts one **watcher** for all its ids. A watcher is a [fiber](/docs/reference/glossary#fiber) that waits for matching actions and starts the handler. Therefore `takeLatest(["search/run", "search/clear"], …)` interrupts a `search/run` handler when `search/clear` arrives. Use two combinators to keep the actions separate.
+
+## Errors in a handler
+
+A handler's error type is `never`, so catch each failure and dispatch an action that records the failure.
+
+If a handler throws, katha [logs the error](/docs/guides/errors), and the watcher continues to run.
+
+## Resources in a handler
+
+A resource acquired with `Effect.acquireRelease` stays open until the [store](/docs/concepts/store) closes. Wrap the handler's Effect in `Effect.scoped` to release the resource when the handler ends.

@@ -1,0 +1,57 @@
+---
+title: "Devtools"
+description: "The devtools are a panel in the browser that shows every cached query result, with its status and data."
+---
+
+<DevtoolsDemo />
+
+The ring on the round button shows the worst status of all [entries](/docs/query/cache).
+
+## Setup
+
+The panel needs `lit` and Tailwind CSS in the application, including in a [React](/docs/ui/react) application.
+
+```bash
+npm install lit
+```
+
+```ts twoslash title="devtools.ts"
+// @filename: store.ts
+export { store } from "@/snippets/app";
+// @filename: devtools.ts
+// ---cut---
+import { QueryDevtools } from "@zaymonoid/katha/query-devtools";
+import { store } from "./store.ts";
+
+const devtools = new QueryDevtools();
+devtools.store = store;
+document.body.append(devtools);
+```
+
+An HTML attribute named `store` does nothing.
+
+Load the file with a dynamic `import()` in development only. Importing the module requires a browser.
+
+### Styles
+
+<Callout type="warn" title="The package contains no CSS">
+The panel's classes are Tailwind classes, and the element does not use a shadow root. Without Tailwind on the page, the panel is unstyled text at the end of the document.
+</Callout>
+
+Tailwind 4 does not search `node_modules` for classes. Add the package to your stylesheet:
+
+```css title="app.css"
+@import "tailwindcss";
+@source "../node_modules/@zaymonoid/katha";
+```
+
+The path is relative to the stylesheet.
+
+## Invalidate
+
+The Invalidate button removes every entry of the selected query, even when one key is selected. The panel dispatches a [hard invalidation](/docs/query/invalidation#hard-invalidation), so components that show the query go back to their loading state.
+
+## Limits
+
+- The panel shows the cache only. [Open intents](/docs/query/optimistic-updates), the status of [mutations](/docs/query/mutations) and `isStale` are not shown, so the data can differ from what components show during a mutation.
+- Data is printed with `JSON.stringify`. A `Map` or a `Set` prints as `{}`.

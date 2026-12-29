@@ -1,0 +1,67 @@
+---
+title: "Cache and reconciliation"
+description: "The cache contains an entry for each key that a query has fetched. Reconciliation compares the entries with what a query needs, to decide what to fetch."
+---
+
+An **entry** is identified by the name of the [query](/docs/query/defining-queries) and a key. Entries are part of the [store's](/docs/concepts/store) state:
+
+```ts twoslash
+import { store } from "@/snippets/app";
+// ---cut---
+const entry = store.getState().queries.cache.user?.u1;
+//    ^?
+```
+
+Read entries through the query's selectors. The selectors add the types, and apply [optimistic updates](/docs/query/optimistic-updates), which the cache does not contain.
+
+## Reconciliation
+
+The query's [process](/docs/concepts/processes) reconciles once when the store starts, and again after every action.
+
+An entry is **fresh** when the entry exists and no [invalidation](/docs/query/invalidation) has marked the entry **stale**. For each key that `derive` returns:
+
+| Entry  | Fetch running | What the process does                                               |
+| ------ | ------------- | ------------------------------------------------------------------- |
+| fresh  | no            | Nothing                                                             |
+| fresh  | yes           | Nothing. The running fetch will update the entry                    |
+| stale  | no            | Fetches. The old data stays visible                                 |
+| stale  | yes           | Interrupts the fetch, which began before the invalidation, and fetches again |
+| absent | no            | Fetches                                                             |
+| absent | yes           | Interrupts the fetch, and fetches again                             |
+
+An entry whose fetch failed is also fresh, so the process does not fetch the entry again until an invalidation.
+
+## An entry over time
+
+| Event                         | `status`    | `data`    | `isFetching` |
+| ----------------------------- | ----------- | --------- | ------------ |
+| The first fetch starts        | `"loading"` | undefined | `true`       |
+| The fetch succeeds            | `"success"` | new data  | `false`      |
+| A refetch starts              | `"success"` | old data  | `true`       |
+| The refetch fails             | `"error"`   | old data  | `false`      |
+| Another refetch starts        | `"error"`   | old data  | `true`       |
+| The refetch succeeds          | `"success"` | new data  | `false`      |
+
+## When the key changes
+
+The old entry stays in the cache, so going back to the old key fetches nothing.
+
+A fetch for the old key keeps running, and its result is cached. If a user moves quickly through a list, every row on the way is fetched. To avoid those fetches, change the state that `derive` reads only after a pause, for example with [`debounce`](/docs/concepts/debounce).
+
+If `derive` returns the same key twice in one array, the first entry is used.
+
+## Entries stay in memory
+
+<Callout type="warn" title="Entries are never evicted">
+katha removes an entry only when you [invalidate the entry without `soft`](/docs/query/invalidation#hard-invalidation).
+</Callout>
+
+To limit memory, remove entries that the application no longer needs:
+
+```ts twoslash
+import { categoryTxQuery, store } from "@/snippets/app";
+// ---cut---
+store.dispatch(categoryTxQuery.makeInvalidateAction({ key: "groceries" }));
+```
+
+If `derive` still returns the key, katha fetches the entry again. If `derive` no longer returns the key and a fetch for the entry is running, katha stores the result when the fetch finishes, and the entry is back in the cache.

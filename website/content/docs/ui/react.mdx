@@ -1,0 +1,112 @@
+---
+title: "React"
+description: "The React adapter has two hooks. useSelector reads a value from the store, and useMutation runs a mutation and reads its status."
+---
+
+```bash
+npm install react use-sync-external-store
+```
+
+## useSelector
+
+```tsx twoslash title="counter.tsx"
+// @filename: store.ts
+export { store } from "@/snippets/counter";
+// @filename: counter.tsx
+// ---cut---
+import { useSelector } from "@zaymonoid/katha/react";
+import { store } from "./store.ts";
+
+export function Counter() {
+  const count = useSelector(store, (state) => state.count);
+  const active = useSelector(store, (state) => state.items.filter((item) => item.active));
+
+  return (
+    <button type="button" onClick={() => store.dispatch({ id: "counter/increment" })}>
+      Count {count}, {active.length} active
+    </button>
+  );
+}
+```
+
+Until the store starts, `useSelector` reads the initial state of the [store ref](/docs/concepts/store-ref).
+
+`useSelector` compares values [by content](/docs/concepts/value-equality), so the `filter` above does not cause a render when the same items are active.
+
+### Selectors that use props
+
+A selector can read props and component state, and needs no `useCallback`.
+
+```tsx twoslash
+// @filename: store.ts
+export { store } from "@/snippets/counter";
+// @filename: badge.tsx
+// ---cut---
+import { useSelector } from "@zaymonoid/katha/react";
+import { store } from "./store.ts";
+
+export function ActiveBadge({ itemId }: { itemId: string }) {
+  const active = useSelector(
+    store,
+    (state) => state.items.find((item) => item.id === itemId)?.active ?? false,
+  );
+  return active ? <span>Active</span> : null;
+}
+```
+
+## Dispatching actions
+
+There is no `useDispatch` hook and no provider component. `store.dispatch` queues the [action](/docs/concepts/actions) and returns, so `store.getState()` on the next line still returns the old state.
+
+Do not call `store.dispatch` while a component renders.
+
+## useMutation
+
+```tsx twoslash title="save-button.tsx"
+// @filename: store.ts
+export { store } from "@/snippets/app";
+// @filename: mutations.ts
+export { updateUser } from "@/snippets/app";
+// @filename: save-button.tsx
+// ---cut---
+import { useMutation } from "@zaymonoid/katha/react";
+import { updateUser } from "./mutations.ts";
+import { store } from "./store.ts";
+
+export function SaveButton() {
+  const { isPending, error, trigger } = useMutation(store, updateUser);
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={isPending}
+        onClick={() => trigger({ id: "u1", name: "Ada" })}
+      >
+        Save
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+```
+
+| Field       | Meaning                                                             |
+| ----------- | ------------------------------------------------------------------- |
+| `status`    | `"idle"`, `"pending"`, `"success"` or `"error"`                     |
+| `isPending` | `true` while `status` is `"pending"`                                |
+| `error`     | The error of the latest run as a string, or `undefined`             |
+| `variables` | The variables of the latest run, or `undefined` before the first run |
+| `trigger`   | Starts a run. The function stays the same between renders           |
+
+The store keeps one status for each [mutation](/docs/query/mutations), so every component that uses `updateUser` shows the same status. After two calls to `trigger`, the fields describe the second run.
+
+The mutation's [process must be running](/docs/query/mutations#start-the-process).
+
+## Server rendering
+
+On the server, a store ref that was never attached renders the initial state.
+
+- A module on the server is shared by every request. Do not put one user's data into a store that a module exports.
+- During hydration, the hooks read the state of the store in the browser. If that state already differs from the initial state, React reports a hydration mismatch. Attach the store in an effect, which runs after hydration.
+- With React Server Components, add `"use client"` to files that call the hooks.

@@ -1,0 +1,11 @@
+/*
+ * The three glyphs of कथा and a space, which sets the line height, at weight 600, from @fontsource-variable/anek-devanagari (SIL Open Font
+ * License, assets/OFL.txt). The full font is 248 kB. Inline, so the word never changes size.
+ */
+@font-face {
+  font-family: "Anek Devanagari Variable";
+  font-weight: 100 800;
+  src: url("data:font/woff2;base64,d09GMgABAAAAAAPQAA8AAAAABqAAAAN4AAEAxQAAAAAAAAAAAAAAAAAAAAAAAAAAGhYbgRocNgZgP1NUQVRAAEwRCAqDMIMYATYCJAMUCwwABCAFglYHIBt1BVEUMYT4kZC5eal5xJ1KNGvajqp4sOjzXRDP9+c750b6ECvgleAORkqsFBR2juZ2s4blJdwSzZNZntxM75HSiJEU4eHb+er+dRdQKFngUVY+HY94RkPZ/F9TL+r5nTce+Rl+uwq9NWVg0kCHAxxgJc6inm/oA9Iyd0UZRbpmjFHydmME2AGAUBQhBFiVcyT2Gtsr1Bc+x+QIKQuOQgHUiXg9OsVBob4ZcDfI7W5JADkgQOgpZsJMSSKCHGM8dWKvnZ7QUXT0xIZCSre6OaaIKSqjVbRKVjswTl9KqZZIUE+TBuqOlsk45QHlRGFl9XHdwE9SrWB6/XsRyoGGXgAC0H36/yBJhhwuhDAHpR199bCIA0YssjhB6AXhANJUS6A8PDVBB4ACOhBGICCMqBTAykxRkmq4Jd1SgVTxyYFH3999v//9AgIAAIT8AVxAGABYgQ3MBq4CAD2o0kBFMCFBj7vFh+v1o8doo9tN9Nrm+P2pNs3jsc72iUzy2+acT9cO+qyzPYyZVDOeQtbm/hHWCxM9qQsZzTfMq5DhVrNtDEuMdmlOpSaHNtImkzRBCLTm1ZRF8kz0tsQY2SKtLfc4LHnsGM3ZXJ5W7rsah5u/+vQPZ/ccXle/X1bVul9jbXuc1TrV1lo1b9IlpGPzFlqsYZrzlKWOJW/3wWNn2j7k6Maza+v2z6nZwBBr3RVao1PdRi0btu7g6lRfaxKXNd155ko9S96eXUfOdx/8a/IvDs0m/0yfMKxaZZPTbQx1uA843XUHrff0rl+6euXyZas1i69VstXknAFuOu5f8+nB/hPZe/Zv27t736L5aZYGsWWMdwK+3yPXFOnQMaJqvP1ITLu9nVesW9Kxz+CXpWrqqzN/8q/JsfsrO9wDXW4AShFAOF9u4iBfB1e5b2Zlugpw73eHqgAvWm1JDVzHgPE1RAIYKQCCS+gZbwUqcGMYAWoNMZMjsk6pymOYQ/e8VKsAg2ok6o19Jq0JJCzAQhAlkecrKk7HZAJ2VyTByidFUvD/J03I+KiqUOQjYTNZSNHY0NhI0ZUFFc0FkKvoKBFyIA0pmmOIJZRIFTVZCImkZgYGTDZiYVR9mpBvYM119RFBAxN9LWNjrKAnRcBgE3jYvmwH6WyM7wyZGI8i8YDHACJn09HbukA+20LIo9sLJXwKjwCAwHJFAA==")
+    format("woff2");
+  unicode-range: U+0020, U+0915, U+0925, U+093E;
+}

@@ -1,0 +1,53 @@
+---
+title: "Store ref"
+description: "A store ref is a store handle that works before the store has started. A store handle is the plain JavaScript interface of a store."
+---
+
+Effect creates the [store](/docs/concepts/store) asynchronously, and modules often need to import a store when they load.
+
+```ts twoslash title="store.ts"
+import { type Action, type State, reduce, rootProcess } from "@/snippets/counter";
+// ---cut---
+import { createStoreRef, makeStore } from "@zaymonoid/katha";
+import type { Store } from "@zaymonoid/katha";
+import { Context, Layer, ManagedRuntime } from "effect";
+
+const initialState: State = { count: 0, items: [] };
+
+export const { ref: store, attach } = createStoreRef<State, Action>(initialState);
+
+class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
+
+const runtime = ManagedRuntime.make(
+  Layer.effect(AppStore, makeStore({ initialState, reduce, process: rootProcess })),
+);
+
+runtime
+  .runPromise(AppStore)
+  .then(attach)
+  .catch((error) => console.error("Store failed to start", error));
+```
+
+## Before and after attach
+
+| Call        | Before `attach`                          | After `attach`                                    |
+| ----------- | ---------------------------------------- | ------------------------------------------------- |
+| `dispatch`  | Buffers the [action](/docs/concepts/actions)                       | Dispatches the action to the store                |
+| `getState`  | Returns the ref's initial state          | Returns the store's state                         |
+| `subscribe` | Records the listener without calling it  | Calls the listener immediately, then after each action |
+
+`attach` first calls every recorded listener with the store's state, then dispatches the buffered actions in order.
+
+## Use one initial state
+
+Pass the same `initialState` to `createStoreRef` and `makeStore`. If they differ, `getState` changes at `attach` without an action.
+
+## When the store fails to start
+
+If the layer fails to build, `attach` never runs, and the ref buffers actions for as long as the page is open. Handle the rejection, and show the failure to the user.
+
+## Limits
+
+- A ref is for one store. If you call `attach` with a second store, `getState` and `dispatch` use the new store, but listeners that subscribed after the first `attach` stay subscribed to the first store. Create a new ref for a new store.
+- The buffer has no size limit, but `attach` sends the actions through the store's [queue](/docs/concepts/store#dispatch), which holds 8,192. With more buffered actions than that, `attach` throws and the rest are not applied.
+- A listener that throws while `attach` calls it is removed. `attach` finishes the other listeners and the buffered actions, then throws the listener's error.

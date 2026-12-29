@@ -1,0 +1,72 @@
+---
+title: "Wiring into the store"
+description: "Add katha/query to a store: a slice of state for the cached results, and a process for each query that fetches the data."
+---
+
+```ts twoslash title="store.ts"
+// @filename: queries.ts
+export * from "@/snippets/wiring/queries";
+// @filename: store.ts
+// ---cut---
+import { combineReducers } from "@zaymonoid/katha";
+import type { ActionsOf, Process, Reducer, StateOf } from "@zaymonoid/katha";
+import { initialQueriesState, queriesReducer } from "@zaymonoid/katha/query";
+import { Effect } from "effect";
+import { categoryTxQuery, userQuery } from "./queries.ts";
+
+type SelectionState = {
+  readonly userId: string | null;
+  readonly expandedCategories: readonly string[];
+};
+type SelectionAction = { readonly id: "user/select"; readonly data: string };
+
+const selectionReducer: Reducer<SelectionState, SelectionAction> = (state, action) =>
+  action.id === "user/select" ? { ...state, userId: action.data } : undefined;
+
+// 1. Add the slice.
+const reduce = combineReducers({
+  queries: queriesReducer,
+  selection: selectionReducer,
+});
+
+type AppState = StateOf<typeof reduce>;
+type AppAction = ActionsOf<typeof reduce>;
+
+const initialState: AppState = {
+  queries: initialQueriesState,
+  selection: { userId: "u1", expandedCategories: [] },
+};
+
+// 2. Start each query's process.
+const rootProcess: Process<AppState, AppAction> = (ctx) =>
+  Effect.gen(function* () {
+    yield* userQuery.process(ctx);
+    yield* categoryTxQuery.process(ctx);
+  });
+// ---cut-after---
+export { initialState, reduce, rootProcess };
+```
+
+The slice must be named `queries`, because query selectors read `state.queries`.
+
+<Callout type="warn" title="A query without a process never fetches">
+`select` returns `undefined` for as long as the process is missing, and katha reports nothing. If a component stays on its loading state, check the [root process](/docs/concepts/processes#the-root-process) first.
+</Callout>
+
+The process starts fetching as soon as the [store](/docs/concepts/store) starts.
+
+## Circular types
+
+Put the state type in its own module when the query module and the store module import each other:
+
+```ts twoslash title="state.ts"
+import type { QueriesState } from "@zaymonoid/katha/query";
+
+export type AppState = {
+  readonly queries: QueriesState;
+  readonly selection: {
+    readonly userId: string | null;
+    readonly expandedCategories: readonly string[];
+  };
+};
+```

@@ -1,0 +1,48 @@
+---
+title: "katha/query-devtools"
+description: "The one export of @zaymonoid/katha/query-devtools: the class of the query-devtools element."
+---
+
+The devtools entry point needs `lit`, and Tailwind CSS on the page. Importing the module registers the `<query-devtools>` element, so import the module in a browser only. See [Devtools](/docs/query/devtools).
+
+```ts twoslash
+import { QueryDevtools } from "@zaymonoid/katha/query-devtools";
+```
+
+## QueryDevtools
+
+The class of the `<query-devtools>` element.
+
+```ts twoslash signature
+import { LitElement, PropertyValues, TemplateResult, nothing } from "lit";
+import type { StoreHandle } from "@zaymonoid/katha";
+import type { QueriesAction, QueriesState } from "@zaymonoid/katha/query";
+type Store = StoreHandle<{
+    queries: QueriesState;
+}, QueriesAction>;
+// ---cut---
+declare class QueryDevtools extends LitElement {
+  createRenderRoot(): this;
+  accessor store: Store | undefined;
+  connectedCallback(): void;
+  disconnectedCallback(): void;
+  updated(changed: PropertyValues<this>): void;
+  render(): TemplateResult | typeof nothing;
+}
+```
+
+Set `store` to a [store handle](/docs/concepts/store#store-handle) whose state has the `queries` slice. Lit calls the other methods.
+
+katha does not export the type of the `store` property:
+
+```ts twoslash signature
+import type { StoreHandle } from "@zaymonoid/katha";
+import type { QueriesAction, QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+type Store = StoreHandle<
+  {
+    queries: QueriesState;
+  },
+  QueriesAction
+>;
+```

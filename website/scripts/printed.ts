@@ -1,0 +1,130 @@
+/** Code blocks that must match a file in snippets/, because a demo or a later example uses that file. */
+export type PrintedFile = {
+  readonly page: string;
+  /** The code block's title. */
+  readonly title: string;
+  readonly snippet: string;
+};
+
+export const printedFiles: readonly PrintedFile[] = [
+  { page: "content/docs/tutorial.mdx", title: "toast.ts", snippet: "snippets/toast.ts" },
+  {
+    page: "content/docs/tutorial.mdx",
+    title: "toast-process.ts",
+    snippet: "snippets/toast-process.ts",
+  },
+  { page: "content/landing.mdx", title: "toast-process.ts", snippet: "snippets/toast-process.ts" },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "features/toasts/toasts.ts",
+    snippet: "snippets/structure/features/toasts/toasts.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "features/session/session.ts",
+    snippet: "snippets/structure/features/session/session.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "store/state.ts",
+    snippet: "snippets/structure/store/state.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "store/combinators.ts",
+    snippet: "snippets/structure/store/combinators.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "features/profile/api.ts",
+    snippet: "snippets/structure/features/profile/api.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "features/profile/queries.ts",
+    snippet: "snippets/structure/features/profile/queries.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "features/profile/mutations.ts",
+    snippet: "snippets/structure/features/profile/mutations.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "features/profile/process.ts",
+    snippet: "snippets/structure/features/profile/process.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "features/toasts/process.ts",
+    snippet: "snippets/structure/features/toasts/process.ts",
+  },
+  {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "store/store.ts",
+    snippet: "snippets/structure/store/store.ts",
+  },
+  {
+    page: "content/docs/guides/services.mdx",
+    title: "api-client.ts",
+    snippet: "snippets/services/api-client.ts",
+  },
+  {
+    page: "content/docs/guides/services.mdx",
+    title: "state.ts",
+    snippet: "snippets/services/state.ts",
+  },
+  {
+    page: "content/docs/guides/services.mdx",
+    title: "sign-out.ts",
+    snippet: "snippets/services/sign-out.ts",
+  },
+  {
+    page: "content/docs/guides/services.mdx",
+    title: "user.ts",
+    snippet: "snippets/services/user.ts",
+  },
+  {
+    page: "content/docs/guides/services.mdx",
+    title: "store.ts",
+    snippet: "snippets/services/store.ts",
+  },
+  {
+    page: "content/docs/guides/testing.mdx",
+    title: "wait-for.ts",
+    snippet: "snippets/wait-for.ts",
+  },
+  { page: "content/docs/tutorial.mdx", title: "store.ts", snippet: "snippets/toast-store.ts" },
+  {
+    page: "content/docs/tutorial.mdx",
+    title: "toast-list.tsx",
+    snippet: "snippets/toast-list.tsx",
+  },
+  { page: "content/docs/query/wiring.mdx", title: "state.ts", snippet: "snippets/wiring/state.ts" },
+  { page: "content/docs/query/wiring.mdx", title: "store.ts", snippet: "snippets/wiring/store.ts" },
+  {
+    page: "content/docs/ui/other-frameworks.mdx",
+    title: "use-selector.ts",
+    snippet: "snippets/vue/use-selector.ts",
+  },
+  {
+    page: "content/docs/concepts/take-every.mdx",
+    title: "uploads.ts",
+    snippet: "snippets/uploads.ts",
+  },
+  {
+    page: "content/docs/concepts/take-leading.mdx",
+    title: "orders.ts",
+    snippet: "snippets/orders.ts",
+  },
+  {
+    page: "content/docs/concepts/actions.mdx",
+    title: "search-actions.ts",
+    snippet: "snippets/search-actions.ts",
+  },
+  {
+    page: "content/docs/concepts/reducers.mdx",
+    title: "reducer.ts",
+    snippet: "snippets/reducer.ts",
+  },
+];

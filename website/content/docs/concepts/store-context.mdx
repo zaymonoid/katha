@@ -1,0 +1,80 @@
+---
+title: "Store context"
+description: "The store context is the object a process uses to read the state of the store and dispatch actions."
+---
+
+katha passes the store context to every [process](/docs/concepts/processes) and every handler. On these pages the parameter is named `ctx`.
+
+| Member            | Type                       | Purpose                                                                                    |
+| ----------------- | -------------------------- | ------------------------------------------------------------ |
+| `ctx.dispatch`    | `(A) => Effect<void>`      | Reduce an action into the state, then publish its [transition](/docs/concepts/transitions) |
+| `ctx.select`      | `() => Effect<S>`          | Read the current state                                       |
+| `ctx.state`       | `SubscriptionRef<S>`       | Observe the state as a stream                                |
+| `ctx.transitions` | `PubSub<Transition<S, A>>` | Observe every action, with the state its reduction produced  |
+
+## dispatch and select
+
+```ts twoslash
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+type State = { readonly openPanels: readonly string[] };
+type Action =
+  | { readonly id: "help/open" }
+  | { readonly id: "panel/open"; readonly data: string };
+
+const { takeEvery } = combinators<State, Action>();
+
+const openHelp = takeEvery(["help/open"], (_action, ctx) =>
+  Effect.gen(function* () {
+    yield* ctx.dispatch({ id: "panel/open", data: "help" });
+    const state = yield* ctx.select();
+    yield* Effect.log(state.openPanels); // includes "help"
+  }),
+);
+```
+
+`ctx.dispatch` returns after the [reducer](/docs/concepts/reducers) has run, and does not wait for the handlers that respond to the action.
+
+`ctx.dispatch` does not use the queue of the [store handle](/docs/concepts/store#store-handle), so a process's action can be reduced before an earlier action from the user interface.
+
+An [interrupted](/docs/concepts/take-latest#interruption-and-finalizers) `ctx.dispatch` either completes or has no effect.
+
+## State at the time of the action
+
+In a handler, the state that `ctx.select` returns can already include later actions. The handler's third argument is the state that its own action produced:
+
+```ts twoslash
+import type { Action, State } from "@/snippets/search";
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+const { takeEvery } = combinators<State, Action>();
+
+const trackOpen = takeEvery(["panel/open"], (action, _ctx, state) =>
+  Effect.log(`opened ${action.data} with ${state.openPanels.length} panels open`),
+);
+```
+
+## The state stream
+
+`SubscriptionRef.changes(ctx.state)` emits the current state first, then the state after every action, including actions that change nothing. `Stream.changes` skips repeats:
+
+```ts twoslash
+import type { Process } from "@zaymonoid/katha";
+import type { Action, State } from "@/snippets/search";
+// ---cut---
+import { Effect, Stream, SubscriptionRef } from "effect";
+
+const logQuery: Process<State, Action> = (ctx) =>
+  SubscriptionRef.changes(ctx.state).pipe(
+    Stream.map((state) => state.query),
+    Stream.changes,
+    Stream.runForEach((query) => Effect.log(`query: ${query}`)),
+    Effect.forkScoped,
+    Effect.asVoid,
+  );
+```
+
+To respond to actions, use a combinator or [`ctx.transitions`](/docs/concepts/transitions).

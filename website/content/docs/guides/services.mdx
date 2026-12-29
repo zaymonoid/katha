@@ -1,0 +1,224 @@
+---
+title: "Services and dependency injection"
+description: "A service is a dependency that Effect code requires by name. Use services in handlers, queries and mutations."
+---
+
+A **layer** is Effect's description of how to build a service. When a [process](/docs/concepts/processes) requires a service, provide the layer once, where you build the [store](/docs/concepts/store). A test can provide a different layer, with a fake server.
+
+## Defining a service
+
+The class is both the name of the service and its type. This service contains the requests of an application:
+
+```ts twoslash title="api-client.ts"
+import { Context, Data, Effect } from "effect";
+
+export type User = { readonly id: string; readonly name: string };
+
+export class ApiError extends Data.TaggedError("ApiError")<{ readonly message: string }> {}
+
+export class ApiClient extends Context.Service<
+  ApiClient,
+  {
+    readonly fetchUser: (id: string) => Effect.Effect<User, ApiError>;
+    readonly updateUser: (user: User) => Effect.Effect<void, ApiError>;
+    readonly signOut: Effect.Effect<void, ApiError>;
+  }
+>()("ApiClient") {}
+```
+
+The examples below use this state and these [actions](/docs/concepts/actions):
+
+```ts twoslash title="state.ts"
+import { type ActionsOf, combineReducers, type Reducer, type StateOf } from "@zaymonoid/katha";
+import { initialQueriesState, queriesReducer } from "@zaymonoid/katha/query";
+
+type SessionState = { readonly userId: string | null; readonly error: string | null };
+type SessionAction =
+  | { readonly id: "session/end" }
+  | { readonly id: "session/ended" }
+  | { readonly id: "session/failed"; readonly data: string };
+
+const sessionReducer: Reducer<SessionState, SessionAction> = (state, action) => {
+  switch (action.id) {
+    case "session/ended":
+      return { userId: null, error: null };
+    case "session/failed":
+      return { ...state, error: action.data };
+    default:
+      return undefined;
+  }
+};
+
+export const reduce = combineReducers({ queries: queriesReducer, session: sessionReducer });
+
+export type AppState = StateOf<typeof reduce>;
+export type AppAction = ActionsOf<typeof reduce>;
+
+export const initialState: AppState = {
+  queries: initialQueriesState,
+  session: { userId: "u1", error: null },
+};
+```
+
+## In a handler
+
+In `Effect.gen`, `yield* ApiClient` returns the service. The layer that you provide later supplies the implementation:
+
+```ts twoslash title="sign-out.ts"
+// @filename: api-client.ts
+export * from "@/snippets/services/api-client";
+// @filename: state.ts
+export * from "@/snippets/services/state";
+// @filename: sign-out.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { ApiClient } from "./api-client.ts";
+import type { AppAction, AppState } from "./state.ts";
+
+const { takeLeading } = combinators<AppState, AppAction>();
+
+export const signOut = takeLeading(["session/end"], (_action, ctx) =>
+  Effect.gen(function* () {
+    const api = yield* ApiClient;
+    yield* api.signOut;
+    yield* ctx.dispatch({ id: "session/ended" });
+  }).pipe(Effect.catch((error) => ctx.dispatch({ id: "session/failed", data: String(error) }))),
+);
+```
+
+TypeScript infers the requirement, so `signOut` is a `Process<AppState, AppAction, ApiClient>`. Cached query data [stays in the store](/docs/query/invalidation#hard-invalidation) after this sign-out.
+
+## In a query or a mutation
+
+The `fetch` of a [query](/docs/query) and the `run` of a [mutation](/docs/query/mutations) can require services in the same way:
+
+```ts twoslash title="user.ts"
+// @filename: api-client.ts
+export * from "@/snippets/services/api-client";
+// @filename: state.ts
+export * from "@/snippets/services/state";
+// @filename: user.ts
+// ---cut---
+import { defineMutation, defineQuery } from "@zaymonoid/katha/query";
+import { Effect } from "effect";
+import { ApiClient, type User } from "./api-client.ts";
+import type { AppState } from "./state.ts";
+
+export const userQuery = defineQuery("user", ({ session }: AppState) => {
+  const { userId } = session;
+  if (userId === null) return null;
+  return {
+    key: userId,
+    fetch: Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return yield* api.fetchUser(userId);
+    }),
+  };
+});
+
+export const updateUser = defineMutation("updateUser", {
+  query: userQuery,
+  run: (user: User) =>
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      yield* api.updateUser(user);
+    }),
+});
+```
+
+`userQuery.process` and `updateUser.process` then require `ApiClient`.
+
+## Providing the service
+
+The [root process](/docs/concepts/processes#the-root-process) requires every service that its processes require. Name the services in the third type argument of `Process`, write a layer with the real requests, and provide the layer to the store's layer. In a test, provide a [fake service](/docs/guides/testing#fake-services).
+
+```ts twoslash title="store.ts"
+// @filename: api-client.ts
+export * from "@/snippets/services/api-client";
+// @filename: sign-out.ts
+export * from "@/snippets/services/sign-out";
+// @filename: user.ts
+export * from "@/snippets/services/user";
+// @filename: state.ts
+export * from "@/snippets/services/state";
+// @filename: store.ts
+// ---cut---
+import { makeStore, type Process, type Store } from "@zaymonoid/katha";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { ApiClient, ApiError, type User } from "./api-client.ts";
+import { signOut } from "./sign-out.ts";
+import { type AppAction, type AppState, initialState, reduce } from "./state.ts";
+import { updateUser, userQuery } from "./user.ts";
+
+const request = (path: string, init?: RequestInit) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const response = await fetch(path, { ...init, signal });
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      return response;
+    },
+    catch: (error) => new ApiError({ message: String(error) }),
+  });
+
+const ApiClientLive = Layer.succeed(ApiClient, {
+  fetchUser: (id) =>
+    request(`/api/users/${encodeURIComponent(id)}`).pipe(
+      Effect.flatMap((response) =>
+        Effect.tryPromise({
+          try: () => response.json() as Promise<User>,
+          catch: (error) => new ApiError({ message: String(error) }),
+        }),
+      ),
+    ),
+  updateUser: (user) =>
+    request(`/api/users/${encodeURIComponent(user.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(user),
+    }).pipe(Effect.asVoid),
+  signOut: request("/api/session", { method: "DELETE" }).pipe(Effect.asVoid),
+});
+
+const rootProcess: Process<AppState, AppAction, ApiClient> = (ctx) =>
+  Effect.gen(function* () {
+    yield* signOut(ctx);
+    yield* userQuery.process(ctx);
+    yield* updateUser.process(ctx);
+  });
+
+class AppStore extends Context.Service<AppStore, Store<AppState, AppAction>>()("AppStore") {}
+
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({ initialState, reduce, process: rootProcess }),
+);
+
+export const runtime = ManagedRuntime.make(AppStoreLive.pipe(Layer.provide(ApiClientLive)));
+```
+
+If you forget the layer, `ManagedRuntime.make` is a type error.
+
+## Explicit type arguments
+
+`defineQuery<User, AppState>(…)` accepts only a `fetch` that requires no services. Annotate the parameter of the [derive function](/docs/query/defining-queries), as `userQuery` does, and TypeScript infers the rest. If you need explicit type arguments, pass the entry type as the third:
+
+```ts twoslash
+import { ApiClient, type User } from "@/snippets/services/api-client";
+import type { AppState } from "@/snippets/services/state";
+import { defineQuery } from "@zaymonoid/katha/query";
+import { Effect } from "effect";
+// ---cut---
+import type { QueryEntry } from "@zaymonoid/katha/query";
+
+const firstUserQuery = defineQuery<User, AppState, QueryEntry<User, ApiClient>>(
+  "firstUser",
+  () => ({ key: "u1", fetch: Effect.flatMap(ApiClient, (api) => api.fetchUser("u1")) }),
+);
+```
+
+## Resources
+
+Each fetch and each [mutation](/docs/query/mutations) run has its own scope, so a resource acquired with `Effect.acquireRelease` is released when the fetch or the run ends. If a new fetch replaces a running fetch for the same entry, katha waits for the old fetch's [finalizers](/docs/concepts/take-latest#interruption-and-finalizers).
+
+A handler uses the scope of the store, and [may need `Effect.scoped`](/docs/guides/startup-and-lifetime#resources-in-handlers).

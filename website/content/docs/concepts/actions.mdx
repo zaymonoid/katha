@@ -1,0 +1,69 @@
+---
+title: "Actions"
+description: "An action is a plain object that describes an event or a request."
+---
+
+```ts twoslash title="search-actions.ts"
+export type SearchAction =
+  | { readonly id: "search/run"; readonly data: string }
+  | { readonly id: "search/succeeded"; readonly data: readonly string[] }
+  | { readonly id: "search/clear" };
+```
+
+`id` is the only field katha requires. `data` is a convention.
+
+## Action unions
+
+A [store](/docs/concepts/store) has one action type: a union of every action the application can dispatch.
+
+`ActionOf` selects members of the union by id:
+
+```ts twoslash
+import type { SearchAction } from "@/snippets/search-actions";
+// ---cut---
+import type { ActionOf } from "@zaymonoid/katha";
+
+type Results = ActionOf<SearchAction, "search/succeeded">;
+//   ^?
+```
+
+## Dispatching an action
+
+To **dispatch** an action is to send the action to the store. The store runs the [reducer](/docs/concepts/reducers), then publishes the action to the [processes](/docs/concepts/processes).
+
+```ts twoslash
+import { store } from "@/snippets/app";
+// ---cut---
+store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
+```
+
+User interface code dispatches actions through the [store handle](/docs/concepts/store#store-handle), as above. A process uses its [store context](/docs/concepts/store-context): `yield* ctx.dispatch(action)`.
+
+## Action constructors
+
+A reducer must be pure, so a reducer cannot read the clock or generate a random value. Compute such a value where you dispatch the action, and pass the value to the function that builds the action:
+
+```ts twoslash
+type MessageAction = {
+  readonly id: "message/send";
+  readonly data: { readonly text: string; readonly sentAt: number };
+};
+
+const makeMessage = (text: string, sentAt: number): MessageAction => ({
+  id: "message/send",
+  data: { text, sentAt },
+});
+```
+
+A component then calls `store.dispatch(makeMessage("Hello", Date.now()))`.
+
+## Choosing ids
+
+Ids are global to a store. Write an id as the feature's name, a slash and a verb:
+
+- For a request, use the imperative: `toast/show`, `session/end`.
+- For something that has happened, use the past tense: `session/ended`, `search/failed`.
+
+A request and its result are then separate actions. `session/end` asks a process to sign the user out, and `session/ended` says that the user is signed out.
+
+Ids that start with `katha/` belong to [`katha/query`](/docs/query).

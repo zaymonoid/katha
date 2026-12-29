@@ -1,0 +1,88 @@
+---
+title: "Invalidation"
+description: "An invalidation is an action that marks cached data as out of date, or removes the data, so that katha fetches again."
+---
+
+Cached [entries](/docs/query/cache) do not expire, so invalidation is the only way to fetch an entry again.
+
+```ts twoslash
+import { store, userQuery } from "@/snippets/app";
+// ---cut---
+// Refetch user u1, and keep showing the old data until the new data arrives.
+store.dispatch(userQuery.makeInvalidateAction({ key: "u1", soft: true }));
+```
+
+| Option | Effect                                                                     | Default           |
+| ------ | -------------------------------------------------------------------------- | ----------------- |
+| `soft` | `true` marks entries stale. `false` removes entries                        | `false`           |
+| `key`  | Invalidates one entry                                                      | Every entry       |
+
+## Soft invalidation
+
+A **stale** entry is one that a soft invalidation has marked as out of date. The old data stays visible, and `isFetching` is `true` during the refetch.
+
+If the refetch fails, the entry keeps the old data and has `status: "error"`.
+
+## Hard invalidation
+
+Without `soft`, the action removes the entries. Components go back to their loading state until the next fetch finishes.
+
+<Callout type="warn" title="Hard invalidation is not enough for a sign-out">
+If a fetch is running when you invalidate and `derive` no longer returns the key, katha still writes the result to the cache. The previous user's data can then appear again. After a sign-out or a change of account, reload the page. To continue without a reload, close the [store](/docs/concepts/store), and create a new store with a new [store ref](/docs/concepts/store-ref#limits).
+</Callout>
+
+## What is fetched, and when
+
+katha fetches an invalidated entry immediately if [`derive`](/docs/query/defining-queries) returns the entry's key for the current state. Other entries wait until `derive` returns the key again.
+
+If a fetch for the entry is already running and `derive` still returns the key, katha interrupts the fetch and starts another. If `derive` no longer returns the key, the fetch finishes, and katha stores the result as stale.
+
+Invalidating an entry that does not exist does nothing. To load data in advance, change the state that `derive` reads.
+
+## Refetching on focus or on a timer
+
+katha does not refetch when the window gets focus. Add an event listener:
+
+```ts twoslash
+import { store, userQuery } from "@/snippets/app";
+// ---cut---
+window.addEventListener("focus", () => {
+  store.dispatch(userQuery.makeInvalidateAction({ soft: true }));
+});
+```
+
+For polling, dispatch the action on a schedule in a [process](/docs/concepts/processes):
+
+```ts twoslash
+import { type AppAction, type AppState, userQuery } from "@/snippets/app";
+// ---cut---
+import type { Process } from "@zaymonoid/katha";
+import { Effect, Schedule } from "effect";
+
+const pollUser: Process<AppState, AppAction> = (ctx) =>
+  ctx.dispatch(userQuery.makeInvalidateAction({ soft: true })).pipe(
+    Effect.repeat(Schedule.spaced("1 minute")),
+    Effect.forkScoped,
+    Effect.asVoid,
+  );
+```
+
+Choose an interval longer than the slowest fetch. Each invalidation interrupts a fetch that is still running, so a shorter interval can prevent every fetch from finishing.
+
+## After a write
+
+A [mutation](/docs/query/mutations) invalidates its target query, and the queries in its `invalidates` option, when the write succeeds.
+
+## By name
+
+`invalidateQuery` builds the same action from a query's name, for code that does not have the definition:
+
+```ts twoslash
+import { store } from "@/snippets/app";
+// ---cut---
+import { invalidateQuery } from "@zaymonoid/katha/query";
+
+store.dispatch(invalidateQuery("user", { soft: true }));
+```
+
+A misspelled name matches no entries, and katha reports nothing. Use `makeInvalidateAction` where you can.

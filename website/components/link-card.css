@@ -1,0 +1,64 @@
+/* Hangs from the headline bar, like the toasts on the landing page. A marigold stem joins the bar to the link. */
+.link-card-positioner {
+  z-index: 50;
+}
+
+/* Text of up to 160 characters takes at most four lines at this width. See lib/link-card.ts. */
+.link-card {
+  width: 21rem;
+  max-width: var(--available-width);
+  padding: 0.625rem 1rem 0.875rem;
+  border: 1px solid var(--color-fd-border);
+  border-top: 4px solid var(--color-fd-primary);
+  border-radius: 0 0 0.5rem 0.5rem;
+  outline: none;
+  background: var(--color-fd-popover);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.link-card-title {
+  color: var(--color-fd-foreground);
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.link-card-heading {
+  margin-block: 0.125rem 0.375rem;
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--event);
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+}
+
+.link-card code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+/* As long as the positioner's sideOffset. Below the link, the stem also crosses the bar. */
+.link-card-stem {
+  bottom: -9px;
+  width: 3px;
+  height: 8px;
+  background: var(--event);
+}
+
+.link-card-stem[data-side="bottom"] {
+  top: -12px;
+  bottom: auto;
+  height: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .link-card {
+    transition: opacity 0.12s ease-out;
+  }
+
+  .link-card:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
+}

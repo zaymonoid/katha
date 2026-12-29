@@ -1,0 +1,15 @@
+{
+  "title": "katha/query",
+  "pages": [
+    "---katha/query---",
+    "index",
+    "defining-queries",
+    "wiring",
+    "cache",
+    "invalidation",
+    "mutations",
+    "triggering-mutations",
+    "optimistic-updates",
+    "devtools"
+  ]
+}

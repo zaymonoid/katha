@@ -1,0 +1,57 @@
+---
+title: "Migration and changelog"
+description: "What changed between versions, and what to change in your code."
+---
+
+katha follows [Semantic Versioning](https://semver.org/). Before version 1.0, a minor version can contain breaking changes. The repository's [CHANGELOG.md](https://github.com/zaymonoid/katha/blob/main/CHANGELOG.md) starts with version 0.5.0.
+
+## Unreleased
+
+### Migrating from 0.5
+
+- Rename `store.put(…)`, `ctx.put(…)` and `ref.put(…)` to `dispatch`. The arguments and results do not change.
+- If you match the log message `Store put <id> failed`, match `Store dispatch <id> failed`.
+- If you write a [store handle](/docs/concepts/store#store-handle) or a [store context](/docs/concepts/store-context) by hand, such as a fake in a test, add `dispatch` beside `put`, as the same function. An object with only `put` does not type-check, and throws when katha dispatches through the object.
+- If you copy a store handle or a store context and replace only `put`, such as in a logging wrapper, replace `dispatch` too. The copy still type-checks, but katha's own actions no longer go through your `put`.
+
+### Added
+
+- `dispatch` on `StoreHandle`, `StoreContext` and `Store`. `dispatch` is the new name for `put`.
+
+### Changed
+
+- A [reducer](/docs/concepts/reducers) that throws is logged as `Store dispatch <id> failed`.
+- katha's own code calls `dispatch`: `useMutation`, the [query devtools](/docs/query/devtools), and the processes of queries and mutations.
+
+### Deprecated
+
+- `put` on `StoreHandle`, `StoreContext` and `Store`. `put` still works, and is the same function as `dispatch`.
+
+## 0.5.0
+
+Released on 15 December 2026. [Compare with 0.4.0](https://github.com/zaymonoid/katha/compare/v0.4.0...v0.5.0).
+
+### Migrating from 0.4
+
+- If you use React, install `use-sync-external-store`. [Installation](/docs/installation) has the command.
+- If you assign to the `value` of a [`fromStore`](/docs/ui/lit) controller, remove the assignment. The property is read-only ([#17](https://github.com/zaymonoid/katha/pull/17)).
+
+### Added
+
+- [Queries](/docs/query) and [mutations](/docs/query/mutations) can use [services](/docs/guides/services). The services that `fetch` or `run` requires become requirements of the definition's `process` and of the [store](/docs/concepts/store) ([#18](https://github.com/zaymonoid/katha/pull/18)).
+
+### Changed
+
+- Each query fetch and each mutation run has its own scope. A resource acquired in a fetch is released when the fetch ends, and interrupting a fetch waits for its finalizers ([#18](https://github.com/zaymonoid/katha/pull/18)).
+- `@zaymonoid/katha/react` needs `use-sync-external-store` as well as `react`. The package is an optional peer dependency, so an application that uses only Lit does not install React ([#17](https://github.com/zaymonoid/katha/pull/17)).
+
+### Fixed
+
+- [React](/docs/ui/react): `useSelector` no longer misses store updates after React abandons a render, such as a `startTransition` update that suspends ([#17](https://github.com/zaymonoid/katha/pull/17)).
+- [Lit](/docs/ui/lit): `fromStore` no longer returns stale values when a selector reads host properties. The value is current in `willUpdate`, and the selector no longer runs before the host properties are set ([#17](https://github.com/zaymonoid/katha/pull/17)).
+
+## 0.4.0
+
+### Migrating from 0.3
+
+[`ctx.transitions`](/docs/concepts/transitions) replaces `ctx.actions` and `store.actions`. Change `PubSub.subscribe(ctx.actions)` to `PubSub.subscribe(ctx.transitions)`, and read `.action` from each value.

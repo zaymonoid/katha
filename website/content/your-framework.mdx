@@ -1,0 +1,26 @@
+One small function connects a component in any framework to katha:
+
+```ts twoslash title="watch.ts"
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+import { deepEqual } from "fast-equals";
+
+export function watch<S, A extends Action, T>(
+  store: StoreHandle<S, A>,
+  select: (state: S) => T,
+  onChange: (selected: T) => void,
+): () => void {
+  let selected = select(store.getState());
+  onChange(selected);
+
+  return store.subscribe((state) => {
+    const next = select(state);
+    if (deepEqual(selected, next)) return;
+    selected = next;
+    onChange(next);
+  });
+}
+```
+
+Call `watch` when the component mounts, and set the component's state in `onChange`. Call the returned function when the component unmounts.
+
+[Other frameworks](/docs/ui/other-frameworks) has adapters for Vue, Solid and Svelte. To add yours to katha, [open an issue on GitHub](https://github.com/zaymonoid/katha/issues).

@@ -1,0 +1,177 @@
+---
+title: "Errors and defects"
+description: "A failure is an expected error, and a defect is an unexpected one. See what katha does with errors in each part of a store."
+---
+
+Effect separates two kinds of error. A **failure** is an expected error that appears in an Effect's type, such as `ApiError`. A **defect** is an unexpected error that does not appear in the type, such as an exception thrown by a bug. Most errors stop only the part that failed, and the rest of the [store](/docs/concepts/store) continues to run.
+
+## What happens to each error
+
+| What fails | What happens | Log message |
+| --- | --- | --- |
+| A handler throws | The handler ends. The [watcher](/docs/concepts/combinators#several-ids) continues to run | `takeEvery handler for <id> failed` |
+| The [reducer](/docs/concepts/reducers) throws | The store drops the [action](/docs/concepts/actions) and keeps the state | `Store dispatch <id> failed` |
+| A [listener](/docs/concepts/store#subscribe) throws after an action | The other listeners run. The listener stays subscribed | `Store listener failed` |
+| A listener throws during `subscribe` | `subscribe` throws and removes the listener | None |
+| A [query](/docs/query)'s `fetch` fails or throws | The entry's status becomes `"error"` | `Query <name>:<key> failed` |
+| A query's [derive function](/docs/query/defining-queries) throws | The query keeps its entries and tries again after the next action. `select` throws the error to its caller, such as a component. A repeated error is logged once | `Query <name> reconcile failed` |
+| A [mutation](/docs/query/mutations)'s `run` fails or throws | The mutation's status becomes `"error"` | `Mutation <name> failed` |
+| A mutation's `optimistic` function throws | The query's `select` throws the error to its caller while the run is open | None |
+| A hand-written [process](/docs/concepts/processes) throws | The process ends. [Log the cause yourself](/docs/concepts/processes#the-root-process) | None |
+
+The first message contains the name of the [combinator](/docs/concepts/combinators) you used.
+
+If a process dispatches the action that makes the reducer throw, `ctx.dispatch` also throws in the process.
+
+## Failures in a handler
+
+A handler's error type is `never`, so TypeScript rejects a handler with an unhandled failure. Catch the failure, and dispatch an action that records the failure in the state:
+
+```ts twoslash
+import { Data } from "effect";
+type State = { readonly results: readonly string[]; readonly error: string | null };
+class SearchError extends Data.TaggedError("SearchError")<{ readonly message: string }> {}
+declare const fetchResults: (query: string) => Effect.Effect<readonly string[], SearchError>;
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+type Action =
+  | { readonly id: "search/run"; readonly data: string }
+  | { readonly id: "search/succeeded"; readonly data: readonly string[] }
+  | { readonly id: "search/failed"; readonly data: string };
+
+const { takeLatest } = combinators<State, Action>();
+
+const search = takeLatest(["search/run"], (action, ctx) =>
+  fetchResults(action.data).pipe(
+    Effect.flatMap((results) => ctx.dispatch({ id: "search/succeeded", data: results })),
+    Effect.catch((error) => ctx.dispatch({ id: "search/failed", data: String(error) })),
+  ),
+);
+```
+
+`Effect.catch` catches failures and leaves defects alone. If the state has a "loading" flag, the flag stays set after a defect. Use `Effect.catchCause` to catch both kinds of error.
+
+## Failures in queries and mutations
+
+[Queries](/docs/query/defining-queries#failed-fetches) and [mutations](/docs/query/mutations#failed-runs) record failures and defects in the state, so `fetch` and `run` can fail without a `catch`. Give each error class a `message` field, because the recorded error is `String(error)`.
+
+## Retries
+
+katha does not retry a handler, a fetch or a mutation run. Add `Effect.retry` to the request:
+
+```ts twoslash
+import { fetchUser as loadUser } from "@/snippets/app";
+// ---cut---
+import { Data, Effect, Schedule } from "effect";
+
+class ApiError extends Data.TaggedError("ApiError")<{
+  readonly message: string;
+  readonly status: number;
+}> {}
+// ---cut-start---
+declare const fetchUser: (id: string) => Effect.Effect<{ readonly id: string }, ApiError>;
+// ---cut-end---
+
+const fetchUserWithRetry = (id: string) =>
+  fetchUser(id).pipe(
+    Effect.retry({
+      times: 3,
+      schedule: Schedule.exponential("200 millis"),
+      while: (error) => error.status >= 500,
+    }),
+  );
+```
+
+The first retry starts after 200 milliseconds, and each later wait is twice as long. `while` stops the retries for an error that a retry cannot fix, such as a 404.
+
+`Effect.retry` repeats failures only. A defect ends the request at once.
+
+Retry a write only if the server can accept the same write twice. The server may have finished the first write before the error.
+
+## Interruption inside a fetch or a run
+
+katha records nothing when a `fetch` or a `run` interrupts itself, for example by joining a fiber that was interrupted. The entry's `isFetching` then stays `true`, and a mutation stays `"pending"`. Turn the interruption into a failure:
+
+```ts twoslash
+import { ApiError, type User } from "@/snippets/app";
+declare const fetchUser: (id: string) => Effect.Effect<User, ApiError>;
+// ---cut---
+import { Cause, Effect } from "effect";
+
+const fetchUserOrFail = (id: string) =>
+  fetchUser(id).pipe(
+    Effect.catchCauseIf(Cause.hasInterruptsOnly, () =>
+      Effect.fail(new ApiError({ message: "cancelled" })),
+    ),
+  );
+```
+
+## Replacing the logger
+
+katha logs with `Effect.logError`, and Effect's default logger prints to the console. To send errors to another place, provide a logger to the store. This test replaces the logger with one that records each message:
+
+```ts twoslash title="logger.test.ts"
+// @filename: logger.test.ts
+// ---cut---
+import { combinators, makeStore } from "@zaymonoid/katha";
+import { Cause, Effect, Logger } from "effect";
+import { expect, test } from "vitest";
+
+const { takeEvery } = combinators<null, { readonly id: "test/explode" }>();
+
+const explode = takeEvery(["test/explode"], () =>
+  Effect.sync(() => {
+    throw new Error("boom");
+  }),
+);
+
+test("an error in a handler is logged", () => {
+  const logged: { message: string; error: unknown }[] = [];
+  const recorder = Logger.make(({ message, cause }) => {
+    logged.push({ message: String(message), error: Cause.squash(cause) });
+  });
+
+  return Effect.gen(function* () {
+    const store = yield* makeStore({ initialState: null, process: explode });
+    yield* store.dispatch({ id: "test/explode" });
+    yield* Effect.sleep("10 millis");
+
+    expect(logged).toEqual([
+      { message: "takeEvery handler for test/explode failed", error: new Error("boom") },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(Logger.layer([recorder])), Effect.runPromise);
+});
+```
+
+`Cause.squash` returns the most important error in a cause.
+
+In an application, provide the logger to the store's layer. `mergeWithExisting: true` keeps the console output:
+
+```ts twoslash
+import { makeStore, type Store } from "@zaymonoid/katha";
+import { Context } from "effect";
+import { type Action, type State, reduce, rootProcess } from "@/snippets/counter";
+class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({ initialState: { count: 0, items: [] }, reduce, process: rootProcess }),
+);
+// ---cut---
+import { Cause, Layer, Logger, ManagedRuntime } from "effect";
+
+declare const reportError: (message: string, error: unknown) => void;
+
+const errorReporter = Logger.make(({ logLevel, message, cause }) => {
+  if (logLevel === "Error") reportError(String(message), Cause.squash(cause));
+});
+
+const runtime = ManagedRuntime.make(
+  AppStoreLive.pipe(
+    Layer.provide(Logger.layer([errorReporter], { mergeWithExisting: true })),
+  ),
+);
+```
+
+`reportError` stands for the function that sends an error to your error tracker. The logger also gets everything that your processes log, so the example checks the level.

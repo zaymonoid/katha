@@ -1,0 +1,80 @@
+/*
+ * Diagrams hang from the headline bar, like the letters of कथा. Marigold lines carry actions, and
+ * peacock lines carry state.
+ */
+.diagram {
+  container-type: inline-size;
+  margin-block: 2.25rem;
+  border-top: 6px solid var(--color-fd-primary);
+}
+
+.diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+
+.diagram svg[data-size="narrow"] {
+  display: none;
+}
+
+.diagram path {
+  fill: none;
+  stroke: var(--color-fd-primary);
+  stroke-width: 3;
+}
+
+.diagram path[data-kind="action"] {
+  stroke: var(--event);
+}
+
+.diagram rect {
+  fill: var(--color-fd-primary);
+}
+
+.diagram-part {
+  fill: var(--color-fd-foreground);
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 650;
+  text-anchor: middle;
+}
+
+.diagram-part[data-solid] {
+  fill: var(--color-fd-primary-foreground);
+}
+
+.diagram-label {
+  fill: var(--color-fd-muted-foreground);
+  font-size: 15px;
+}
+
+.diagram-label[data-code] {
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+@container (max-width: 37.5rem) {
+  .diagram svg[data-size="wide"] {
+    display: none;
+  }
+
+  .diagram svg[data-size="narrow"] {
+    display: block;
+    width: 100%;
+    max-width: 22rem;
+  }
+
+  .diagram-part {
+    font-size: 16px;
+  }
+
+  .diagram-label {
+    font-size: 14px;
+  }
+
+  .diagram-label[data-code] {
+    font-size: 13px;
+  }
+}

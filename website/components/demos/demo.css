@@ -1,0 +1,364 @@
+/*
+ * A demo hangs from a headline bar, like the letters of कथा. The bar is a time axis. Each action is
+ * a stem that drops from the bar to its own row, where the handler is a second bar.
+ */
+.demo {
+  margin-block: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+  background: var(--color-fd-card);
+}
+
+/* The axis shows --span seconds. Live, it moves to keep the present --anchor of the way across. */
+.demo-chart {
+  --span: 6;
+  --anchor: 0.82;
+  --origin: -0.05;
+  --row-height: 2rem;
+  --ground: var(--color-fd-card);
+  --from: var(--origin);
+}
+
+.demo-chart[data-live="true"] {
+  --from: max(var(--origin), var(--now, 0) - var(--span) * var(--anchor));
+}
+
+:where(.demo[data-lanes="4"]) .demo-chart {
+  --row-height: 1.375rem;
+}
+
+.demo-lane + .demo-lane {
+  margin-top: 1rem;
+}
+
+.demo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 1.75rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+
+.demo-head > :first-child {
+  color: var(--color-fd-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.demo-head small {
+  color: var(--color-fd-muted-foreground);
+}
+
+.demo-head :is(a, button) {
+  text-decoration: underline;
+  text-decoration-color: var(--color-fd-primary);
+  text-underline-offset: 3px;
+}
+
+.demo-head button {
+  padding-block: 0.25rem;
+  color: var(--color-fd-foreground);
+  cursor: pointer;
+}
+
+.demo-lines {
+  container-type: inline-size;
+  position: relative;
+  overflow: clip;
+  height: calc(var(--bar, 4px) + var(--above, 0px) + var(--rows) * var(--row-height));
+  border-top: var(--bar, 4px) solid var(--color-fd-primary);
+}
+
+.demo-lines li {
+  --second: calc(100cqw / var(--span));
+  position: absolute;
+  top: 0;
+  left: calc((var(--at) - var(--from)) * var(--second));
+  width: calc((var(--end) - var(--at)) * var(--second));
+  height: calc(var(--above, 0px) + (var(--row) + 1) * var(--row-height));
+  border: solid var(--event);
+  border-width: 0 0 0 3px;
+  white-space: nowrap;
+}
+
+.demo-lines li[data-clears] {
+  border-right-width: 3px;
+}
+
+/* The wait for quiet, from the action to the start of its handler. */
+[data-process="debounce"] li::before {
+  position: absolute;
+  bottom: calc(var(--row-height) * 0.35);
+  left: 0;
+  width: calc((var(--start) - var(--at)) * var(--second));
+  border-top: 3px dotted var(--event);
+  content: "";
+}
+
+/* The handler. Running: open at the right. */
+.demo-lines i {
+  --line: var(--color-fd-primary);
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: calc((var(--start) - var(--at)) * var(--second));
+  height: calc(var(--row-height) * 0.7);
+  border: 1.5px solid var(--line);
+  background: color-mix(in oklab, var(--line) 22%, var(--ground));
+}
+
+[data-status="running"] > i {
+  border-right: 0;
+}
+
+[data-status="finished"] > i {
+  border-radius: 0 3px 3px 0;
+  background: var(--line);
+}
+
+/* Interrupted: striped, and cut off square. */
+[data-status="interrupted"] > i {
+  --line: var(--color-fd-muted-foreground);
+  border-right: 3px solid var(--color-fd-foreground);
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklab, var(--line) 35%, var(--ground)) 0 2px,
+    var(--ground) 2px 6px
+  );
+}
+
+:is([data-status="waiting"], [data-status="ignored"]) > i {
+  display: none;
+}
+
+/* The background hides the stems of other actions behind the text. */
+.demo-lines li > span {
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: calc(100% + 0.2rem);
+  padding-inline: 0.2rem;
+  background: var(--ground);
+  font-size: 0.875rem;
+  line-height: calc(var(--row-height) * 0.7);
+}
+
+.demo-lines b {
+  font-weight: 600;
+}
+
+.demo-lines em {
+  color: var(--color-fd-muted-foreground);
+  font-style: normal;
+}
+
+.demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.demo .button {
+  padding: 0.4rem 0.9rem;
+}
+
+.demo-controls .button {
+  line-height: 1.5rem;
+}
+
+.demo-controls code {
+  font-size: 0.875em;
+  font-weight: 400;
+}
+
+.demo-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.demo-choice :first-child {
+  margin-right: 0.25rem;
+}
+
+.demo-choice label {
+  position: relative;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+
+.demo-choice label:hover {
+  background: var(--color-fd-accent);
+}
+
+.demo-choice label:has(:checked) {
+  box-shadow: inset 0 0 0 1.5px var(--color-fd-primary);
+  font-weight: 600;
+}
+
+/* The input covers its label, unseen, so the browser's own drawing of it does not matter. */
+.demo-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.demo :is(button, label):is(:focus-visible, :has(:focus-visible)) {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+/* Toasts, newest last. When the list is full, the oldest are cut off. */
+.demo-toasts {
+  display: flex;
+  overflow: hidden;
+  gap: 0.375rem;
+  height: 2.25rem;
+  margin-top: 1rem;
+}
+
+.demo-toasts li {
+  flex: none;
+  padding: 0.3rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--color-fd-accent);
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 44rem) {
+  .demo-chart:has(.demo-toasts) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12rem;
+    align-items: end;
+    gap: 1rem;
+  }
+
+  .demo-toasts {
+    flex-direction: column;
+    justify-content: flex-end;
+    height: 8.25rem;
+  }
+}
+
+/* The landing page: the bar continues the letters' own, so its offset and thickness are in ems. */
+.story .demo-chart {
+  --span: 9;
+  --anchor: 0.5;
+  --origin: -0.3;
+  --row-height: 2.625rem;
+  --above: 0.375rem;
+  --bar: 0.096em;
+  --ground: var(--color-fd-background);
+  display: flex;
+  color: var(--color-fd-primary);
+  font-family: "Anek Devanagari Variable", sans-serif;
+  font-size: 13rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.story .demo-lane {
+  flex: 1;
+  margin: 0.021em calc(50% - 50vw) 0 -0.04em;
+}
+
+.story li {
+  color: var(--color-fd-muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.story .demo-lines i {
+  height: 3px;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-fd-primary);
+}
+
+/* The text is above the handler, and the action's id is under the text. */
+.story .demo-lines li > span {
+  bottom: 0.3rem;
+  left: 0.35rem;
+  padding-inline: 0.15rem;
+  font-size: inherit;
+  line-height: 1rem;
+}
+
+.story b {
+  color: var(--color-fd-foreground);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+}
+
+.story [data-clears] b {
+  color: inherit;
+  font-weight: 400;
+}
+
+.story b::after {
+  display: block;
+  color: var(--color-fd-muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  content: attr(data-action);
+}
+
+.story em {
+  display: none;
+}
+
+.story [data-clears] em {
+  display: block;
+  position: absolute;
+  bottom: 0;
+  left: calc((var(--end) - var(--at)) * var(--second) + 0.2rem);
+}
+
+@media (max-width: 64rem) {
+  .story .demo-chart {
+    --span: 7;
+    font-size: 9rem;
+  }
+}
+
+/* Too narrow for the letters and the axis side by side: the toasts hang below the letters. */
+@media (max-width: 44rem) {
+  .demo-chart {
+    --anchor: 0.72;
+  }
+
+  .story .demo-chart {
+    --span: 4.5;
+    --anchor: 0.45;
+    --origin: -0.05;
+    --above: 3.5rem;
+    display: grid;
+    font-size: 4.5rem;
+  }
+
+  .story .demo-chart > * {
+    grid-area: 1 / 1;
+  }
+
+  .story .demo-chart > p {
+    z-index: 2;
+    justify-self: start;
+  }
+
+  .story .demo-lane {
+    margin-left: 0;
+  }
+}

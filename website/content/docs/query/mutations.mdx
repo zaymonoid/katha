@@ -1,0 +1,153 @@
+---
+title: "Mutations"
+description: "A mutation writes to the server. After a success, katha refetches the queries that the mutation lists."
+---
+
+```ts twoslash title="mutations.ts"
+// @filename: queries.ts
+export { categoryTxQuery, invitationsQuery, userQuery } from "@/snippets/app";
+// @filename: mutations.ts
+import type { Transaction } from "@/snippets/app";
+// ---cut---
+import { defineMutation } from "@zaymonoid/katha/query";
+import { Data, Effect } from "effect";
+import { invitationsQuery, userQuery } from "./queries.ts";
+
+class ApiError extends Data.TaggedError("ApiError")<{ readonly message: string }> {}
+
+const saveUser = (user: { id: string; name: string }) =>
+  Effect.tryPromise({
+    try: async () => {
+      const response = await fetch(`/api/users/${encodeURIComponent(user.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(user),
+      });
+      if (!response.ok) throw new Error(`The server answered ${response.status}`);
+    },
+    catch: (cause) => new ApiError({ message: String(cause) }),
+  });
+
+export const updateUser = defineMutation("updateUser", {
+  query: userQuery,
+  run: (user: { id: string; name: string }) => saveUser(user),
+  invalidates: [invitationsQuery],
+});
+```
+
+The argument of `run` is called the **variables** of the mutation. Annotate the parameter of `run`, and TypeScript infers the other types.
+
+## Options
+
+| Option        | Purpose                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| `query`       | The target query. katha [soft-invalidates](/docs/query/invalidation#soft-invalidation) the target after a successful run |
+| `key`         | Required if the target query returns several [entries](/docs/query/cache). Computes the key of the changed entry from the variables |
+| `run`         | Takes the variables and returns the Effect that writes                                                      |
+| `optimistic`  | Computes the data to show while the run is pending. See [Optimistic updates](/docs/query/optimistic-updates) |
+| `invalidates` | More queries to soft-invalidate after a successful run                                                      |
+| `concurrency` | `"every"` (the default) or `"leading"`. See [Repeated triggers](#repeated-triggers)                         |
+
+```ts twoslash
+import { type Transaction, api, categoryTxQuery } from "@/snippets/app";
+import { defineMutation } from "@zaymonoid/katha/query";
+// ---cut---
+const addTransaction = defineMutation("addTransaction", {
+  query: categoryTxQuery,
+  key: (vars) => vars.category,
+  run: (vars: { category: string; tx: Transaction }) => api.addTransaction(vars),
+});
+```
+
+katha does not use the value that `run` returns.
+
+<Callout type="warn" title="Define the query first">
+`defineMutation` looks up the target query by name, and throws if the query is not defined yet. Avoid a circular import between queries and mutations.
+</Callout>
+
+Mutation names must be unique in the application.
+
+## Start the process
+
+A mutation runs only if its [process](/docs/concepts/processes) is running:
+
+```ts twoslash
+import { type AppAction, type AppState, updateUser, userQuery } from "@/snippets/app";
+// ---cut---
+import type { Process } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+const rootProcess: Process<AppState, AppAction> = (ctx) =>
+  Effect.gen(function* () {
+    yield* userQuery.process(ctx);
+    yield* updateUser.process(ctx);
+  });
+```
+
+## Status
+
+`updateUser.select(state)` returns a `MutationState`, which describes the latest run:
+
+| Field         | Present when            | Meaning                                                      |
+| ------------- | ----------------------- | ------------------------------------------------------------ |
+| `status`      | Always                  | `"idle"`, `"pending"`, `"success"` or `"error"`              |
+| `variables`   | `status` is not `"idle"` | The variables of the run                                     |
+| `submittedAt` | `status` is not `"idle"` | The time the run started, in milliseconds since 1970         |
+| `intentId`    | `status` is not `"idle"` | A unique id for the run                                      |
+| `error`       | `status` is `"error"`   | The error as a string                                        |
+
+```ts twoslash
+import { store, updateUser } from "@/snippets/app";
+// ---cut---
+const save = updateUser.select(store.getState());
+if (save.status === "error") console.warn(save.variables.name, save.error);
+```
+
+There is one status for each mutation. When two runs overlap, the status describes the run that started last.
+
+## Failed runs
+
+When `run` fails or throws, the status becomes `"error"`, and `error` contains `String(error)`. A failed run is not retried.
+
+After a failure, katha refetches the target only if the mutation has `optimistic`. `invalidates` has no effect after a failure.
+
+Two cases do not reach `"error"`:
+
+- If `run` interrupts its own fiber, the mutation stays `"pending"`. [Turn the interruption into a failure](/docs/guides/errors#interruption-inside-a-fetch-or-a-run).
+- Each run gets its id from `crypto.randomUUID`, which browsers provide only on HTTPS and on localhost. On other pages the run never starts, the status stays `"idle"`, and the console shows `Mutation updateUser handler failed`. A phone that opens a plain `http://192.168…` address has this problem.
+
+## Repeated triggers
+
+With `concurrency: "every"`, runs overlap. With `"leading"`, katha ignores a trigger while a run is pending, and does not queue the trigger. Use `"leading"` for a form that must not be sent twice.
+
+```ts twoslash
+import { type User, userQuery } from "@/snippets/app";
+import { api } from "@/snippets/app";
+import { defineMutation } from "@zaymonoid/katha/query";
+// ---cut---
+const renameOnce = defineMutation("renameOnce", {
+  query: userQuery,
+  run: (user: { id: string; name: string }) => api.updateUser(user),
+  concurrency: "leading",
+});
+```
+
+There is no option that cancels the previous run.
+
+## A mutation without a target
+
+Leave out `query` when a write has no single target, and list what to refetch in `invalidates`. Such a mutation needs three explicit type arguments: the name, the variables and the state.
+
+```ts twoslash
+import { type AppState, api, invitationsQuery, userQuery } from "@/snippets/app";
+import { defineMutation } from "@zaymonoid/katha/query";
+// ---cut---
+type Vars = { readonly id: string; readonly name: string };
+
+const updateEverywhere = defineMutation<"updateEverywhere", Vars, AppState>("updateEverywhere", {
+  run: (vars) => api.updateUser(vars),
+  invalidates: [userQuery, invitationsQuery],
+});
+```
+
+Without the type arguments, the definition compiles, and the error appears where you start the process: the state type does not match the store's. If `run` requires a [service](/docs/guides/services), pass the service as a fourth argument.

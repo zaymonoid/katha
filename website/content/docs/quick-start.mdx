@@ -1,0 +1,111 @@
+---
+title: "Quick start"
+description: "A store that fetches search results, in one file."
+---
+
+[Install katha](/docs/installation) first. The file needs an `/api/search` endpoint that returns an array of strings.
+
+```ts twoslash title="search.ts"
+import { combinators, createStoreRef, makeStore } from "@zaymonoid/katha";
+import type { Process, Reducer, Store } from "@zaymonoid/katha";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
+
+// 1. State and actions
+type State = { query: string; results: string[]; error: string | null };
+type Action =
+  | { id: "search/run"; data: string }
+  | { id: "search/succeeded"; data: string[] }
+  | { id: "search/failed"; data: string };
+
+const initialState: State = { query: "", results: [], error: null };
+
+// 2. Reducer
+const reduce: Reducer<State, Action> = (state, action) => {
+  switch (action.id) {
+    case "search/run":
+      return { ...state, query: action.data, error: null };
+    case "search/succeeded":
+      return { ...state, results: action.data };
+    case "search/failed":
+      return { ...state, error: action.data };
+    default:
+      return undefined; // no change
+  }
+};
+
+// 3. Side effects
+const fetchResults = (query: string) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal });
+      if (!response.ok) throw new Error(`Search failed with status ${response.status}`);
+      return (await response.json()) as string[];
+    },
+    catch: (error) => String(error),
+  });
+
+const { takeLatest } = combinators<State, Action>();
+
+const search = takeLatest(["search/run"], (action, ctx) =>
+  fetchResults(action.data).pipe(
+    Effect.flatMap((results) => ctx.dispatch({ id: "search/succeeded", data: results })),
+    Effect.catch((error) => ctx.dispatch({ id: "search/failed", data: error })),
+  ),
+);
+
+const rootProcess: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    yield* search(ctx);
+    // start more processes here
+  });
+
+// 4. The store as an Effect service
+class SearchStore extends Context.Service<SearchStore, Store<State, Action>>()("SearchStore") {}
+
+const SearchStoreLive = Layer.effect(
+  SearchStore,
+  makeStore({ initialState, reduce, process: rootProcess }),
+);
+
+// 5. A store ref for the rest of the app
+const { ref: store, attach } = createStoreRef<State, Action>(initialState);
+
+const runtime = ManagedRuntime.make(SearchStoreLive);
+runtime
+  .runPromise(SearchStore)
+  .then(attach)
+  .catch((error) => console.error("Store failed to start", error));
+
+store.subscribe((state) => console.log(state.results));
+store.dispatch({ id: "search/run", data: "effect-ts" });
+```
+
+The console shows an empty array when the store starts, and another when the `search/run` action is dispatched. The results follow when the request completes.
+
+## Parts of the file
+
+The numbers match the comments in the file.
+
+1. The state type and the actions. An [action](/docs/concepts/actions) is an object with an `id` that describes an event or a request.
+2. The [reducer](/docs/concepts/reducers) computes the next state from an action. `undefined` means no change.
+3. `search` is a [process](/docs/concepts/processes). A process is a long-running Effect that waits for actions and performs side effects. [`takeLatest`](/docs/concepts/take-latest) builds the process from an action id and a handler. The root process starts `search`.
+4. `makeStore` returns an Effect that creates the [store](/docs/concepts/store). The layer makes the store available as an Effect [service](/docs/guides/services).
+5. The store starts asynchronously. The [store ref](/docs/concepts/store-ref) is an object that the rest of the application can import before then. Actions dispatched before the store has started are buffered.
+
+## Cancelled requests
+
+When a second `search/run` action arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. The interrupted handler never dispatches its `search/succeeded` action.
+
+`Effect.tryPromise` passes an `AbortSignal` that is aborted on interruption. `fetchResults` passes the signal to `fetch`, so the browser cancels the request too. Without the signal, the request would continue and the response would be ignored.
+
+## Failed requests
+
+`fetch` does not reject for a 404 or 500 response, so `fetchResults` checks `response.ok` and throws. The `catch` option of `Effect.tryPromise` converts the thrown error to a string, which becomes the Effect's error.
+
+A handler's error type is `never`, so TypeScript rejects a handler with an unhandled failure. The `search` handler catches the failure and dispatches `search/failed`, and the reducer records the message in the state.
+
+## Next steps
+
+- Render the state with [React](/docs/ui/react) or [Lit](/docs/ui/lit).
+- Follow the [tutorial](/docs/tutorial) to write a store in steps.
+- Compare the [combinators](/docs/concepts/combinators), which handle overlapping actions in different ways.

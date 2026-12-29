@@ -1,0 +1,47 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "incremental": false,
+    "allowImportingTsExtensions": true,
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "types": ["node", "react", "react-dom", "mdx"],
+    "paths": {
+      "@/*": ["./*"],
+      "@zaymonoid/katha": ["../src/index.ts"],
+      "@zaymonoid/katha/*": ["../src/*.ts"],
+      "effect": ["./node_modules/effect/dist/index"],
+      "fast-equals": ["./node_modules/fast-equals"],
+      "lit": ["./node_modules/lit/index"],
+      "lit/*": ["./node_modules/lit/*"],
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "use-sync-external-store/with-selector.js": ["./lib/with-selector.ts"]
+    },
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "allowJs": true
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.mts",
+    "../src/*.ts",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": ["node_modules", "out", ".next"]
+}

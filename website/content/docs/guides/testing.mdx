@@ -1,0 +1,305 @@
+---
+title: "Testing"
+description: "Test reducers as plain functions, and test processes, queries and mutations in a real store."
+---
+
+Test a [reducer](/docs/concepts/reducers) by calling the function. Test a [process](/docs/concepts/processes) by running the process in a real [store](/docs/concepts/store), with a fake server and a test clock.
+
+The examples use [Vitest](https://vitest.dev). Any runner that accepts promises works.
+
+## Reducers
+
+```ts twoslash title="toast.test.ts"
+// @filename: toast.ts
+export * from "@/snippets/toast";
+// @filename: toast.test.ts
+// ---cut---
+import { expect, test } from "vitest";
+import { initialToastState, type Toast, toastReducer } from "./toast.ts";
+
+const saved: Toast = { id: 1, message: "Saved", duration: 3000 };
+
+test("toast/show adds a toast with the next id", () => {
+  const state = toastReducer(initialToastState, {
+    id: "toast/show",
+    data: { message: "Saved", duration: 3000 },
+  });
+  expect(state).toEqual({ lastId: 1, toasts: [saved] });
+});
+
+test("toast/clear removes the toast with the same id", () => {
+  const state = toastReducer(
+    { lastId: 1, toasts: [saved] },
+    { id: "toast/clear", data: { id: 1 } },
+  );
+  expect(state).toEqual({ lastId: 1, toasts: [] });
+});
+```
+
+A reducer returns `undefined` for an [action](/docs/concepts/actions) that changes nothing, so expect `undefined` in a test of such an action.
+
+## Processes and time
+
+This test runs the [toast process](/docs/tutorial#clear-each-toast-after-its-duration) from the tutorial. The second toast has a shorter duration, so the test also checks that each handler clears its own toast:
+
+```ts twoslash title="toast-process.test.ts"
+// @filename: toast.ts
+export * from "@/snippets/toast";
+// @filename: toast-process.ts
+export { toastProcess } from "@/snippets/toast-process";
+// @filename: toast-process.test.ts
+// ---cut---
+import { makeStore } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { expect, test } from "vitest";
+import { toastProcess } from "./toast-process.ts";
+import { initialToastState, toastReducer } from "./toast.ts";
+
+test("each toast is cleared after its duration", () =>
+  Effect.gen(function* () {
+    const store = yield* makeStore({
+      initialState: initialToastState,
+      reduce: toastReducer,
+      process: toastProcess,
+    });
+
+    const messages = Effect.map(store.select(), ({ toasts }) => toasts.map((t) => t.message));
+
+    yield* store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
+    yield* TestClock.adjust("1 second");
+    yield* store.dispatch({ id: "toast/show", data: { message: "Copied", duration: 1000 } });
+    expect(yield* messages).toEqual(["Saved", "Copied"]);
+
+    yield* TestClock.adjust("1 second");
+    expect(yield* messages).toEqual(["Saved"]);
+
+    yield* TestClock.adjust("1 second");
+    expect(yield* messages).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+```
+
+- `makeStore` returns an Effect, so the test creates the store with `yield*`. `store.dispatch` is an Effect too, and returns after the reducer has run.
+- `Effect.scoped` closes the store at the end of the test and stops every process.
+- `TestClock.layer()` replaces the clock. Time stands still until the test calls `TestClock.adjust`, so the test does not wait for three real seconds. Move the clock after each action, as the test does. After two actions in a row, the second handler may not have started when the clock moves.
+
+The test clock also controls [`debounce`](/docs/concepts/debounce), `Effect.retry` with a schedule, and `Effect.timeout`. `setTimeout` and `Date.now` keep real time.
+
+## Waiting for a result
+
+A handler runs in a separate [fiber](/docs/reference/glossary#fiber), so its result is not ready when `store.dispatch` returns. Wait for a state instead of a length of time. The next tests use this helper, which returns the first state that passes a check:
+
+```ts twoslash title="wait-for.ts"
+import type { Action, Store } from "@zaymonoid/katha";
+import { Effect, Stream, SubscriptionRef } from "effect";
+
+export const waitFor = <S, A extends Action>(
+  store: Store<S, A>,
+  predicate: (state: S) => boolean,
+): Effect.Effect<S> =>
+  SubscriptionRef.changes(store.state).pipe(
+    Stream.filter(predicate),
+    Stream.runHead,
+    Effect.flatMap(Effect.fromOption),
+    Effect.orDie,
+  );
+```
+
+If the state never arrives, the test runner's own time limit ends the test.
+
+## Fake services
+
+A process that sends requests through a [service](/docs/guides/services) can run with a fake server. The process here requires `SearchApi`, and the test provides a layer with fixed results:
+
+```ts twoslash title="search.test.ts"
+// @filename: wait-for.ts
+export * from "@/snippets/wait-for";
+// @filename: search.test.ts
+// ---cut---
+import { combinators, makeStore, type Reducer } from "@zaymonoid/katha";
+import { Context, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { expect, test } from "vitest";
+import { waitFor } from "./wait-for.ts";
+
+type State = { readonly results: readonly string[] };
+type Action =
+  | { readonly id: "search/run"; readonly data: string }
+  | { readonly id: "search/succeeded"; readonly data: readonly string[] };
+
+class SearchApi extends Context.Service<
+  SearchApi,
+  { readonly find: (query: string) => Effect.Effect<readonly string[]> }
+>()("SearchApi") {}
+
+const reduce: Reducer<State, Action> = (_state, action) =>
+  action.id === "search/succeeded" ? { results: action.data } : undefined;
+
+const { takeLatest } = combinators<State, Action>();
+
+const search = takeLatest(["search/run"], (action, ctx) =>
+  Effect.gen(function* () {
+    const api = yield* SearchApi;
+    yield* ctx.dispatch({ id: "search/succeeded", data: yield* api.find(action.data) });
+  }),
+);
+
+const FakeSearch = Layer.succeed(SearchApi, {
+  // "slow" takes a second to answer.
+  find: (query) =>
+    query === "slow"
+      ? Effect.succeed(["slow one"]).pipe(Effect.delay("1 second"))
+      : Effect.succeed([`${query} one`]),
+});
+
+test("a new search replaces a slow one", () =>
+  Effect.gen(function* () {
+    const store = yield* makeStore({ initialState: { results: [] }, reduce, process: search });
+
+    yield* store.dispatch({ id: "search/run", data: "slow" });
+    yield* store.dispatch({ id: "search/run", data: "crow" });
+
+    yield* waitFor(store, ({ results }) => results.length > 0);
+    yield* TestClock.adjust("2 seconds");
+    expect((yield* store.select()).results).toEqual(["crow one"]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide([FakeSearch, TestClock.layer()]),
+    Effect.runPromise,
+  ));
+```
+
+After the first result, the test moves the clock past the slow answer. If [`takeLatest`](/docs/concepts/take-latest) did not interrupt the slow search, the slow answer would replace the result.
+
+The example defines everything in the test file. In your application, import the reducer, the process and the service.
+
+## Queries and mutations
+
+A [query](/docs/query) and a [mutation](/docs/query/mutations) run in a test store like any other process. Start their processes in a [root process](/docs/concepts/processes#the-root-process), and wait for each status. In this test the server rejects a new name, so the test expects the new name first and then the old name again:
+
+```ts twoslash title="rename.test.ts"
+// @filename: wait-for.ts
+export * from "@/snippets/wait-for";
+// @filename: rename.test.ts
+// ---cut---
+import { combineReducers, makeStore, type Process, type StateOf } from "@zaymonoid/katha";
+import {
+  defineMutation,
+  defineQuery,
+  initialQueriesState,
+  type QueriesAction,
+  queriesReducer,
+} from "@zaymonoid/katha/query";
+import { Context, Data, Effect, Layer } from "effect";
+import { expect, test } from "vitest";
+import { waitFor } from "./wait-for.ts";
+
+type User = { readonly id: string; readonly name: string };
+class ApiError extends Data.TaggedError("ApiError")<{ readonly message: string }> {}
+
+class UserApi extends Context.Service<
+  UserApi,
+  {
+    readonly load: (id: string) => Effect.Effect<User, ApiError>;
+    readonly rename: (user: User) => Effect.Effect<void, ApiError>;
+  }
+>()("UserApi") {}
+
+const reduce = combineReducers({ queries: queriesReducer });
+type State = StateOf<typeof reduce>;
+
+const userQuery = defineQuery("user", (_: State) => ({
+  key: "u1",
+  fetch: Effect.gen(function* () {
+    const api = yield* UserApi;
+    return yield* api.load("u1");
+  }),
+}));
+
+const renameUser = defineMutation("renameUser", {
+  query: userQuery,
+  run: (user: User) =>
+    Effect.gen(function* () {
+      const api = yield* UserApi;
+      yield* api.rename(user);
+    }),
+  optimistic: (user, { name }) => ({ ...user, name }),
+});
+
+const rootProcess: Process<State, QueriesAction, UserApi> = (ctx) =>
+  Effect.gen(function* () {
+    yield* userQuery.process(ctx);
+    yield* renameUser.process(ctx);
+  });
+
+const FakeApi = Layer.succeed(UserApi, {
+  load: (id) => Effect.succeed({ id, name: "Ada" }),
+  rename: () => Effect.fail(new ApiError({ message: "name taken" })),
+});
+
+test("a failed rename shows the old name again", () =>
+  Effect.gen(function* () {
+    const store = yield* makeStore({
+      initialState: { queries: initialQueriesState },
+      reduce,
+      process: rootProcess,
+    });
+    yield* waitFor(store, (state) => userQuery.select(state)?.status === "success");
+
+    yield* store.dispatch(renameUser.makeAction({ id: "u1", name: "Grace" }));
+
+    const during = yield* waitFor(store, (s) => renameUser.select(s).status === "pending");
+    expect(userQuery.select(during)?.data?.name).toBe("Grace");
+
+    const after = yield* waitFor(store, (s) => renameUser.select(s).status === "error");
+    expect(userQuery.select(after)?.data?.name).toBe("Ada");
+    expect(renameUser.select(after)).toMatchObject({ error: "ApiError: name taken" });
+  }).pipe(Effect.scoped, Effect.provide(FakeApi), Effect.runPromise));
+```
+
+katha logs the failed run, so the test prints an error although the test passes. [Replace the logger](/docs/guides/errors#replacing-the-logger) to keep the output quiet, or to check what was logged.
+
+Query and mutation names are shared by the whole JavaScript module. Do not define two queries with the same name in one test file.
+
+## Code that uses the handle
+
+Components use a [store handle](/docs/concepts/store#store-handle). `dispatch` on a handle queues the action, so `getState` on the next line returns the old state. Wait for the change:
+
+```ts twoslash title="handle.test.ts"
+// @filename: toast.ts
+export * from "@/snippets/toast";
+// @filename: toast-process.ts
+export { toastProcess } from "@/snippets/toast-process";
+// @filename: handle.test.ts
+// ---cut---
+import { createStoreRef, makeStore } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { expect, test, vi } from "vitest";
+import { toastProcess } from "./toast-process.ts";
+import {
+  initialToastState,
+  type ToastAction,
+  type ToastState,
+  toastReducer,
+} from "./toast.ts";
+
+test("an action dispatched before attach reaches the store", () =>
+  Effect.gen(function* () {
+    const { ref: store, attach } = createStoreRef<ToastState, ToastAction>(initialToastState);
+    store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
+
+    attach(
+      yield* makeStore({
+        initialState: initialToastState,
+        reduce: toastReducer,
+        process: toastProcess,
+      }),
+    );
+
+    yield* Effect.promise(() =>
+      vi.waitFor(() => expect(store.getState().toasts).toHaveLength(1)),
+    );
+  }).pipe(Effect.scoped, Effect.runPromise));
+```
+
+A component test can use the same setup: create a [store ref](/docs/concepts/store-ref), attach a store with a fake server, render the component with the ref, and check the screen.

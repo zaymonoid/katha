@@ -1,0 +1,320 @@
+---
+title: "Structuring an app"
+description: "A file layout for a store with several features."
+---
+
+An application has one [store](/docs/concepts/store). Each feature adds a slice of the state, some [actions](/docs/concepts/actions) and a [process](/docs/concepts/processes), and the files in `store/` combine the features:
+
+```text
+src/
+  store/
+    state.ts          the combined reducer, AppState and AppAction
+    combinators.ts    takeEvery and the others, with the app's types
+    store.ts          the root process, the store ref and the runtime
+  features/
+    toasts/
+      toasts.ts       the slice: types, actions, reducer
+      process.ts
+      toast-list.tsx
+    session/
+      session.ts
+    profile/
+      api.ts          the requests
+      queries.ts
+      mutations.ts
+      process.ts
+      profile-form.tsx
+```
+
+This page does not print the two components. The [Tutorial](/docs/tutorial#render-the-toasts) has a toast list, and [Triggering mutations](/docs/query/triggering-mutations#from-a-component) has a save button.
+
+## A slice
+
+A slice is one property of the state, with a [reducer](/docs/concepts/reducers) that computes only that property. Start a feature with a file for the slice: the state type, the actions, the initial state and the reducer. The file imports nothing from `store/`, because `store/` imports the slice.
+
+```ts twoslash title="features/toasts/toasts.ts"
+import type { Reducer } from "@zaymonoid/katha";
+
+export type Toast = { readonly id: number; readonly message: string };
+export type ToastState = { readonly lastId: number; readonly toasts: readonly Toast[] };
+export type ToastAction =
+  | { readonly id: "toast/show"; readonly data: { readonly message: string } }
+  | { readonly id: "toast/clear"; readonly data: { readonly id: number } };
+
+export const initialToastState: ToastState = { lastId: 0, toasts: [] };
+
+export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
+  switch (action.id) {
+    case "toast/show": {
+      const id = state.lastId + 1;
+      return { lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
+    }
+    case "toast/clear":
+      return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.data.id) };
+    default:
+      return undefined;
+  }
+};
+```
+
+Start each [action id](/docs/concepts/actions#choosing-ids) with the feature's name, so that two features can use the same verb. Several features can respond to one action, such as `session/started`.
+
+The session slice contains the id of the user who signed in:
+
+```ts twoslash title="features/session/session.ts"
+import type { Reducer } from "@zaymonoid/katha";
+
+export type SessionState = { readonly userId: string | null };
+export type SessionAction = {
+  readonly id: "session/started";
+  readonly data: { readonly userId: string };
+};
+
+export const initialSessionState: SessionState = { userId: null };
+
+export const sessionReducer: Reducer<SessionState, SessionAction> = (_state, action) =>
+  action.id === "session/started" ? { userId: action.data.userId } : undefined;
+```
+
+## The combined state
+
+Combine the reducers in `store/state.ts`, and derive the types of the whole application from the result. To add a feature, add its reducer and its initial state here:
+
+```ts twoslash title="store/state.ts"
+// @filename: features/session/session.ts
+export * from "@/snippets/structure/features/session/session";
+// @filename: features/toasts/toasts.ts
+export * from "@/snippets/structure/features/toasts/toasts";
+// @filename: store/state.ts
+// ---cut---
+import { type ActionsOf, combineReducers, type StateOf } from "@zaymonoid/katha";
+import { initialQueriesState, queriesReducer } from "@zaymonoid/katha/query";
+import { initialSessionState, sessionReducer } from "../features/session/session.ts";
+import { initialToastState, toastReducer } from "../features/toasts/toasts.ts";
+
+export const reduce = combineReducers({
+  queries: queriesReducer,
+  session: sessionReducer,
+  toasts: toastReducer,
+});
+
+export type AppState = StateOf<typeof reduce>;
+export type AppAction = ActionsOf<typeof reduce>;
+
+export const initialState: AppState = {
+  queries: initialQueriesState,
+  session: initialSessionState,
+  toasts: initialToastState,
+};
+```
+
+## Bound combinators
+
+A [combinator](/docs/concepts/combinators) needs the state type and the action type of the application. Give the types once, in `store/combinators.ts`, and import the combinators from this file in every feature:
+
+```ts twoslash title="store/combinators.ts"
+// @filename: store/state.ts
+export * from "@/snippets/structure/store/state";
+// @filename: store/combinators.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import type { AppAction, AppState } from "./state.ts";
+
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<
+  AppState,
+  AppAction
+>();
+```
+
+## Queries and mutations in a feature
+
+Put [queries](/docs/query) and [mutations](/docs/query/mutations) in the feature that uses the data. Start each name with the feature's name, because the names must be unique in the application.
+
+The requests go in `api.ts`:
+
+```ts twoslash title="features/profile/api.ts"
+import { Data, Effect } from "effect";
+
+export type User = { readonly id: string; readonly name: string };
+
+export class ApiError extends Data.TaggedError("ApiError")<{ readonly message: string }> {}
+
+const userUrl = (id: string) => `/api/users/${encodeURIComponent(id)}`;
+
+export const fetchUser = (id: string) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const response = await fetch(userUrl(id), { signal });
+      if (!response.ok) throw new Error(`The server answered ${response.status}`);
+      return (await response.json()) as User;
+    },
+    catch: (cause) => new ApiError({ message: String(cause) }),
+  });
+
+export const saveUser = (user: User) =>
+  Effect.tryPromise({
+    try: async () => {
+      const response = await fetch(userUrl(user.id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(user),
+      });
+      if (!response.ok) throw new Error(`The server answered ${response.status}`);
+    },
+    catch: (cause) => new ApiError({ message: String(cause) }),
+  });
+```
+
+```ts twoslash title="features/profile/queries.ts"
+// @filename: features/profile/api.ts
+export * from "@/snippets/structure/features/profile/api";
+// @filename: store/state.ts
+export * from "@/snippets/structure/store/state";
+// @filename: features/profile/queries.ts
+// ---cut---
+import { defineQuery } from "@zaymonoid/katha/query";
+import type { AppState } from "../../store/state.ts";
+import { fetchUser } from "./api.ts";
+
+export const userQuery = defineQuery("profile/user", ({ session }: AppState) =>
+  session.userId ? { key: session.userId, fetch: fetchUser(session.userId) } : null,
+);
+```
+
+```ts twoslash title="features/profile/mutations.ts"
+// @filename: features/profile/api.ts
+export * from "@/snippets/structure/features/profile/api";
+// @filename: features/profile/queries.ts
+export * from "@/snippets/structure/features/profile/queries";
+// @filename: features/profile/mutations.ts
+// ---cut---
+import { defineMutation } from "@zaymonoid/katha/query";
+import { saveUser, type User } from "./api.ts";
+import { userQuery } from "./queries.ts";
+
+export const updateUser = defineMutation("profile/updateUser", {
+  query: userQuery,
+  run: (user: User) => saveUser(user),
+});
+```
+
+`queries.ts` and `mutations.ts` are separate files because `defineMutation` needs the finished query. The import makes `queries.ts` load first.
+
+A query that several features read can go in a feature of its own, such as `features/users/`.
+
+## A process for each feature
+
+Export one process from each feature. The process starts the feature's queries, mutations and handlers:
+
+```ts twoslash title="features/profile/process.ts"
+// @filename: store/combinators.ts
+export * from "@/snippets/structure/store/combinators";
+// @filename: store/state.ts
+export * from "@/snippets/structure/store/state";
+// @filename: features/profile/mutations.ts
+export * from "@/snippets/structure/features/profile/mutations";
+// @filename: features/profile/queries.ts
+export * from "@/snippets/structure/features/profile/queries";
+// @filename: features/profile/process.ts
+// ---cut---
+import type { Process } from "@zaymonoid/katha";
+import { MutationActionId } from "@zaymonoid/katha/query";
+import { Effect } from "effect";
+import { takeEvery } from "../../store/combinators.ts";
+import type { AppAction, AppState } from "../../store/state.ts";
+import { updateUser } from "./mutations.ts";
+import { userQuery } from "./queries.ts";
+
+const confirmSave = takeEvery([MutationActionId.success], (action, ctx) =>
+  action.data.name === updateUser.name
+    ? ctx.dispatch({ id: "toast/show", data: { message: "Profile saved" } })
+    : Effect.void,
+);
+
+export const profileProcess: Process<AppState, AppAction> = (ctx) =>
+  Effect.gen(function* () {
+    yield* userQuery.process(ctx);
+    yield* updateUser.process(ctx);
+    yield* confirmSave(ctx);
+  });
+```
+
+`confirmSave` dispatches an action of the toast feature, so the toast feature needs no change when another feature starts to show toasts.
+
+If a feature needs [services](/docs/guides/services), name them in the third type argument, for example `Process<AppState, AppAction, ProfileApi>`.
+
+The toast feature's process clears each toast after three seconds. The handler's third argument is the state that the action produced, so `state.toasts.lastId` is the id of the new toast:
+
+```ts twoslash title="features/toasts/process.ts"
+// @filename: store/combinators.ts
+export * from "@/snippets/structure/store/combinators";
+// @filename: features/toasts/process.ts
+// ---cut---
+import { Effect } from "effect";
+import { takeEvery } from "../../store/combinators.ts";
+
+export const toastProcess = takeEvery(["toast/show"], (_action, ctx, state) =>
+  Effect.gen(function* () {
+    yield* Effect.sleep("3 seconds");
+    yield* ctx.dispatch({ id: "toast/clear", data: { id: state.toasts.lastId } });
+  }),
+);
+```
+
+## The store module
+
+The [root process](/docs/concepts/processes#the-root-process) starts the process of each feature. Add a line here for each new feature. Components import `store`, a [store ref](/docs/concepts/store-ref), from this file:
+
+```ts twoslash title="store/store.ts"
+// @filename: features/profile/process.ts
+export * from "@/snippets/structure/features/profile/process";
+// @filename: features/toasts/process.ts
+export * from "@/snippets/structure/features/toasts/process";
+// @filename: store/state.ts
+export * from "@/snippets/structure/store/state";
+// @filename: store/store.ts
+// ---cut---
+import { createStoreRef, makeStore, type Process, type Store } from "@zaymonoid/katha";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { profileProcess } from "../features/profile/process.ts";
+import { toastProcess } from "../features/toasts/process.ts";
+import { type AppAction, type AppState, initialState, reduce } from "./state.ts";
+
+const rootProcess: Process<AppState, AppAction> = (ctx) =>
+  Effect.gen(function* () {
+    yield* toastProcess(ctx);
+    yield* profileProcess(ctx);
+  }).pipe(Effect.tapCause((cause) => Effect.logError("Root process failed", cause)));
+
+export const { ref: store, attach } = createStoreRef<AppState, AppAction>(initialState);
+
+class AppStore extends Context.Service<AppStore, Store<AppState, AppAction>>()("AppStore") {}
+
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({ initialState, reduce, process: rootProcess }),
+);
+
+export const runtime = ManagedRuntime.make(AppStoreLive);
+
+runtime
+  .runPromise(AppStore)
+  .then(attach)
+  .catch((error) => console.error("Store failed to start", error));
+```
+
+If a new feature does nothing, check that the root process starts the feature's process. During development, add the code for [hot reload](/docs/guides/startup-and-lifetime#hot-reload), or old stores continue to run after an edit.
+
+## Avoiding circular imports
+
+Three imports create a cycle. Each one works until a module uses the imported value while loading, and then JavaScript throws an error such as `Cannot access 'userQuery' before initialization`.
+
+- A process imports `store` from `store/store.ts`, and the store module imports the process. In a process, use the [store context](/docs/concepts/store-context), `ctx`.
+- A slice imports a value from `store/state.ts`, and the combined reducer imports the slice. If a reducer needs data from another slice, put the data in the action.
+- `queries.ts` imports a value from `mutations.ts`, and `defineMutation` needs the query while `mutations.ts` loads. Move the shared value to a third file.
+
+An `import type` never creates a cycle, because the compiler removes the import. `queries.ts` can therefore import `AppState` from `store/state.ts`.
+
+## When to split a slice
+
+A slice's reducer sees only its own slice. Keep two values in one slice if the reducer needs one value to compute the other. Split a slice when its actions fall into two groups that change different properties.
