@@ -43,7 +43,7 @@ import { Context, Effect, Layer, ManagedRuntime } from "effect";
 
 // 1. Define your state and actions
 type State = { query: string; results: string[] };
-type Action = { id: "search"; data: string } | { id: "results"; data: string[] };
+type Action = { id: "search/run"; data: string } | { id: "search/succeeded"; data: string[] };
 
 // 2. Bind combinators to your types once
 const { takeLatest } = combinators<State, Action>();
@@ -51,9 +51,9 @@ const { takeLatest } = combinators<State, Action>();
 // 3. Write a reducer
 const rootReducer = (state: State, action: Action) => {
   switch (action.id) {
-    case "search":
+    case "search/run":
       return { ...state, query: action.data };
-    case "results":
+    case "search/succeeded":
       return { ...state, results: action.data };
     default:
       return undefined; // no change
@@ -65,10 +65,10 @@ const fetchResults = (query: string): Effect.Effect<string[]> =>
   Effect.succeed([`${query}: first result`, `${query}: second result`]);
 
 // 4. Write processes — long-running Effects that coordinate side effects
-const search = takeLatest(["search"], (action, ctx) =>
+const search = takeLatest(["search/run"], (action, ctx) =>
   Effect.gen(function* () {
     const results = yield* fetchResults(action.data);
-    yield* ctx.put({ id: "results", data: results });
+    yield* ctx.dispatch({ id: "search/succeeded", data: results });
   }),
 );
 
@@ -101,7 +101,7 @@ runtime.runPromise(AppStore).then(attach);
 
 // Use the ref anywhere — actions buffer until the store boots and attaches
 store.subscribe((s) => console.log(s.results));
-store.put({ id: "search", data: "effect-ts" });
+store.dispatch({ id: "search/run", data: "effect-ts" });
 ```
 
 `takeLatest` automatically cancels the previous in-flight search when a new one arrives. No manual abort controllers, no race conditions.
@@ -117,7 +117,7 @@ store.put({ id: "search", data: "effect-ts" });
 **Processes** receive a `StoreContext` — the Effect-side API for reading state and dispatching actions:
 
 ```ts
-ctx.put(action); // Effect<void> — reduce and publish
+ctx.dispatch(action); // Effect<void> — reduce and publish
 ctx.select(); // Effect<S> — read current state
 ctx.state; // SubscriptionRef<S> — stream it with SubscriptionRef.changes(ctx.state)
 ctx.transitions; // PubSub<{ action, state }> — every action, with the state its reduction produced
@@ -126,7 +126,7 @@ ctx.transitions; // PubSub<{ action, state }> — every action, with the state i
 **Consuming code** interacts with a `StoreHandle` — a plain JS interface with no Effect types. You get one from `createStoreRef`:
 
 ```ts
-store.put(action); // void — dispatch an action
+store.dispatch(action); // void — dispatch an action
 store.getState(); // S — read current state
 store.subscribe(fn); // () => void — subscribe to state changes
 ```
@@ -144,7 +144,7 @@ import { ManagedRuntime } from "effect";
 const { ref, attach } = createStoreRef<State, Action>(initialState);
 
 // Use ref immediately (actions buffer until attach)
-ref.put({ id: "early-action" });
+ref.dispatch({ id: "early-action" });
 ref.subscribe((s) => render(s));
 
 // Later, when the Effect runtime is ready (AppStore is the service from the quick start):
@@ -159,26 +159,24 @@ Reducers are pure functions that take the current state and an action and return
 ```ts
 import type { Reducer } from "@zaymonoid/katha";
 
-type Toast = { id: string; message: string; duration: number };
+type Toast = { id: number; message: string; duration: number };
 
-const makeToast = (message: string, duration = 3000): Toast => ({
-  id: ulid(),
-  message,
-  duration,
-});
-
-type ToastAction = { id: "toast/show"; data: Toast } | { id: "toast/clear"; data: { id: string } };
+type ToastAction =
+  { id: "toast/show"; data: Omit<Toast, "id"> } | { id: "toast/clear"; data: { id: number } };
 
 interface ToastState {
+  readonly lastId: number;
   readonly toasts: readonly Toast[];
 }
 
-const initialToastState: ToastState = { toasts: [] };
+const initialToastState: ToastState = { lastId: 0, toasts: [] };
 
 const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
   switch (action.id) {
-    case "toast/show":
-      return { ...state, toasts: [...state.toasts, action.data] };
+    case "toast/show": {
+      const id = state.lastId + 1;
+      return { lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
+    }
     case "toast/clear":
       return { ...state, toasts: state.toasts.filter((t) => t.id !== action.data.id) };
     default:
@@ -187,11 +185,18 @@ const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
 };
 ```
 
-Notice that `Toast` arrives fully formed — the `id` is generated _before_ it reaches the reducer. Reducers must be pure and deterministic, so side-effects like ID generation belong in a helper like `makeToast` above:
+The reducer numbers each toast from `lastId`, a counter in the state, so the same state and action always produce the same id. A value that comes from neither, such as the current time, would make the reducer impure. Compute such a value before you dispatch, and put it in the action:
 
 ```ts
+type MessageAction = { id: "message/send"; data: { text: string; sentAt: number } };
+
+const makeMessage = (text: string, sentAt: number): MessageAction => ({
+  id: "message/send",
+  data: { text, sentAt },
+});
+
 // at the call site
-store.put({ id: "toast/show", data: makeToast("Saved!") });
+store.dispatch(makeMessage("Hello", Date.now()));
 ```
 
 This keeps reducers trivially testable — the same input always produces the same output.
@@ -221,26 +226,26 @@ The toast reducer can show and clear toasts — but what if we want them to auto
 A process is a long-running Effect that reacts to actions and state changes. It runs for the lifetime of the store and is automatically cleaned up when the store scope closes. Here's the other half of our toast system:
 
 ```ts
-const toastProcess = takeEvery(["toast/show"], (action, ctx) =>
+const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
     yield* Effect.sleep(Duration.millis(action.data.duration));
-    yield* ctx.put({ id: "toast/clear", data: { id: action.data.id } });
+    yield* ctx.dispatch({ id: "toast/clear", data: { id: state.lastId } });
   }),
 );
 ```
 
-`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The process uses `ctx.put` to dispatch a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
+`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The handler's third argument is the state its own action produced, so `state.lastId` is the id of the toast that action added. `ctx.select()` would be wrong here: after the sleep, the state may already include newer toasts. The process uses `ctx.dispatch` to send a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
 
 Each process receives a `StoreContext`:
 
 | Member            | Type                       | Purpose                                                         |
 | ----------------- | -------------------------- | --------------------------------------------------------------- |
-| `ctx.put`         | `(A) => Effect<void>`      | Reduce action into state, then publish its transition           |
+| `ctx.dispatch`    | `(A) => Effect<void>`      | Reduce action into state, then publish its transition           |
 | `ctx.select`      | `() => Effect<S>`          | Read the current state snapshot                                 |
 | `ctx.state`       | `SubscriptionRef<S>`       | Reactive state (`SubscriptionRef.changes`)                      |
 | `ctx.transitions` | `PubSub<Transition<S, A>>` | Event stream: each action with the state its reduction produced |
 
-`ctx.transitions` is the store's single event stream — every put action is published to it once, in reducer order, paired with the state that action's own reduction produced. The combinators subscribe to it; to listen by hand, subscribe and take `.action`:
+`ctx.transitions` is the store's single event stream — every dispatched action is published to it once, in reducer order, paired with the state that action's own reduction produced. The combinators subscribe to it; to listen by hand, subscribe and take `.action`:
 
 ```ts
 const sub = yield* PubSub.subscribe(ctx.transitions);
@@ -290,10 +295,10 @@ import type { Process } from "@zaymonoid/katha";
 const { takeLatest, takeEvery, debounce } = combinators<State, Action>();
 
 // Define handlers as standalone values
-const search = takeLatest(["search"], (action, ctx) =>
+const search = takeLatest(["search/run"], (action, ctx) =>
   Effect.gen(function* () {
     const results = yield* fetchResults(action.data);
-    yield* ctx.put({ id: "results", data: results });
+    yield* ctx.dispatch({ id: "search/succeeded", data: results });
   }),
 );
 
@@ -309,7 +314,7 @@ const autoSave = debounce("500 millis", ["editor/change"], (action, ctx) =>
 );
 
 // Handlers also get the state their trigger's own reduction produced —
-// `ctx.select()` may already reflect actions put since
+// `ctx.select()` may already reflect actions dispatched since
 const trackOpen = takeEvery(["panel/open"], (action, ctx, state) =>
   Effect.log(`opened ${action.data} with ${state.openPanels.length} panels open`),
 );
@@ -363,7 +368,7 @@ class MyComponent extends LitElement {
   render() {
     return html`
       <p>Count: ${this.count.value}, Active: ${this.active.value.length}</p>
-      <button @click=${() => store.put({ id: "increment" })}>+1</button>
+      <button @click=${() => store.dispatch({ id: "counter/increment" })}>+1</button>
     `;
   }
 }
@@ -391,7 +396,7 @@ function MyComponent() {
       <p>
         Count: {count}, Active: {active.length}
       </p>
-      <button onClick={() => store.put({ id: "increment" })}>+1</button>
+      <button onClick={() => store.dispatch({ id: "counter/increment" })}>+1</button>
     </div>
   );
 }
@@ -440,7 +445,7 @@ The query process reconciles derived entries against what's already cached or in
 | absent | no        | Fork a new fetch                                             |
 | absent | yes       | Interrupt and refetch (hard-invalidated mid-flight)          |
 
-Invalidation comes in two flavours, both built by the definition's own `makeInvalidateAction` — a plain action constructor, dispatched with `store.put` or `ctx.put`. A **hard** invalidate (`store.put(userQuery.makeInvalidateAction())`) deletes matching entries — the next reconciliation refetches from a loading state. A **soft** invalidate (`userQuery.makeInvalidateAction({ soft: true })`) marks entries stale instead: cached data stays visible while the refetch happens in the background, so nothing flashes. Pass `key` to invalidate the single `cache[name][key]` entry instead of every key of the query. From a process, `yield* ctx.put(userQuery.makeInvalidateAction({ soft: true }))`. [Mutations](#mutations) use soft, keyed invalidation automatically. Built-in TTL support is coming soon.
+Invalidation comes in two flavours, both built by the definition's own `makeInvalidateAction` — a plain action constructor, dispatched with `store.dispatch` or `ctx.dispatch`. A **hard** invalidate (`store.dispatch(userQuery.makeInvalidateAction())`) deletes matching entries — the next reconciliation refetches from a loading state. A **soft** invalidate (`userQuery.makeInvalidateAction({ soft: true })`) marks entries stale instead: cached data stays visible while the refetch happens in the background, so nothing flashes. Pass `key` to invalidate the single `cache[name][key]` entry instead of every key of the query. From a process, `yield* ctx.dispatch(userQuery.makeInvalidateAction({ soft: true }))`. [Mutations](#mutations) use soft, keyed invalidation automatically. Built-in TTL support is coming soon.
 
 ### Defining queries
 
@@ -565,11 +570,11 @@ A few details:
 
 Mutations are the write side of the data layer. `defineMutation` builds one from the same primitives as queries — the queries reducer plus a process — and the definition hands back everything a caller needs:
 
-| Member                        | Purpose                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `updateUser.makeAction(vars)` | Build the trigger action for one run (plain data). Dispatch it with `store.put` / `ctx.put`. |
-| `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.            |
-| `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                          |
+| Member                        | Purpose                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `updateUser.makeAction(vars)` | Build the trigger action for one run (plain data). Dispatch it with `store.dispatch` / `ctx.dispatch`. |
+| `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.                      |
+| `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                                    |
 
 Mutation state lives in the same `queries` slice and the trigger is a queries action (`katha/mutation/run`, carrying the mutation name), so there is no new reducer or action type to add.
 
@@ -656,7 +661,7 @@ const complexMutation = defineMutation<"complexMutation", Vars, AppState>("compl
 import { store } from "./store.ts"; // your app's StoreHandle
 import { updateUser } from "./mutations.ts";
 
-store.put(updateUser.makeAction({ id: "u1", name: "Ada" }));
+store.dispatch(updateUser.makeAction({ id: "u1", name: "Ada" }));
 
 const save = updateUser.select(store.getState()); // { status: "idle" } | pending | success | error
 if (save.status === "error") console.warn(save.error, save.variables);
@@ -678,7 +683,7 @@ class SaveButton extends LitElement {
     return html`
       <button
         ?disabled=${save.status === "pending"}
-        @click=${() => store.put(updateUser.makeAction({ id: "u1", name: "Ada" }))}
+        @click=${() => store.dispatch(updateUser.makeAction({ id: "u1", name: "Ada" }))}
       >
         Save
       </button>
@@ -707,7 +712,7 @@ See the [React integration](#react) for the full hook.
 
 #### Triggering a mutation from a process
 
-The same constructor works from a process — dispatch it with `ctx.put`. A process can turn an app action into a mutation run, and because every id the data layer dispatches is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/mutation/started`, then `katha/mutation/success` — which carries the soft invalidations — or `katha/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
+The same constructor works from a process — dispatch it with `ctx.dispatch`. A process can turn an app action into a mutation run, and because every id the data layer dispatches is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/mutation/started`, then `katha/mutation/success` — which carries the soft invalidations — or `katha/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
 
 ```ts
 import { MutationActionId } from "@zaymonoid/katha/query";
@@ -716,13 +721,13 @@ const { takeEvery } = combinators<AppState, AppAction>();
 
 // An app action becomes a mutation run
 const submitProfile = takeEvery(["profile/submit"], (action, ctx) =>
-  ctx.put(updateUser.makeAction({ id: action.data.id, name: action.data.name })),
+  ctx.dispatch(updateUser.makeAction({ id: action.data.id, name: action.data.name })),
 );
 
 // React to this mutation's outcome
 const notifySaved = takeEvery([MutationActionId.success], (action, ctx) =>
   action.data.name === updateUser.name
-    ? ctx.put({ id: "toast/show", data: makeToast("Saved!") })
+    ? ctx.dispatch({ id: "toast/show", data: { message: "Saved!", duration: 3000 } })
     : Effect.void,
 );
 ```

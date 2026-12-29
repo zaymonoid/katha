@@ -166,11 +166,11 @@ Deno.test("integration with makeStore — process reads combined state", () =>
     assertEquals(observedCount, 0);
     assertEquals(observedItems, []);
 
-    store.handle.put({ id: "set", value: 99 });
+    store.handle.dispatch({ id: "set", value: 99 });
     yield* settle(() => store.handle.getState().counter.count === 99);
     assertEquals(store.handle.getState().counter, { count: 99 });
 
-    store.handle.put({ id: "addTodo", text: "test" });
+    store.handle.dispatch({ id: "addTodo", text: "test" });
     yield* settle(() => store.handle.getState().todos.items.length === 1);
     assertEquals(store.handle.getState().counter, { count: 99 });
     assertEquals(store.handle.getState().todos, { items: ["test"] });

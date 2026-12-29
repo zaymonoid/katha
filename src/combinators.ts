@@ -137,7 +137,7 @@ export function takeEvery<S, A extends Action, K extends A["id"], R>(
  *   (action, ctx) =>
  *     Effect.gen(function* () {
  *       const results = yield* fetchResults(action.data);
- *       yield* ctx.put({ id: "search/results", data: results });
+ *       yield* ctx.dispatch({ id: "search/results", data: results });
  *     }),
  * );
  * ```
@@ -185,7 +185,7 @@ export function takeLatest<S, A extends Action, K extends A["id"], R>(
  *   (action, ctx) =>
  *     Effect.gen(function* () {
  *       yield* postForm(action.data);
- *       yield* ctx.put({ id: "form/submitted" });
+ *       yield* ctx.dispatch({ id: "form/submitted" });
  *     }),
  * );
  * ```
@@ -313,7 +313,7 @@ export interface CombinatorSet<S, A extends Action> {
    * const search = takeLatest(["search/query"], (action, ctx) =>
    *   Effect.gen(function* () {
    *     const results = yield* fetchResults(action.data);
-   *     yield* ctx.put({ id: "search/results", data: results });
+   *     yield* ctx.dispatch({ id: "search/results", data: results });
    *   }),
    * );
    * ```
@@ -345,7 +345,7 @@ export interface CombinatorSet<S, A extends Action> {
    * const submitForm = takeLeading(["form/submit"], (action, ctx) =>
    *   Effect.gen(function* () {
    *     yield* postForm(action.data);
-   *     yield* ctx.put({ id: "form/submitted" });
+   *     yield* ctx.dispatch({ id: "form/submitted" });
    *   }),
    * );
    * ```

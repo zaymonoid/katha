@@ -36,13 +36,13 @@ import { useMutation, useSelector } from "../src/react.ts";
 import { combineReducers, type Reducer } from "../src/reducer.ts";
 import {
   checkSelectorModel,
+  dispatchAndSettle,
   type Generated,
   KeyStep,
   keyOf,
   makePairStore,
   noop,
   type PairKey,
-  putAndSettle,
   reduce,
   type Selection,
   type State,
@@ -89,7 +89,7 @@ Deno.test({
       const { result } = renderHook(() => useSelector(store.handle, (s) => s.count));
       assertEquals(result.current, 0);
 
-      store.handle.put({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
       yield* settle(() => store.handle.getState().count === 1);
 
       // act() flushes React's update queue so the hook re-renders
@@ -114,7 +114,7 @@ Deno.test({
       );
       assertEquals(result.current, { doubled: 10 });
 
-      store.handle.put({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
       yield* settle(() => store.handle.getState().count === 6);
 
       act(() => {});
@@ -140,7 +140,7 @@ Deno.test({
       // producing a structurally equal but referentially new object.
       // Deep equality should return the same reference.
       const before = result.current;
-      store.handle.put({ id: "reset" });
+      store.handle.dispatch({ id: "reset" });
       yield* settle(() => store.handle.getState().count === 0);
       act(() => {});
 
@@ -182,7 +182,7 @@ Deno.test({
       const initialRenders = renderCount;
 
       // Mutate a different slice — count selector should NOT re-render
-      store.handle.put({ id: "relabel", label: "world" });
+      store.handle.dispatch({ id: "relabel", label: "world" });
       yield* settle(() => store.handle.getState().label === "world");
       act(() => {});
 
@@ -194,7 +194,7 @@ Deno.test({
       assertEquals(result.current, 0);
 
       // Now mutate count — should re-render
-      store.handle.put({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
       yield* settle(() => store.handle.getState().count === 1);
       act(() => {});
 
@@ -228,14 +228,14 @@ Deno.test({
       const initialRenders = renderCount;
 
       // inc twice: 0 -> 1 -> 2. The derived value { even: true } is the same at 0 and 2.
-      store.handle.put({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
       yield* settle(() => store.handle.getState().count === 1);
       act(() => {});
 
       assertEquals(result.current, { even: false }, "should be odd after first inc");
       assertEquals(renderCount, initialRenders + 1, "should re-render exactly once: even changed");
 
-      store.handle.put({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
       yield* settle(() => store.handle.getState().count === 2);
       act(() => {});
 
@@ -249,7 +249,7 @@ Deno.test({
       // Now dispatch reset — count stays 0 which is still even.
       // But store state actually changes (count 2 -> 0), so subscribe fires.
       // Deep equality on the derived { even: true } should prevent a re-render.
-      store.handle.put({ id: "reset" });
+      store.handle.dispatch({ id: "reset" });
       yield* settle(() => store.handle.getState().count === 0);
       act(() => {});
 
@@ -279,7 +279,7 @@ Deno.test({
       unmount();
 
       // Dispatch after unmount — should not throw or update
-      store.handle.put({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
       yield* settle(() => store.handle.getState().count === 1);
       // If cleanup failed, this would throw or the value would have changed
       // Since unmounted, result.current retains the last rendered value
@@ -300,9 +300,9 @@ Deno.test({
 
       const { result } = renderHook(() => useSelector(store.handle, (s) => s.count));
 
-      store.handle.put({ id: "inc" });
-      store.handle.put({ id: "inc" });
-      store.handle.put({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
+      store.handle.dispatch({ id: "inc" });
 
       yield* settle(() => store.handle.getState().count === 3);
       act(() => {});
@@ -391,7 +391,7 @@ Deno.test({
       );
       assertEquals(container.textContent, "a=1", "suspended transition keeps the old UI");
 
-      store.handle.put({ id: "setA", n: 2 });
+      store.handle.dispatch({ id: "setA", n: 2 });
       yield* settle(() => store.handle.getState().a.n === 2);
       act(() => {});
       assertEquals(container.textContent, "a=2");
@@ -505,7 +505,7 @@ Deno.test({
 
       // Optimistic overlay lands: exactly one re-render, showing the new name
       // while the canonical cache still holds the old one.
-      store.handle.put(m.makeAction({ name: "Ada" }));
+      store.handle.dispatch(m.makeAction({ name: "Ada" }));
       yield* settle(() => viewName() === "Ada");
       act(() => {});
       assertEquals(result.current?.data, { name: "Ada" });
@@ -516,7 +516,7 @@ Deno.test({
       // The overlay fold returns a fresh object per select call. Deep equality
       // must mask that: an unrelated state change while the intent is pending
       // does not re-render.
-      store.handle.put({ id: "relabel", label: "b" });
+      store.handle.dispatch({ id: "relabel", label: "b" });
       yield* settle(() => store.handle.getState().label === "b");
       act(() => {});
       assertEquals(renderCount, rendersWhilePending, "unrelated change should not re-render");
@@ -607,7 +607,7 @@ const runReact = ({ shape, selector, strict, steps }: Generated<typeof ReactRun>
     for (const step of steps) {
       const write = writeOf(step);
       if (write) {
-        yield* putAndSettle(handle, write);
+        yield* dispatchAndSettle(handle, write);
         yield* Effect.promise(() => act(async () => {}));
       } else {
         yield* Effect.promise(() =>

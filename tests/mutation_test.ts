@@ -967,7 +967,7 @@ Deno.test("process: optimistic mutation hands off to server truth with no flash"
 
     yield* settle(() => viewName() === "Zed");
 
-    store.handle.put(m.makeAction({ name: "Ada" }));
+    store.handle.dispatch(m.makeAction({ name: "Ada" }));
 
     // Optimistic view while the mutation is pending
     yield* settle(() => viewName() === "Ada");
@@ -1032,7 +1032,7 @@ Deno.test("process: failed mutation rolls back by intent removal, then refetches
 
     yield* settle(() => viewName() === "Zed");
 
-    store.handle.put(m.makeAction({ name: "Ada" }));
+    store.handle.dispatch(m.makeAction({ name: "Ada" }));
     yield* settle(() => viewName() === "Ada");
 
     runGate.open();
@@ -1086,7 +1086,7 @@ Deno.test("process: a defect in run fails the mutation instead of stranding it",
       (q.select(store.handle.getState())?.data as { name: string } | undefined)?.name;
 
     yield* settle(() => viewName() === "Zed");
-    store.handle.put(m.makeAction({ name: "Ada" }));
+    store.handle.dispatch(m.makeAction({ name: "Ada" }));
 
     yield* settle(() => m.select(store.handle.getState()).status === "error");
     assertEquals(viewName(), "Zed");
@@ -1145,14 +1145,14 @@ Deno.test("process: keyless overlay stays on the key derived at dispatch across 
 
     yield* settle(() => viewName() === "Zed");
 
-    store.handle.put(m.makeAction({ name: "Ada" }));
+    store.handle.dispatch(m.makeAction({ name: "Ada" }));
     yield* settle(() => viewName() === "Ada");
     assertEquals(store.handle.getState().queries.overlays[0]?.targets, [
       { query: "nUser", key: "1" },
     ]);
 
     // Switch selection mid-flight: user 2 shows canonical data, not user 1's overlay
-    store.handle.put({ id: "select-user", data: "2" });
+    store.handle.dispatch({ id: "select-user", data: "2" });
     yield* settle(() => viewName() === "Bob");
     assertEquals(store.handle.getState().queries.overlays.length, 1);
 
@@ -1167,7 +1167,7 @@ Deno.test("process: keyless overlay stays on the key derived at dispatch across 
     assertEquals(fetchCounts["2"], 1);
 
     // Switch back: the reconciler refetches user 1 and that data settles the overlay
-    store.handle.put({ id: "select-user", data: "1" });
+    store.handle.dispatch({ id: "select-user", data: "1" });
     yield* settle(() => store.handle.getState().queries.overlays.length === 0);
     yield* settle(() => cache().nUser?.["1"]?.isFetching === false);
     assertEquals(cache().nUser?.["1"]?.data, { name: "Ada" });
@@ -1228,9 +1228,9 @@ Deno.test("process: interleaved mutations — one fails, the other's overlay sur
 
     yield* settle(() => viewName() === "Zed");
 
-    store.handle.put(a.makeAction({ name: "Ada" }));
+    store.handle.dispatch(a.makeAction({ name: "Ada" }));
     yield* settle(() => viewName() === "Ada");
-    store.handle.put(b.makeAction({ suffix: "!" }));
+    store.handle.dispatch(b.makeAction({ suffix: "!" }));
     yield* settle(() => viewName() === "Ada!");
 
     // A fails: its intent is removed; B's overlay re-derives over canonical
@@ -1298,7 +1298,7 @@ Deno.test("process: keyed mutation refetches only its key", () =>
     const transportBefore = fetchCounts.transport;
     const transportEntry = store.handle.getState().queries.cache.kTx?.transport;
 
-    store.handle.put(m.makeAction({ category: "food", tx: "f-opt" }));
+    store.handle.dispatch(m.makeAction({ category: "food", tx: "f-opt" }));
 
     // Only food refetches; its settling intent drops on food's refresh
     yield* settle(() => store.handle.getState().queries.overlays.length === 0);
@@ -1353,10 +1353,10 @@ Deno.test("process: a 'leading' mutation is gated only by its own runs, not anot
     yield* letProcessSubscribe;
 
     // Another mutation's run in flight on the shared trigger id...
-    store.handle.put(other.makeAction({}));
+    store.handle.dispatch(other.makeAction({}));
     yield* settle(() => otherRuns === 1);
     // ...must not gate the leading mutation.
-    store.handle.put(leading.makeAction({}));
+    store.handle.dispatch(leading.makeAction({}));
     yield* settle(() => leadingRuns === 1);
 
     otherGate.open();
@@ -1396,9 +1396,9 @@ Deno.test("process: concurrency 'leading' drops triggers while one is in flight"
 
     yield* letProcessSubscribe;
 
-    store.handle.put(m.makeAction({}));
+    store.handle.dispatch(m.makeAction({}));
     yield* settle(() => runCount === 1);
-    store.handle.put(m.makeAction({}));
+    store.handle.dispatch(m.makeAction({}));
     yield* Effect.sleep("30 millis");
     assertEquals(runCount, 1);
 
@@ -1437,8 +1437,8 @@ Deno.test("process: default concurrency 'every' runs all triggers", () =>
 
     yield* letProcessSubscribe;
 
-    store.handle.put(m.makeAction({}));
-    store.handle.put(m.makeAction({}));
+    store.handle.dispatch(m.makeAction({}));
+    store.handle.dispatch(m.makeAction({}));
     yield* settle(() => runCount === 2);
     assertEquals(runCount, 2);
   }).pipe(Effect.scoped, Effect.runPromise));
@@ -1479,7 +1479,7 @@ Deno.test("process: invalidates-only mutation soft-refetches the listed queries"
     const aBefore = fetchCounts.a;
     const bBefore = fetchCounts.b;
 
-    store.handle.put(m.makeAction({}));
+    store.handle.dispatch(m.makeAction({}));
     yield* settle(() => fetchCounts.a >= aBefore + 1 && fetchCounts.b >= bBefore + 1);
     // Lifecycle-only mutation never creates an overlay intent
     assertEquals(store.handle.getState().queries.overlays, []);
@@ -1515,7 +1515,7 @@ Deno.test("process: a query target without an optimistic fn is still soft-invali
     yield* Effect.sleep("50 millis");
     const before = fetchCount;
 
-    store.handle.put(m.makeAction({}));
+    store.handle.dispatch(m.makeAction({}));
     yield* settle(() => fetchCount >= before + 1);
     assertEquals(store.handle.getState().queries.overlays, []);
     assertEquals(m.select(store.handle.getState()).status, "success");

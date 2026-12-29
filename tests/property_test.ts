@@ -59,7 +59,7 @@ const gate = (): { open: () => void; wait: Effect.Effect<void> } => {
 
 type Tagged = { id: "tagged"; seq: number };
 
-Deno.test("put: transition stream order matches reducer order under concurrent puts", () =>
+Deno.test("dispatch: transition stream order matches reducer order under concurrent dispatches", () =>
   Effect.gen(function* () {
     const reduced: number[] = [];
     const published: number[] = [];
@@ -87,15 +87,15 @@ Deno.test("put: transition stream order matches reducer order under concurrent p
       ),
     );
 
-    // Enough work per fiber that the scheduler auto-yields mid-put.
+    // Enough work per fiber that the scheduler auto-yields mid-dispatch.
     let seq = 0;
-    const putters = [];
+    const dispatchers = [];
     for (let f = 0; f < 8; f++) {
-      putters.push(
+      dispatchers.push(
         yield* Effect.forkChild(
           Effect.forEach(
             Array.from({ length: 2000 }),
-            () => store.put({ id: "tagged", seq: seq++ }),
+            () => store.dispatch({ id: "tagged", seq: seq++ }),
             {
               discard: true,
             },
@@ -103,7 +103,7 @@ Deno.test("put: transition stream order matches reducer order under concurrent p
         ),
       );
     }
-    yield* Fiber.joinAll(putters);
+    yield* Fiber.joinAll(dispatchers);
     yield* settle(() => published.length === reduced.length);
 
     assertEquals(published, reduced);
@@ -150,9 +150,9 @@ Deno.test("process: a fetch in flight when a mutation starts does not double-app
     yield* settle(() => visible() === 200);
 
     // A background refetch is in flight when the mutation starts...
-    store.handle.put(q.makeInvalidateAction({ soft: true }));
+    store.handle.dispatch(q.makeInvalidateAction({ soft: true }));
     yield* settle(() => fetches === 2);
-    store.handle.put(m.makeAction(1));
+    store.handle.dispatch(m.makeAction(1));
     yield* settle(() => server === 201 && visible() === 201);
 
     // ...and its response reads the server after the mutation's write but
@@ -213,9 +213,9 @@ Deno.test("process: an overlay over null data with a fetch in flight does not do
     yield* settle(() => q.select(store.handle.getState())?.status === "success");
     assertEquals(visible(), null);
 
-    store.handle.put(q.makeInvalidateAction({ soft: true }));
+    store.handle.dispatch(q.makeInvalidateAction({ soft: true }));
     yield* settle(() => fetches === 2);
-    store.handle.put(m.makeAction(7));
+    store.handle.dispatch(m.makeAction(7));
     yield* settle(() => server !== null);
     refetchGate.open();
     yield* settle(
@@ -322,12 +322,12 @@ Deno.test("process: a hard invalidate while a mutation is pending does not doubl
     store.handle.subscribe((s) => seen.push(q.select(s)?.data));
     yield* settle(() => visible() === 200);
 
-    store.handle.put(m.makeAction(1));
+    store.handle.dispatch(m.makeAction(1));
     yield* settle(() => server === 201 && visible() === 201);
 
     // The reload reads 201 while the intent is pending: discarded, the entry
     // stays loading rather than showing 202
-    store.handle.put(q.makeInvalidateAction());
+    store.handle.dispatch(q.makeInvalidateAction());
     const entry = () => store.handle.getState().queries.cache.propHard?.["1"];
     yield* settle(() => entry()?.status === "loading" && entry()?.isFetching === false);
     yield* letProcessSubscribe;
@@ -381,13 +381,13 @@ const fuzzWindow = (
   let inflight = null as { read?: number | null } | null;
   let lastView: number | undefined;
   const muts: { intentId: string; written: boolean; done: boolean }[] = [];
-  const put = (a: QueriesAction) => {
+  const dispatch = (a: QueriesAction) => {
     state = qReducer(state, a) ?? state;
   };
   const entry = () => state.queries.cache.fuzzCounter?.["1"];
   const start = () => {
     inflight = {};
-    put({ id: "katha/query/started", data: target });
+    dispatch({ id: "katha/query/started", data: target });
   };
   const reconcile = () => {
     const e = entry();
@@ -398,7 +398,7 @@ const fuzzWindow = (
   };
   const succeed = (m: (typeof muts)[number]) => {
     m.done = true;
-    put({
+    dispatch({
       id: "katha/mutation/success",
       data: { name: "fuzzIncrement", intentId: m.intentId, invalidations: [target] },
     });
@@ -423,16 +423,16 @@ const fuzzWindow = (
     if (op === "fetchLand" && inflight !== null && "read" in inflight) {
       const result = inflight.read;
       inflight = null;
-      put({ id: "katha/query/success", data: { ...target, result, dataUpdatedAt: 1 } });
+      dispatch({ id: "katha/query/success", data: { ...target, result, dataUpdatedAt: 1 } });
     }
     if (op === "fetchFail" && allowFail && inflight !== null) {
       inflight = null;
-      put({ id: "katha/query/error", data: { ...target, error: "down" } });
+      dispatch({ id: "katha/query/error", data: { ...target, error: "down" } });
     }
     if (op === "mutStart" && open.length < 3) {
       const intentId = `i${muts.length}`;
       muts.push({ intentId, written: false, done: false });
-      put({
+      dispatch({
         id: "katha/mutation/started",
         data: { name: "fuzzIncrement", intentId, variables: 1, targets: [target], submittedAt: 1 },
       });
@@ -444,13 +444,13 @@ const fuzzWindow = (
     if (op === "mutSucceed" && written !== undefined) succeed(written);
     if (op === "mutFail" && allowFail && unwritten !== undefined) {
       unwritten.done = true;
-      put({
+      dispatch({
         id: "katha/mutation/error",
         data: { name: "fuzzIncrement", intentId: unwritten.intentId, error: "denied" },
       });
     }
-    if (op === "soft") put(fuzzQuery.makeInvalidateAction({ soft: true }));
-    if (op === "hard") put(fuzzQuery.makeInvalidateAction());
+    if (op === "soft") dispatch(fuzzQuery.makeInvalidateAction({ soft: true }));
+    if (op === "hard") dispatch(fuzzQuery.makeInvalidateAction());
     reconcile();
     const v = violation(op);
     if (v !== undefined) return v;
@@ -463,11 +463,11 @@ const fuzzWindow = (
     reconcile();
   }
   for (let i = 0; i < 3; i++) {
-    if (entry()?.status === "error") put(fuzzQuery.makeInvalidateAction({ soft: true }));
+    if (entry()?.status === "error") dispatch(fuzzQuery.makeInvalidateAction({ soft: true }));
     reconcile();
     if (inflight === null) continue;
     inflight = null;
-    put({ id: "katha/query/success", data: { ...target, result: server, dataUpdatedAt: 2 } });
+    dispatch({ id: "katha/query/success", data: { ...target, result: server, dataUpdatedAt: 2 } });
     const v = violation("drain");
     if (v !== undefined) return v;
   }
@@ -534,9 +534,9 @@ Deno.test("process: a 'current' target resolves from the state at dispatch, not 
 
     // Bump the entry on screen, then navigate away straight after. The
     // refetch keeps the scheduler busy so the handler runs after "select".
-    store.handle.put(q.makeInvalidateAction({ soft: true }));
-    store.handle.put(m.makeAction(1));
-    store.handle.put({ id: "select", key: "b" });
+    store.handle.dispatch(q.makeInvalidateAction({ soft: true }));
+    store.handle.dispatch(m.makeAction(1));
+    store.handle.dispatch({ id: "select", key: "b" });
     yield* settle(() => m.select(store.handle.getState()).status === "pending");
 
     assertEquals(store.handle.getState().queries.overlays[0]?.targets, [
@@ -571,11 +571,11 @@ for (const [name, combinator] of [
       });
       yield* letProcessSubscribe;
 
-      // Navigate away straight after the trigger. Effect-side puts reduce in
+      // Navigate away straight after the trigger. Effect-side dispatches reduce in
       // this fiber, so both are reduced before the listener fiber even takes
       // "go", let alone forks its handler.
-      yield* store.put({ id: "go" });
-      yield* store.put({ id: "select", key: "b" });
+      yield* store.dispatch({ id: "go" });
+      yield* store.dispatch({ id: "select", key: "b" });
       yield* settle(() => seen !== undefined);
 
       assertEquals(seen, { trigger: "a", current: "b" });
@@ -681,7 +681,7 @@ Deno.test("process: query `a` key `b:c` and query `a:b` key `c` keep separate en
     assertEquals(fetches, { outer: 1, inner: 1 });
 
     // Invalidating `propNest` refetches it alone.
-    store.handle.put(outer.makeInvalidateAction());
+    store.handle.dispatch(outer.makeInvalidateAction());
     yield* settle(() => outer.select(state())?.data === "outer-2");
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }));
     assertEquals(inner.select(state())?.data, "inner-1");
@@ -701,17 +701,17 @@ Deno.test("handle: a listener that throws once does not stop the handle from upd
       }
     });
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => thrown);
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
     assertEquals(store.handle.getState().count, 2); // actual: 1, forever
   }).pipe(Effect.scoped, Effect.runPromise));
 
-// Same shape on the command side: handle.put runs reducers on one fiber that
-// a single throw ends, after which every put is silently dropped.
-Deno.test("handle: a reducer that throws once does not drop every later put", () =>
+// Same shape on the command side: handle.dispatch runs reducers on one fiber
+// that a single throw ends, after which every dispatch is silently dropped.
+Deno.test("handle: a reducer that throws once does not drop every later dispatch", () =>
   Effect.gen(function* () {
     let fail = true;
     const store = yield* makeStore({
@@ -726,8 +726,8 @@ Deno.test("handle: a reducer that throws once does not drop every later put", ()
       process: noop,
     });
 
-    store.handle.put({ id: "reset" });
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "reset" });
+    store.handle.dispatch({ id: "inc" });
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
     assertEquals(store.handle.getState().count, 1); // actual: 0, forever
@@ -748,7 +748,7 @@ Deno.test("handle: a listener subscribed during a notification sees that state o
       }
     });
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => added);
     yield* letProcessSubscribe;
 
@@ -777,8 +777,8 @@ Deno.test("process: a derive that throws once does not stop the query reconcilin
     });
     yield* settle(() => q.select(store.handle.getState())?.status === "success");
 
-    store.handle.put({ id: "setId", value: 13 });
-    store.handle.put({ id: "setId", value: 2 });
+    store.handle.dispatch({ id: "setId", value: 13 });
+    store.handle.dispatch({ id: "setId", value: 2 });
     yield* settle(() => store.handle.getState().id === 2);
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
@@ -813,7 +813,7 @@ Deno.test("process: a run that throws synchronously fails the mutation instead o
     });
     yield* settle(() => q.select(store.handle.getState())?.data === 1);
 
-    store.handle.put(m.makeAction(-1));
+    store.handle.dispatch(m.makeAction(-1));
     yield* settle(() => m.select(store.handle.getState()).status !== "idle");
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
@@ -845,7 +845,7 @@ for (const [name, combinator] of [
       yield* letProcessSubscribe;
 
       for (const n of [0, 1, 2]) {
-        store.handle.put({ id: "n", n });
+        store.handle.dispatch({ id: "n", n });
         yield* letProcessSubscribe;
       }
       yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
@@ -855,9 +855,9 @@ for (const [name, combinator] of [
 }
 
 // Effect 4 reports nothing when a forked fiber fails, and only the command
-// loop logged a throwing reducer: the same action put by a saga via ctx.put
-// killed the saga with no trace.
-Deno.test("put: a reducer throw under ctx.put is logged once and fails the caller", () => {
+// loop logged a throwing reducer: the same action dispatched by a saga via
+// ctx.dispatch killed the saga with no trace.
+Deno.test("dispatch: a reducer throw under ctx.dispatch is logged once and fails the caller", () => {
   const logs = captureLogs();
   return Effect.gen(function* () {
     let sagaExit: Exit.Exit<void> | undefined;
@@ -868,7 +868,7 @@ Deno.test("put: a reducer throw under ctx.put is logged once and fails the calle
         return reduce(s, a);
       },
       process: takeEvery<State, TestAction, "inc", never>(["inc"], (_, ctx) =>
-        ctx.put({ id: "reset" }).pipe(
+        ctx.dispatch({ id: "reset" }).pipe(
           Effect.exit,
           Effect.flatMap((exit) =>
             Effect.sync(() => {
@@ -879,18 +879,18 @@ Deno.test("put: a reducer throw under ctx.put is logged once and fails the calle
       ),
     });
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => sagaExit !== undefined);
     assertEquals(sagaExit !== undefined && Exit.hasDies(sagaExit), true);
-    assertEquals(logs.matching("Store put reset failed").length, 1); // actual: 0
+    assertEquals(logs.matching("Store dispatch reset failed").length, 1); // actual: 0
 
-    // handle.put of the same action: logged by put, swallowed by the command
+    // handle.dispatch of the same action: logged by dispatch, swallowed by the command
     // loop without a second line.
-    store.handle.put({ id: "reset" });
-    store.handle.put({ id: "inc" });
-    yield* settle(() => logs.matching("Store put reset failed").length >= 3);
+    store.handle.dispatch({ id: "reset" });
+    store.handle.dispatch({ id: "inc" });
+    yield* settle(() => logs.matching("Store dispatch reset failed").length >= 3);
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
-    assertEquals(logs.matching("Store put reset failed").length, 3);
+    assertEquals(logs.matching("Store dispatch reset failed").length, 3);
     assertEquals(store.handle.getState().count, 2);
     assertEquals(Cause.hasDies(logs.entries[0].cause), true);
   }).pipe(Effect.scoped, Effect.provide(logs.layer), Effect.runPromise);
@@ -922,7 +922,7 @@ for (const [name, combinator] of [
       yield* letProcessSubscribe;
 
       for (const n of [0, 1, 2]) {
-        store.handle.put({ id: "n", n });
+        store.handle.dispatch({ id: "n", n });
         yield* settle(() => handled.length + logs.entries.length === n + 1);
       }
 
@@ -963,7 +963,7 @@ Deno.test("process: a target key that throws fails the mutation instead of dropp
     const state = () => store.handle.getState();
     yield* settle(() => q.selectByKey(state(), "a")?.data === 1);
 
-    store.handle.put(m.makeAction(-1));
+    store.handle.dispatch(m.makeAction(-1));
     yield* settle(() => m.select(state()).status === "error");
     const failed = m.select(state());
     assertEquals(failed.status === "error" && failed.variables, -1);
@@ -972,13 +972,13 @@ Deno.test("process: a target key that throws fails the mutation instead of dropp
     assertEquals(logs.matching("Mutation propKeyThrowRun failed").length, 1);
 
     // Not stranded: the next run, even under "leading", goes through.
-    store.handle.put(m.makeAction(2));
+    store.handle.dispatch(m.makeAction(2));
     yield* settle(() => m.select(state()).status === "success");
     assertEquals(m.select(state()).status, "success");
   }).pipe(Effect.scoped, Effect.provide(logs.layer), Effect.runPromise);
 });
 
-// `changes` emits on every put, so a derive that keeps throwing logged on
+// `changes` emits on every dispatch, so a derive that keeps throwing logged on
 // every action. Logged once per run of identical failures instead.
 Deno.test("process: a derive that keeps throwing logs once, and again after recovering", () => {
   const logs = captureLogs();
@@ -1003,25 +1003,25 @@ Deno.test("process: a derive that keeps throwing logs once, and again after reco
     yield* settle(() => q.select(store.handle.getState())?.status === "success");
 
     for (let i = 0; i < 5; i++) {
-      yield* store.put({ id: "setId", value: 13 });
+      yield* store.dispatch({ id: "setId", value: 13 });
       yield* letProcessSubscribe;
     }
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
     assertEquals(failures(), 1); // actual: 5
 
-    yield* store.put({ id: "setId", value: 2 });
+    yield* store.dispatch({ id: "setId", value: 2 });
     yield* settle(() => q.select(store.handle.getState())?.data === 2);
-    yield* store.put({ id: "setId", value: 13 });
+    yield* store.dispatch({ id: "setId", value: 13 });
     yield* settle(() => failures() === 2);
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
     assertEquals(failures(), 2);
   }).pipe(Effect.scoped, Effect.provide(logs.layer), Effect.runPromise);
 });
 
-// Interrupt variant of the put-ordering bug: takeLatest interrupts a handler
-// between put's reduce and publish, so the state changes but the action is
+// Interrupt variant of the dispatch-ordering bug: takeLatest interrupts a handler
+// between dispatch's reduce and publish, so the state changes but the action is
 // never published — sagas waiting on it miss it entirely.
-Deno.test("put: an interrupted put either publishes its action or never reduces it", () =>
+Deno.test("dispatch: an interrupted dispatch either publishes its action or never reduces it", () =>
   Effect.gen(function* () {
     type Work = { id: "go" } | { id: "done" };
     let reducedDone = 0;
@@ -1032,9 +1032,9 @@ Deno.test("put: an interrupted put either publishes its action or never reduces 
         if (a.id === "done") reducedDone++;
         return s;
       },
-      // Enough puts per handler that the scheduler auto-yields mid-put.
+      // Enough dispatches per handler that the scheduler auto-yields mid-dispatch.
       process: takeLatest<Record<string, never>, Work, "go", never>(["go"], (_, ctx) =>
-        Effect.forEach(Array.from({ length: 3000 }), () => ctx.put({ id: "done" }), {
+        Effect.forEach(Array.from({ length: 3000 }), () => ctx.dispatch({ id: "done" }), {
           discard: true,
         }),
       ),
@@ -1054,7 +1054,7 @@ Deno.test("put: an interrupted put either publishes its action or never reduces 
     yield* letProcessSubscribe;
 
     for (let i = 0; i < 100; i++) {
-      yield* store.put({ id: "go" });
+      yield* store.dispatch({ id: "go" });
       yield* Effect.yieldNow.pipe(Effect.repeat({ times: i % 7 }));
     }
     let seen = -1;
@@ -1063,17 +1063,17 @@ Deno.test("put: an interrupted put either publishes its action or never reduces 
       yield* Effect.sleep("20 millis");
     }
 
-    assertEquals(publishedDone, reducedDone); // actual: some reduced puts never published
+    assertEquals(publishedDone, reducedDone); // actual: some reduced dispatches never published
   }).pipe(Effect.scoped, Effect.runPromise));
 
 // Startup race: the root process subscribes to the action stream in a forked
 // fiber, but makeStore returns (and the command queue starts draining) before
-// it has. Actions put that early are reduced but never reach the sagas — which
+// it has. Actions dispatched that early are reduced but never reach the sagas — which
 // is exactly what createStoreRef's buffer flushes into at attach.
 Deno.test("createStoreRef: an action buffered before attach reaches the store's sagas", () =>
   Effect.gen(function* () {
     const { ref, attach } = createStoreRef<State, TestAction>({ count: 0 });
-    ref.put({ id: "inc" });
+    ref.dispatch({ id: "inc" });
 
     let handled = 0;
     const store = yield* makeStore({
@@ -1092,7 +1092,7 @@ Deno.test("createStoreRef: an action buffered before attach reaches the store's 
     assertEquals(handled, 1); // actual: 0 — reduced, never seen by takeEvery
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("makeStore: an action put as soon as the store is made reaches its sagas", () =>
+Deno.test("makeStore: an action dispatched as soon as the store is made reaches its sagas", () =>
   Effect.gen(function* () {
     let handled = 0;
     const store = yield* makeStore({
@@ -1104,7 +1104,7 @@ Deno.test("makeStore: an action put as soon as the store is made reaches its sag
         }),
       ),
     });
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => store.handle.getState().count === 1);
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
 
@@ -1127,7 +1127,7 @@ Deno.test("createStoreRef: a subscriber that unsubscribes during attach's replay
     const store = yield* makeStore({ initialState: { count: 0 }, reduce, process: noop });
 
     attach(store);
-    ref.put({ id: "inc" });
+    ref.dispatch({ id: "inc" });
     yield* settle(() => ref.getState().count === 1);
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
 
@@ -1151,7 +1151,7 @@ Deno.test("createStoreRef: a subscriber that unsubscribes and re-subscribes duri
     const store = yield* makeStore({ initialState: { count: 0 }, reduce, process: noop });
 
     attach(store);
-    ref.put({ id: "inc" });
+    ref.dispatch({ id: "inc" });
     yield* settle(() => ref.getState().count === 1);
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
 
@@ -1176,7 +1176,7 @@ Deno.test("handle: a listener that throws on subscribe is not left subscribed", 
     } catch {
       threw = true;
     }
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => store.handle.getState().count === 1);
     yield* letProcessSubscribe;
 
@@ -1195,7 +1195,7 @@ Deno.test("createStoreRef: a listener that throws during attach's replay does no
     });
     const seen: number[] = [];
     ref.subscribe((s) => seen.push(s.count));
-    ref.put({ id: "inc" });
+    ref.dispatch({ id: "inc" });
     const store = yield* makeStore({ initialState: { count: 0 }, reduce, process: noop });
 
     let threw = false;
@@ -1221,10 +1221,10 @@ Deno.test("take: closes its subscription once it returns", () =>
     const store = yield* makeStore({ initialState: { count: 0 }, reduce, process: noop });
     const waiting = yield* Effect.forkChild(take(store, ["reset"]));
     yield* letProcessSubscribe;
-    yield* store.put({ id: "reset" });
+    yield* store.dispatch({ id: "reset" });
     yield* Fiber.join(waiting);
 
-    for (let i = 0; i < 100; i++) yield* store.put({ id: "inc" });
+    for (let i = 0; i < 100; i++) yield* store.dispatch({ id: "inc" });
 
     assertEquals(yield* PubSub.size(store.transitions), 0); // actual: 100 retained
   }).pipe(Effect.scoped, Effect.runPromise));

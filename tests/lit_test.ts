@@ -29,12 +29,12 @@ const { fromStore } = await import("../src/lit.ts");
 import { makeStore } from "../src/makeStore.ts";
 import {
   checkSelectorModel,
+  dispatchAndSettle,
   type Generated,
   KeyStep,
   keyOf,
   makePairStore,
   type PairKey,
-  putAndSettle,
   selectorOf,
   selectorRunFields,
   selectorViolation,
@@ -87,7 +87,7 @@ Deno.test({
       yield* Effect.promise(() => el.updateComplete);
       assertEquals(text(el), "Ada");
 
-      store.handle.put({ id: "rename", key: "a", name: "Ava" });
+      store.handle.dispatch({ id: "rename", key: "a", name: "Ava" });
       yield* settle(() => store.handle.getState().users.a.name === "Ava");
       yield* Effect.promise(() => el.updateComplete);
       assertEquals(text(el), "Ava");
@@ -110,7 +110,7 @@ Deno.test({
       yield* Effect.promise(() => el.updateComplete);
       const before = el.user.value;
 
-      store.handle.put({ id: "rename", key: "b", name: "Bea" });
+      store.handle.dispatch({ id: "rename", key: "b", name: "Bea" });
       yield* settle(() => store.handle.getState().users.b.name === "Bea");
       el.requestUpdate();
       yield* Effect.promise(() => el.updateComplete);
@@ -278,7 +278,7 @@ const runLit = ({ shape, selector, reads, readers, steps }: Generated<typeof Lit
     let prev: unknown = el.slice.value;
     for (const step of steps) {
       const write = writeOf(step);
-      if (write) yield* putAndSettle(handle, write);
+      if (write) yield* dispatchAndSettle(handle, write);
       else if (step === "keyA" || step === "keyB") el.k = keyOf(step);
       else if (step === "disconnect" && connected) {
         el.remove();

@@ -28,8 +28,8 @@ export interface Transition<S, A extends Action> {
 /** Effect-side context passed to processes and combinators. */
 export interface StoreContext<S, A extends Action> {
   /**
-   * The store's event stream: every put action, once, in reducer order, paired
-   * with the state its own reduction produced. The single source the
+   * The store's event stream: every dispatched action, once, in reducer order,
+   * paired with the state its own reduction produced. The single source the
    * combinators and every other listener subscribe to — take `.action` for the
    * action alone. Prefer `state` here over `select()` in a handler: by the time
    * a subscriber takes a transition, `select()` may already reflect later
@@ -39,6 +39,8 @@ export interface StoreContext<S, A extends Action> {
   /** Reactive state ref. */
   readonly state: SubscriptionRef.SubscriptionRef<S>;
   /** Reduce action into state, then publish its transition to subscribers. */
+  readonly dispatch: (action: A) => Effect.Effect<void>;
+  /** @deprecated Use dispatch */
   readonly put: (action: A) => Effect.Effect<void>;
   /** Read the current state snapshot. */
   readonly select: () => Effect.Effect<S>;
@@ -49,17 +51,17 @@ export interface StoreContext<S, A extends Action> {
  * store's root process.
  *
  * Startup contract: subscribe to `ctx.transitions` before awaiting anything
- * async, or actions put early may be missed. The root process starts
+ * async, or actions dispatched early may be missed. The root process starts
  * immediately and runs synchronously to its first suspension before the store
  * is returned; the combinators (`takeEvery` & co) subscribe in that first
  * slice.
  *
- * How early is "early" depends on how the action is put:
- * - `handle.put` is queued for the command loop, which the scheduler runs
+ * How early is "early" depends on how the action is dispatched:
+ * - `handle.dispatch` is queued for the command loop, which the scheduler runs
  *   after anything the process already queued — so a subscription made in a
  *   child the process forked, before awaiting anything, is also in place.
- * - An Effect-side `store.put` right after the store is made reduces and
- *   publishes in the caller's fiber, with no scheduler step in between. Only
+ * - An Effect-side `store.dispatch` right after the store is made reduces
+ *   and publishes in the caller's fiber, with no scheduler step in between. Only
  *   subscriptions made in the root's initial synchronous slice are guaranteed
  *   to see it; one made inside a forked child may not exist yet.
  */
@@ -75,6 +77,8 @@ export interface StoreConfig<S, A extends Action, R> {
 
 /** Plain JS handle — no Effect types. Safe for UI code to import and use. */
 export interface StoreHandle<S, A extends Action> {
+  readonly dispatch: (action: A) => void;
+  /** @deprecated Use dispatch */
   readonly put: (action: A) => void;
   readonly subscribe: (fn: (state: S) => void) => () => void;
   readonly getState: () => S;
@@ -83,12 +87,14 @@ export interface StoreHandle<S, A extends Action> {
 /** Full store — both Effect-side internals and the pre-built plain JS handle. */
 export interface Store<S, A extends Action> {
   /** Effect-side (used by processes, internal wiring). */
+  readonly dispatch: (action: A) => Effect.Effect<void>;
+  /** @deprecated Use dispatch */
   readonly put: (action: A) => Effect.Effect<void>;
   /** Read the current state snapshot. */
   readonly select: () => Effect.Effect<S>;
   /**
-   * Every put action, once, in reducer order, paired with the state its own
-   * reduction produced. See {@link StoreContext.transitions}.
+   * Every dispatched action, once, in reducer order, paired with the state its
+   * own reduction produced. See {@link StoreContext.transitions}.
    */
   readonly transitions: PubSub.PubSub<Transition<S, A>>;
   /** Reactive state ref. */

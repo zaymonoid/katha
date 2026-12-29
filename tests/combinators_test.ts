@@ -34,7 +34,7 @@ Deno.test("take resolves on matching action", () =>
         }),
     });
     yield* letProcessSubscribe;
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => matched);
   }).pipe(Effect.scoped, Effect.runPromise));
 
@@ -51,11 +51,11 @@ Deno.test("take ignores non-matching actions", () =>
         }),
     });
     yield* letProcessSubscribe;
-    store.handle.put({ id: "dec" });
+    store.handle.dispatch({ id: "dec" });
     yield* settle(() => store.handle.getState().count === -1);
     assertEquals(resolved, false);
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => resolved);
     assertEquals(resolved, true);
   }).pipe(Effect.scoped, Effect.runPromise));
@@ -73,11 +73,11 @@ Deno.test("takeEvery forks handler for each match", () =>
       ),
     });
     yield* letProcessSubscribe;
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => handled.length >= 1);
-    store.handle.put({ id: "dec" }); // should be ignored
+    store.handle.dispatch({ id: "dec" }); // should be ignored
     yield* settle(() => store.handle.getState().count === 1);
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => handled.length >= 2);
     assertEquals(handled, ["inc", "inc"]);
   }).pipe(Effect.scoped, Effect.runPromise));
@@ -99,9 +99,9 @@ Deno.test("takeLatest cancels previous handler", () =>
     });
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "inc" }); // call 1 — should be cancelled
+    store.handle.dispatch({ id: "inc" }); // call 1 — should be cancelled
     yield* settle(() => call >= 1);
-    store.handle.put({ id: "inc" }); // call 2 — should complete
+    store.handle.dispatch({ id: "inc" }); // call 2 — should complete
     yield* settle(() => call >= 2);
 
     yield* TestClock.adjust("100 millis");
@@ -127,9 +127,9 @@ Deno.test("takeLeading ignores while handler runs", () =>
     });
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "inc" }); // call 1 — accepted
+    store.handle.dispatch({ id: "inc" }); // call 1 — accepted
     yield* settle(() => call >= 1);
-    store.handle.put({ id: "inc" }); // call 2 — should be ignored (1 still running)
+    store.handle.dispatch({ id: "inc" }); // call 2 — should be ignored (1 still running)
     yield* settle(() => store.handle.getState().count === 2);
 
     yield* TestClock.adjust("100 millis");
@@ -153,7 +153,7 @@ Deno.test("debounce fires after quiet period", () =>
     });
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => store.handle.getState().count === 1);
 
     yield* TestClock.adjust("100 millis");
@@ -176,7 +176,7 @@ Deno.test("debounce resets timer on repeated actions", () =>
     });
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => store.handle.getState().count === 1);
 
     // Advance only 50ms — handler should not have fired yet
@@ -185,7 +185,7 @@ Deno.test("debounce resets timer on repeated actions", () =>
     assertEquals(handled, []);
 
     // Fire again — resets the debounce timer
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => store.handle.getState().count === 2);
 
     // Advance 50ms from the second fire — still not enough (need 100ms from last)
@@ -231,16 +231,16 @@ Deno.test("multiple combinators on the same store", () =>
     yield* letProcessSubscribe;
 
     // Fire inc twice — takeEvery should handle both
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => log.length >= 1);
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => log.length >= 2);
     assertEquals(log.filter((e) => e === "every:inc").length, 2);
 
     // Fire dec twice — takeLatest should cancel the first
-    store.handle.put({ id: "dec" });
+    store.handle.dispatch({ id: "dec" });
     yield* settle(() => store.handle.getState().count === 1);
-    store.handle.put({ id: "dec" });
+    store.handle.dispatch({ id: "dec" });
     yield* settle(() => store.handle.getState().count === 0);
 
     yield* TestClock.adjust("100 millis");
@@ -248,7 +248,7 @@ Deno.test("multiple combinators on the same store", () =>
     assertEquals(log.filter((e) => e === "latest:dec").length, 1);
 
     // Fire reset — debounce should wait for quiet period
-    store.handle.put({ id: "reset" });
+    store.handle.dispatch({ id: "reset" });
     yield* settle(() => store.handle.getState().count === 0);
 
     yield* TestClock.adjust("100 millis");
@@ -282,7 +282,7 @@ Deno.test("a handler reads a service provided to the store", () =>
     });
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => heard.length === 1);
     assertEquals(heard, ["hello"]);
   }).pipe(
@@ -310,11 +310,11 @@ Deno.test("a process started from a handler keeps running after the handler retu
     });
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "inc" });
+    store.handle.dispatch({ id: "inc" });
     yield* settle(() => store.handle.getState().count === 1);
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "dec" });
+    store.handle.dispatch({ id: "dec" });
     yield* settle(() => decs === 1);
     assertEquals(decs, 1);
   }).pipe(Effect.scoped, Effect.runPromise));

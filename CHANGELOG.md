@@ -4,6 +4,32 @@ All notable changes to katha are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and katha follows
 [Semantic Versioning](https://semver.org/) (pre-1.0, so minor versions may break).
 
+## [Unreleased]
+
+### Added
+
+- `dispatch` on `StoreHandle`, `StoreContext` and `Store`. It is the new name for `put`: same
+  signature, same behaviour.
+
+### Changed
+
+- A throwing reducer is logged as `Store dispatch <id> failed`, not `Store put <id> failed`. Update
+  anything that matches on the old text.
+- `dispatch` is a required member of the three types, and katha's own code (`useMutation`, the query
+  devtools, the query and mutation processes) calls it instead of `put`. If you write one of these
+  objects by hand, such as a fake `StoreHandle` in a test, add `dispatch` next to `put`, as the same
+  function. One with only `put` no longer type-checks, and throws when katha dispatches through it.
+  An object that spreads a real one and replaces only `put`, such as a logging wrapper, still
+  type-checks, but katha's own actions no longer go through it. Replace `dispatch` as well.
+
+### Deprecated
+
+- `put` on `StoreHandle`, `StoreContext` and `Store`. It still works, as an alias: `put` and
+  `dispatch` are the same function.
+
+To migrate, rename `store.put(…)`, `ctx.put(…)` and `ref.put(…)` to `dispatch`; the arguments and
+results do not change.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
@@ -32,4 +58,5 @@ All notable changes to katha are recorded here. The format follows
   in `willUpdate`, and no longer runs the selector before host properties are set
   ([#17](https://github.com/zaymonoid/katha/pull/17)).
 
+[Unreleased]: https://github.com/zaymonoid/katha/compare/v0.5.0...HEAD
 [0.5.0]: https://github.com/zaymonoid/katha/compare/v0.4.0...v0.5.0
