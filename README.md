@@ -60,6 +60,10 @@ const rootReducer = (state: State, action: Action) => {
   }
 };
 
+// Your API call. A handler can't fail, so recover from errors before returning
+const fetchResults = (query: string): Effect.Effect<string[]> =>
+  Effect.succeed([`${query}: first result`, `${query}: second result`]);
+
 // 4. Write processes — long-running Effects that coordinate side effects
 const search = takeLatest(["search"], (action, ctx) =>
   Effect.gen(function* () {
@@ -135,6 +139,7 @@ Effect boots asynchronously, but your app needs a store reference at import time
 
 ```ts
 import { createStoreRef } from "@zaymonoid/katha";
+import { ManagedRuntime } from "effect";
 
 const { ref, attach } = createStoreRef<State, Action>(initialState);
 
@@ -142,9 +147,9 @@ const { ref, attach } = createStoreRef<State, Action>(initialState);
 ref.put({ id: "early-action" });
 ref.subscribe((s) => render(s));
 
-// Later, when the Effect runtime is ready:
-const store = yield* makeStore(config);
-attach(store); // flushes buffered actions, replays subscribers
+// Later, when the Effect runtime is ready (AppStore is the service from the quick start):
+const runtime = ManagedRuntime.make(AppStoreLive);
+runtime.runPromise(AppStore).then(attach); // replays subscribers, flushes buffered actions
 ```
 
 ### Reducers
@@ -349,6 +354,7 @@ Reactive controller for [Lit](https://lit.dev) components. Selectors are compare
 
 ```ts
 import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement } from "lit";
 
 class MyComponent extends LitElement {
   private count = fromStore(this, store, (s) => s.count);
@@ -469,6 +475,12 @@ const reduce = combineReducers({
   // ...other slices
 });
 
+// The slice must be named `queries`; start it from initialQueriesState
+const initialState: AppState = {
+  queries: initialQueriesState,
+  // ...other slices
+};
+
 // Register query processes alongside your other processes
 const rootProcess: Process<AppState, AppAction> = (ctx) =>
   Effect.gen(function* () {
@@ -477,7 +489,7 @@ const rootProcess: Process<AppState, AppAction> = (ctx) =>
   });
 
 // Read cached data from the UI
-const cached = userQuery.select(store.handle.getState());
+const cached = userQuery.select(store.getState());
 ```
 
 ### Using services
@@ -622,13 +634,14 @@ A mutation that overlays several queries at once can pass a list of targets (bui
 ```ts
 import { onQuery, onQueryKey } from "@zaymonoid/katha/query";
 
-const complexMutation = defineMutation("complexMutation", {
-  run: (vars: Vars) => api.complex(vars),
+// With no `query` to infer from, pass the name, variables and app state types
+const complexMutation = defineMutation<"complexMutation", Vars, AppState>("complexMutation", {
+  run: (vars) => api.complex(vars),
   optimistic: [
-    onQuery(userQuery, (data, vars: Vars) => ({ ...data, name: vars.name })),
+    onQuery(userQuery, (data, vars) => ({ ...data, name: vars.name })),
     onQueryKey(
       categoryTxQuery,
-      (vars: Vars) => vars.category,
+      (vars) => vars.category,
       (data, vars) => [...data, vars.tx],
     ),
   ],
@@ -653,6 +666,7 @@ In a Lit component, `fromStore` keeps the lifecycle reactive:
 
 ```ts
 import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement, nothing } from "lit";
 import { store } from "./store.ts";
 import { updateUser } from "./mutations.ts";
 
@@ -722,7 +736,7 @@ import "@zaymonoid/katha/query-devtools";
 ```
 
 ```html
-<query-devtools .store="${store.handle}"></query-devtools>
+<query-devtools .store="${store}"></query-devtools>
 ```
 
 Implemented in Lit and available as a standard web component — drop it into any framework! Renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls.
