@@ -12,6 +12,34 @@ import type { Action, Store, StoreConfig, StoreContext, StoreHandle, Transition 
 
 const COMMAND_QUEUE_CAPACITY = 8_192; // power of 2 for Effect Queue internals
 
+/**
+ * Call every listener with `state`, returning whatever the throwing ones threw;
+ * a throw never skips the rest.
+ *
+ * Plain JS on purpose: this is the hottest loop in the store (listeners x
+ * puts), and an Effect per listener cost over 10x the call itself. The pass
+ * therefore never yields: many hundreds of slow listeners block the thread
+ * until all have run. If that shows up in practice, yield on a time budget — at
+ * the cost of some listeners seeing a new state before others.
+ *
+ * Iterates a snapshot: a listener subscribed mid-pass already got the state
+ * from handle.subscribe, and live Set iteration would call it again. The
+ * membership check, made as each listener is reached, skips one unsubscribed
+ * mid-pass.
+ */
+const notify = <S>(listeners: ReadonlySet<(state: S) => void>, state: S): unknown[] => {
+  const thrown: unknown[] = [];
+  for (const fn of [...listeners]) {
+    if (!listeners.has(fn)) continue;
+    try {
+      fn(state);
+    } catch (e) {
+      thrown.push(e);
+    }
+  }
+  return thrown;
+};
+
 export function makeStore<S, A extends Action, R>(
   config: StoreConfig<S, A, R>,
 ): Effect.Effect<Store<S, A>, never, R | Scope.Scope> {
@@ -60,18 +88,11 @@ export function makeStore<S, A extends Action, R>(
         Stream.runForEach((s) =>
           Effect.suspend(() => {
             current = s;
-            // Isolate each listener: a throw is logged and must neither skip
-            // the others nor end this fiber, or the handle would silently
-            // stop updating.
-            // Iterate a snapshot: a listener subscribed mid-pass already got
-            // `s` from handle.subscribe, and live Set iteration would call it
-            // again. The membership check, made as each listener is reached,
-            // skips one unsubscribed mid-pass.
-            return Effect.forEach(
-              [...listeners],
-              (fn) => (listeners.has(fn) ? isolateListener(Effect.sync(() => fn(s))) : Effect.void),
-              { discard: true },
-            );
+            // A throwing listener is logged and must not end this fiber, or
+            // the handle would silently stop updating.
+            return Effect.forEach(notify(listeners, s), (e) => isolateListener(Effect.die(e)), {
+              discard: true,
+            });
           }),
         ),
       ),
