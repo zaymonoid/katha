@@ -58,7 +58,7 @@ export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<Stat
 const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
   Effect.gen(function* () {
     if (!playing) return;
-    yield* Effect.repeat(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
+    yield* Effect.schedule(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
   }),
 );
 
@@ -240,7 +240,7 @@ Each part has a heading in `life.ts`.
 - **Interrupt the ticker.** When `life/toggle` or `life/setStepMs` arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. The new handler reads `playing` and `stepMs` from the state that the action produced, and starts a new schedule or returns. Two schedules never run at once.
 - **Change the state beside the ticker.** The ticker puts `life/step`, and the Step button dispatches the same action. `life/setCell` draws on the board while the game runs. The store reduces one action at a time, so the next step includes the new cell.
 
-`Effect.repeat` puts the first `life/step` before the first wait, so each movement of the speed slider also steps the game.
+`Effect.schedule` waits before the first `life/step`. Each movement of the speed slider restarts the wait, so the game stands still until the slider stops.
 
 ## Next steps
 
