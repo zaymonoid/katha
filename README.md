@@ -290,7 +290,7 @@ Reducers are pure functions that take the current state and an action and return
 ```ts
 import type { Reducer } from "@zaymonoid/katha";
 
-type Toast = { id: number; message: string; duration: number };
+type Toast = { id: number; message: string; durationMs: number };
 
 type ToastAction =
   { id: "toast/show"; data: Omit<Toast, "id"> } | { id: "toast/clear"; data: { id: number } };
@@ -357,15 +357,15 @@ The toast reducer can show and clear toasts — but what if we want them to auto
 A process is a long-running Effect that reacts to actions and state changes. It runs for the lifetime of the store and is automatically cleaned up when the store scope closes. Here's the other half of our toast system:
 
 ```ts
-const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
+const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
-    yield* Effect.sleep(Duration.millis(action.data.duration));
+    yield* Effect.sleep(action.data.durationMs);
     yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
   }),
 );
 ```
 
-`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The handler's third argument is the state its own action produced, so `state.lastId` is the id of the toast that action added. `ctx.select()` would be wrong here: after the sleep, the state may already include newer toasts. The process uses `ctx.put` to send a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
+`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The handler's `state` parameter is the state right after its own action, so `state.lastId` is the id of the toast that action added. `ctx.select()` returns the state now, and after the sleep that may include newer toasts. The process uses `ctx.put` to send a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
 
 Each process receives a `StoreContext`:
 
@@ -392,7 +392,7 @@ Processes compose by yielding sub-processes. Each `yield*` sets up listeners and
 ```ts
 const rootProcess: Process<AppState, AppAction> = (ctx) =>
   Effect.gen(function* () {
-    yield* toastProcess(ctx);
+    yield* autoDismiss(ctx);
     yield* otherAppProcessA(ctx);
     yield* otherAppProcessB(ctx);
   });
@@ -858,7 +858,7 @@ const submitProfile = takeEvery(["profile/submit"], (action, ctx) =>
 // React to this mutation's outcome
 const notifySaved = takeEvery([MutationActionId.success], (action, ctx) =>
   action.data.name === updateUser.name
-    ? ctx.put({ id: "toast/show", data: { message: "Saved!", duration: 3000 } })
+    ? ctx.put({ id: "toast/show", data: { message: "Saved!", durationMs: 3000 } })
     : Effect.void,
 );
 ```
