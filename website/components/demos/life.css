@@ -1,8 +1,11 @@
-/* The quick start's component sets the grid. The rest of its look is here. */
+/* The quick start's component sets the board's grid. The rest of its look is here. */
+.life {
+  container-type: inline-size;
+}
+
 .life > section {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
   max-width: 24rem;
   /* Quick taps draw cells. They must not zoom the page. */
@@ -12,13 +15,13 @@
 /* Takes the space of the board and the controls while the game loads. */
 .life-loading {
   max-width: 24rem;
-  margin-bottom: 6rem;
+  margin-bottom: 7.75rem;
   aspect-ratio: 24 / 16;
 }
 
 /* Each cell draws its right and bottom line, and the board draws the other two sides. */
 .life > section > div {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   border: solid var(--color-fd-border);
   border-width: 1px 0 0 1px;
 }
@@ -28,8 +31,9 @@
 }
 
 .life section > button {
+  display: grid;
+  place-items: center;
   height: 2.75rem;
-  padding-inline: 1.1rem;
   border-radius: 0.375rem;
   box-shadow: inset 0 0 0 1px var(--color-fd-border);
   font-weight: 600;
@@ -55,21 +59,43 @@
 
 .life label {
   display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  justify-content: space-between;
   font-size: 0.875rem;
 }
 
 .life input {
-  flex: 1;
+  flex-basis: 100%;
+  order: 1;
   min-width: 0;
   height: 1.75rem;
   accent-color: var(--color-fd-primary);
 }
 
 .life output {
-  min-width: 3.25rem;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+}
+
+/* The controls go beside the board. */
+@container (min-width: 36rem) {
+  .life > section {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 24rem 1fr 1fr;
+    max-width: none;
+  }
+
+  .life > section > div {
+    grid-row: 1 / -1;
+    grid-column: 1;
+  }
+
+  .life label {
+    grid-column: 2 / -1;
+    align-content: start;
+  }
+
+  .life-loading {
+    margin-bottom: 0;
+  }
 }
