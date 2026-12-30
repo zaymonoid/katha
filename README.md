@@ -48,20 +48,21 @@ import { type Board, type Cell, glider, nextBoard, setCell } from "./board.ts";
 
 // --- State and actions -------------------------------------------------------
 
-type State = { board: Board; stepMs: number };
+type State = { board: Board; playing: boolean; stepMs: number };
 type Action =
-  | { id: "life/play" }
-  | { id: "life/pause" }
+  | { id: "life/toggle" }
   | { id: "life/step" }
   | { id: "life/setCell"; data: Cell }
   | { id: "life/setStepMs"; data: number };
 
-const initialState: State = { board: glider, stepMs: 50 };
+const initialState: State = { board: glider, playing: false, stepMs: 50 };
 
 // --- Reducer -----------------------------------------------------------------
 
 const reduce: Reducer<State, Action> = (state, action) => {
   switch (action.id) {
+    case "life/toggle":
+      return { ...state, playing: !state.playing };
     case "life/step":
       return { ...state, board: nextBoard(state.board) };
     case "life/setCell":
@@ -75,11 +76,12 @@ const reduce: Reducer<State, Action> = (state, action) => {
 
 // --- Processes ---------------------------------------------------------------
 
-const { takeLatest } = combinators<State, Action>();
+// Usually defined once per store and imported by each feature, so that every handler is typed.
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
 
-const clock = takeLatest(["life/play", "life/pause"], (action, ctx) =>
+const clock = takeLatest(["life/toggle"], (_action, ctx, { playing }) =>
   Effect.gen(function* () {
-    if (action.id === "life/pause") return;
+    if (!playing) return;
     while (true) {
       const { stepMs } = yield* ctx.select();
       yield* Effect.sleep(stepMs);
@@ -123,6 +125,7 @@ import { store } from "./life.ts";
 
 export function GameOfLife() {
   const board = useSelector(store, (state) => state.board);
+  const playing = useSelector(store, (state) => state.playing);
   const stepMs = useSelector(store, (state) => state.stepMs);
 
   return (
@@ -131,7 +134,7 @@ export function GameOfLife() {
         style={{
           display: "grid",
           gridTemplateColumns: `repeat(${board[0].length}, 1fr)`,
-          maxWidth: "36rem",
+          maxWidth: "24rem",
         }}
       >
         {cellsOf(board).map(({ x, y, alive }) => (
@@ -150,11 +153,14 @@ export function GameOfLife() {
         ))}
       </div>
 
-      <button type="button" onClick={() => store.dispatch({ id: "life/play" })}>
-        Play
-      </button>
-      <button type="button" onClick={() => store.dispatch({ id: "life/pause" })}>
-        Pause
+      <button
+        type="button"
+        aria-label={playing ? "Pause" : "Play"}
+        onClick={() => store.dispatch({ id: "life/toggle" })}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d={playing ? "M3 2h4v12H3zM9 2h4v12H9z" : "M4 2l10 6-10 6z"} />
+        </svg>
       </button>
       <button type="button" onClick={() => store.dispatch({ id: "life/step" })}>
         Step
@@ -171,7 +177,7 @@ export function GameOfLife() {
             store.dispatch({ id: "life/setStepMs", data: event.target.valueAsNumber })
           }
         />{" "}
-        {stepMs} ms
+        <output>{stepMs} ms</output>
       </label>
     </section>
   );
@@ -227,11 +233,11 @@ Use the ref anywhere — actions buffer until the store boots and attaches:
 ```ts
 store.subscribe(({ board }) => console.log(board.join("\n")));
 
-store.dispatch({ id: "life/play" });
+store.dispatch({ id: "life/toggle" });
 store.dispatch({ id: "life/setStepMs", data: 200 });
 ```
 
-`takeLatest` interrupts the running clock when `life/play` or `life/pause` arrives, so there is no timer to clear and never a second clock. The clock reads `stepMs` before each wait, so a new speed applies to the next step. Drawing a cell needs no coordination: the store reduces one action at a time, and the next step includes the new cell.
+`takeLatest` interrupts the running clock when `life/toggle` arrives, so there is no timer to clear and never a second clock. The clock reads `stepMs` before each wait, so a new speed applies to the next step. Drawing a cell needs no coordination: the store reduces one action at a time, and the next step includes the new cell.
 
 ---
 
