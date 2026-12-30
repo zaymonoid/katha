@@ -235,7 +235,7 @@ export class QueryDevtools extends LitElement {
   }
 
   private _invalidateGroup(name: string) {
-    this.store?.put(invalidateQuery(name));
+    this.store?.dispatch(invalidateQuery(name));
   }
 
   render(): TemplateResult | typeof nothing {

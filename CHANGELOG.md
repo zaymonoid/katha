@@ -4,6 +4,30 @@ All notable changes to katha are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and katha follows
 [Semantic Versioning](https://semver.org/) (pre-1.0, so minor versions may break).
 
+## [Unreleased]
+
+### Added
+
+- `dispatch` on `StoreHandle`, and so on the ref from `createStoreRef`. It is the new name for the
+  handle's `put`: same signature, same behaviour.
+
+### Changed
+
+- `dispatch` is a required member of `StoreHandle`, and katha's own code (`useMutation`, the query
+  devtools) calls it instead of `put`. If you write a handle by hand, such as a fake in a test, add
+  `dispatch` next to `put`, as the same function. One with only `put` no longer type-checks, and
+  throws when katha dispatches through it. A handle that spreads a real one and replaces only `put`,
+  such as a logging wrapper, still type-checks, but katha's own actions no longer go through it.
+  Replace `dispatch` as well.
+
+### Deprecated
+
+- `put` on `StoreHandle`. It still works, as an alias: `put` and `dispatch` are the same function.
+
+To migrate, rename `put` to `dispatch` where you call it on a store ref or a `StoreHandle`. In a
+process, keep `yield* ctx.put(…)`: `put` on `StoreContext` and on the `Store` that `makeStore`
+returns is an Effect that finishes after the reducer has run, and is not deprecated.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
@@ -32,4 +56,5 @@ All notable changes to katha are recorded here. The format follows
   in `willUpdate`, and no longer runs the selector before host properties are set
   ([#17](https://github.com/zaymonoid/katha/pull/17)).
 
+[Unreleased]: https://github.com/zaymonoid/katha/compare/v0.5.0...HEAD
 [0.5.0]: https://github.com/zaymonoid/katha/compare/v0.4.0...v0.5.0

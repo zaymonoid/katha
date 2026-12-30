@@ -642,8 +642,8 @@ interface QueryDefinitionBase<S extends { queries: QueriesState }, R = never> {
   /**
    * Build the action that invalidates this query — hard by default (entries
    * deleted, next reconcile refetches from loading), `soft: true` to keep
-   * data visible while refetching. Plain data — dispatch it with `store.put`
-   * or `ctx.put`.
+   * data visible while refetching. Plain data — send it with `store.dispatch`,
+   * or `ctx.put` in a process.
    */
   readonly makeInvalidateAction: (options?: InvalidateOptions) => QueryInvalidateAction;
   /** Requires `R` — what the query's fetches require — from the store's environment. */
@@ -963,7 +963,7 @@ export interface MutationDefinition<
   R = never,
 > {
   readonly name: Name;
-  /** Build the trigger action for a run — plain data. Dispatch it with `store.put` or `ctx.put`. */
+  /** Build the trigger action for a run — plain data. Send it with `store.dispatch`, or `ctx.put` in a process. */
   readonly makeAction: (variables: V) => MutationRunAction<Name, V>;
   /** Lifecycle of the most recent run — `status: "idle"` before the first. */
   readonly select: (state: S) => MutationState<V>;

@@ -102,13 +102,13 @@ export function makeStore<S, A extends Action, R>(
     // Fork the single root process. Start it immediately, and before the
     // command loop, so its synchronous setup (PubSub subscriptions from
     // takeEvery & co, mutation listeners) runs to its first suspension before
-    // makeStore returns — otherwise an early handle.put (e.g. createStoreRef's
+    // makeStore returns — otherwise an early handle.dispatch (e.g. createStoreRef's
     // flush on attach) is reduced and published with no saga listening.
     // This is the startup contract documented on `Process`: subscribe before
     // awaiting anything async. Setup long enough to hit the scheduler's op
     // budget (MaxOpsBeforeYield) yields, and a subscription made in a forked
     // child runs later still, but both are queued ahead of the command loop's
-    // first run — scheduler FIFO covers handle.put. It does not cover an
+    // first run — scheduler FIFO covers handle.dispatch. It does not cover an
     // Effect-side store.put right after makeStore: that reduces and publishes
     // in the caller's fiber, so only the root's initial synchronous slice is
     // guaranteed to have subscribed.
@@ -128,15 +128,18 @@ export function makeStore<S, A extends Action, R>(
       ),
     );
 
+    const dispatch = (action: A): void => {
+      if (!Queue.offerUnsafe(commandQueue, action)) {
+        throw new Error(
+          `Store command queue is full (${COMMAND_QUEUE_CAPACITY} pending actions) — this is probably a bug. ` +
+            "Are you dispatching in a tight loop?",
+        );
+      }
+    };
+
     const handle: StoreHandle<S, A> = {
-      put: (action: A) => {
-        if (!Queue.offerUnsafe(commandQueue, action)) {
-          throw new Error(
-            `Store command queue is full (${COMMAND_QUEUE_CAPACITY} pending actions) — this is probably a bug. ` +
-              "Are you dispatching in a tight loop?",
-          );
-        }
-      },
+      dispatch,
+      put: dispatch,
       subscribe: (fn: (state: S) => void): (() => void) => {
         const alreadySubscribed = listeners.has(fn);
         listeners.add(fn);

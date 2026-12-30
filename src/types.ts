@@ -54,8 +54,8 @@ export interface StoreContext<S, A extends Action> {
  * is returned; the combinators (`takeEvery` & co) subscribe in that first
  * slice.
  *
- * How early is "early" depends on how the action is put:
- * - `handle.put` is queued for the command loop, which the scheduler runs
+ * How early is "early" depends on how the action is sent:
+ * - `handle.dispatch` is queued for the command loop, which the scheduler runs
  *   after anything the process already queued — so a subscription made in a
  *   child the process forked, before awaiting anything, is also in place.
  * - An Effect-side `store.put` right after the store is made reduces and
@@ -75,6 +75,9 @@ export interface StoreConfig<S, A extends Action, R> {
 
 /** Plain JS handle — no Effect types. Safe for UI code to import and use. */
 export interface StoreHandle<S, A extends Action> {
+  /** Queue the action and return. The store reduces queued actions in order. */
+  readonly dispatch: (action: A) => void;
+  /** @deprecated Use dispatch */
   readonly put: (action: A) => void;
   readonly subscribe: (fn: (state: S) => void) => () => void;
   readonly getState: () => S;

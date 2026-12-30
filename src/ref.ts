@@ -22,14 +22,17 @@ export function createStoreRef<S, A extends Action>(
   let replaying: ((state: S) => void) | null = null;
   let resubscribed = false;
 
+  const dispatch = (action: A): void => {
+    if (handle) {
+      handle.dispatch(action);
+    } else {
+      actionBuffer.push(action);
+    }
+  };
+
   const ref: StoreHandle<S, A> = {
-    put(action) {
-      if (handle) {
-        handle.put(action);
-      } else {
-        actionBuffer.push(action);
-      }
-    },
+    dispatch,
+    put: dispatch,
     subscribe(fn) {
       if (handle) {
         if (fn === replaying) resubscribed = true;
@@ -87,7 +90,7 @@ export function createStoreRef<S, A extends Action>(
 
     // Flush buffered actions
     for (const a of actionBuffer) {
-      handle.put(a);
+      handle.dispatch(a);
     }
     actionBuffer.length = 0;
 

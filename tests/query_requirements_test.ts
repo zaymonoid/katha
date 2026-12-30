@@ -104,7 +104,7 @@ Deno.test("requirements: a mutation's run reads a service provided to the store"
     yield* letProcessSubscribe;
     yield* settle(() => q.select(store.handle.getState())?.data === "Zed");
 
-    store.handle.put(m.makeAction({ name: "Ada" }));
+    store.handle.dispatch(m.makeAction({ name: "Ada" }));
 
     // The run wrote through the fake, and the refetch read it back.
     yield* settle(() => q.select(store.handle.getState())?.data === "Ada");
@@ -163,7 +163,7 @@ Deno.test("requirements: a run's scoped resource is released when the run ends",
     const store = yield* makeStore({ initialState, reduce, process: m.process<QueriesAction> });
     yield* letProcessSubscribe;
 
-    store.handle.put(m.makeAction(null));
+    store.handle.dispatch(m.makeAction(null));
     yield* settle(() => m.select(store.handle.getState()).status === "success");
 
     yield* settle(() => log.length === 2);

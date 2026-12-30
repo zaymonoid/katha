@@ -99,7 +99,7 @@ export function useMutation<V, S extends { queries: QueriesState }, A extends Ac
     (variables: V) => {
       // The run action is a QueriesAction, in the app's union through
       // queriesReducer; membership can't be proven here for a generic A.
-      store.put(makeAction(variables) as unknown as A);
+      store.dispatch(makeAction(variables) as unknown as A);
     },
     [store, makeAction],
   );

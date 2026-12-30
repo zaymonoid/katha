@@ -3,7 +3,7 @@
  *
  * `fromStore` creates a reactive controller that selects a slice of state.
  * Reading and writing are separate concerns: `fromStore` is for reading,
- * `store.put` is for writing.
+ * `store.dispatch` is for writing.
  */
 
 import { deepEqual } from "fast-equals";
