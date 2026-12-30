@@ -2,7 +2,7 @@
 
 import type { Process, Reducer, Store } from "@zaymonoid/katha";
 import { combinators, createStoreRef, makeStore } from "@zaymonoid/katha";
-import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { Context, Effect, Layer, ManagedRuntime, Schedule } from "effect";
 import { type Board, type Cell, glider, nextBoard, setCell } from "./board";
 
 // --- State and actions -------------------------------------------------------
@@ -38,14 +38,10 @@ const reduce: Reducer<State, Action> = (state, action) => {
 // Usually defined once per store and imported by each feature, so that every handler is typed.
 export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
 
-const clock = takeLatest(["life/toggle"], (_action, ctx, { playing }) =>
+const clock = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
   Effect.gen(function* () {
     if (!playing) return;
-    while (true) {
-      const { stepMs } = yield* ctx.select();
-      yield* Effect.sleep(stepMs);
-      yield* ctx.put({ id: "life/step" });
-    }
+    yield* ctx.put({ id: "life/step" }).pipe(Effect.repeat(Schedule.spaced(stepMs)));
   }),
 );
 
