@@ -25,6 +25,8 @@ import {
 
 /** How long the axis keeps moving after the last handler ends, in milliseconds. */
 const restDelay = 800;
+/** The same for the landing page: long enough for the last toast to scroll off the bar. */
+const storyRestDelay = 6500;
 
 const vars = (values: Record<`--${string}`, number | string>) => values as CSSProperties;
 const plural = (total: number, noun: string) => `${total} ${noun}${total === 1 ? "" : "s"}`;
@@ -113,7 +115,13 @@ export function Timeline({ demo, examples, names, variant }: Props) {
   const dispatched = records.filter((record) => record.kind === "dispatched").length;
   const views = lanes.map((lane, index) => linesOf(records, lane, index));
   const settled = views.every((lines) => lines.every(isSettled));
-  const chart = useAxis(session, live === null ? 0 : dispatched, settled);
+  const story = variant === "story";
+  const chart = useAxis(
+    session,
+    live === null ? 0 : dispatched,
+    settled,
+    story ? storyRestDelay : restDelay,
+  );
 
   /** Load the store's code as soon as the visitor reaches for a button. */
   const start = () => {
@@ -182,7 +190,6 @@ export function Timeline({ demo, examples, names, variant }: Props) {
       {status === "loading" ? "Loading" : status === "failed" ? "Did not load. Try again." : ""}
     </span>
   );
-  const story = variant === "story";
 
   return (
     <section
@@ -253,13 +260,15 @@ export function Timeline({ demo, examples, names, variant }: Props) {
           ? `${records.length === maxRecords ? `Last ${maxRecords} records: ` : ""}${plural(dispatched, "action")}. ${lanes.map((lane, index) => summarise(lane, views[index])).join(". ")}.`
           : ""}
       </p>
-      <ol className="sr-only" aria-label={live === null ? "Example" : "Log"}>
-        {records.map((record) => (
-          <li key={`${record.kind}-${"lane" in record ? record.lane : ""}-${record.n}`}>
-            {(record.at / 1000).toFixed(2)} s, {describe(record, demo)}
-          </li>
-        ))}
-      </ol>
+      {records.length > 0 && (
+        <ol className="sr-only" aria-label={live === null ? "Example" : "Log"}>
+          {records.map((record) => (
+            <li key={`${record.kind}-${"lane" in record ? record.lane : ""}-${record.n}`}>
+              {(record.at / 1000).toFixed(2)} s, {describe(record, demo)}
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
 }
@@ -316,6 +325,7 @@ const useAxis = (
   session: RefObject<Promise<Session> | null>,
   dispatched: number,
   settled: boolean,
+  rest: number,
 ) => {
   const chart = useRef<HTMLDivElement>(null);
 
@@ -346,19 +356,19 @@ const useAxis = (
         cancelAnimationFrame(frame);
         clearInterval(interval);
       };
-      const rest = settled
+      const resting = settled
         ? setTimeout(() => {
             clock.pause();
             halt();
-          }, restDelay)
+          }, rest)
         : undefined;
       stop = () => {
-        clearTimeout(rest);
+        clearTimeout(resting);
         halt();
       };
     });
     return () => stop();
-  }, [dispatched, settled]);
+  }, [dispatched, settled, rest]);
 
   return chart;
 };

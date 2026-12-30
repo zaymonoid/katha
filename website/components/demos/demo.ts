@@ -2,7 +2,7 @@
 export type Demo = {
   /** The data of each dispatch, in turn. Each text has its own row. */
   readonly data: readonly string[];
-  /** When the example dispatches each action, in milliseconds. */
+  /** When the example dispatches each action, in milliseconds. Empty: no example. */
   readonly burst: readonly number[];
   /** How long a handler runs, in milliseconds. A visitor chooses from `options`. */
   readonly duration: {

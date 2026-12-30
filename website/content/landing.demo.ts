@@ -9,7 +9,7 @@ export const story: Demo = {
     "The water rises.",
     "The crow drinks.",
   ],
-  burst: [0],
+  burst: [],
   lanes: [{ process: "toastProcess" }],
   duration: { label: "Toast stays", options: [2500], initial: 2500 },
 };

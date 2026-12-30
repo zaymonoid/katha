@@ -255,7 +255,6 @@
 .story .demo-chart {
   --span: 9;
   --anchor: 0.5;
-  --origin: -0.3;
   --row-height: 2.625rem;
   --above: 0.375rem;
   --bar: 0.096em;
@@ -266,6 +265,11 @@
   font-size: 13rem;
   font-weight: 600;
   line-height: 1;
+}
+
+/* Every toast starts at the anchor and scrolls off the bar. */
+.story .demo-chart[data-live="true"] {
+  --from: calc(var(--now, 0) - var(--span) * var(--anchor));
 }
 
 .story .demo-lane {
@@ -343,7 +347,6 @@
   .story .demo-chart {
     --span: 4.5;
     --anchor: 0.45;
-    --origin: -0.05;
     --above: 3.5rem;
     display: grid;
     font-size: 4.5rem;
