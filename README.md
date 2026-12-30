@@ -82,7 +82,7 @@ export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<Stat
 const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
   Effect.gen(function* () {
     if (!playing) return;
-    yield* Effect.repeat(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
+    yield* Effect.schedule(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
   }),
 );
 
