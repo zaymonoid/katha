@@ -11,6 +11,7 @@ export type PrintedFile = {
 /** The snippet directory that each block of the tutorial matches, in page order. */
 const tutorialSteps = {
   "toast.ts": ["show", "hold", "hold"],
+  "state.ts": ["show", "hold"],
   "store.ts": ["show", "clear", "hold"],
   "combinators.ts": ["clear", "hold"],
   "auto-dismiss.ts": ["clear", "every", "hold", "hold"],

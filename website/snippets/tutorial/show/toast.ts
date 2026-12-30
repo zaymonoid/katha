@@ -12,19 +12,19 @@ export type ToastAction =
 
 export interface ToastState {
   readonly lastId: number;
-  readonly toasts: readonly Toast[];
+  readonly items: readonly Toast[];
 }
 
-export const initialToastState: ToastState = { lastId: 0, toasts: [] };
+export const initialToastState: ToastState = { lastId: 0, items: [] };
 
 export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
   switch (action.id) {
     case "toast/show": {
       const id = state.lastId + 1;
-      return { ...state, lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
+      return { ...state, lastId: id, items: [...state.items, { ...action.data, id }] };
     }
     case "toast/clear":
-      return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.data.id) };
+      return { ...state, items: state.items.filter((toast) => toast.id !== action.data.id) };
     default:
       return undefined;
   }

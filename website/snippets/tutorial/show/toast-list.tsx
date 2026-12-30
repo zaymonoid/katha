@@ -2,7 +2,7 @@ import { useSelector } from "@zaymonoid/katha/react";
 import { store } from "./store";
 
 export function ToastList() {
-  const toasts = useSelector(store, (state) => state.toasts);
+  const toasts = useSelector(store, (state) => state.toasts.items);
 
   return (
     <>

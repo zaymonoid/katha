@@ -7,7 +7,7 @@ export function LifeGame() {
   // The store outlives the page, so the ticker must not keep running on the next one.
   useEffect(
     () => () => {
-      if (store.getState().playing) store.dispatch({ id: "life/toggle" });
+      if (store.getState().life.playing) store.dispatch({ id: "life/toggle" });
     },
     [],
   );

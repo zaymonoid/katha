@@ -1,28 +1,28 @@
-import type { Store } from "@zaymonoid/katha";
+import type { Process, Store } from "@zaymonoid/katha";
 import { createStoreRef, makeStore } from "@zaymonoid/katha";
-import { Context, Layer, ManagedRuntime } from "effect";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import { autoDismiss } from "./auto-dismiss";
-import type { ToastAction, ToastState } from "./toast";
-import { initialToastState, toastReducer } from "./toast";
+import type { AppAction, AppState } from "./state";
+import { initialState, reduce } from "./state";
 
-class ToastStore extends Context.Service<ToastStore, Store<ToastState, ToastAction>>()(
-  "ToastStore",
-) {}
+class AppStore extends Context.Service<AppStore, Store<AppState, AppAction>>()("AppStore") {}
 
-const ToastStoreLive = Layer.effect(
-  ToastStore,
-  makeStore({
-    initialState: initialToastState,
-    reduce: toastReducer,
-    process: autoDismiss,
-  }),
+const rootProcess: Process<AppState, AppAction> = (ctx) =>
+  Effect.gen(function* () {
+    yield* autoDismiss(ctx);
+    // start more processes here
+  });
+
+const AppStoreLive = Layer.effect(
+  AppStore,
+  makeStore({ initialState, reduce, process: rootProcess }),
 );
 
-export const { ref: store, attach } = createStoreRef<ToastState, ToastAction>(initialToastState);
+export const { ref: store, attach } = createStoreRef<AppState, AppAction>(initialState);
 
-const runtime = ManagedRuntime.make(ToastStoreLive);
+const runtime = ManagedRuntime.make(AppStoreLive);
 
 runtime
-  .runPromise(ToastStore)
+  .runPromise(AppStore)
   .then(attach)
   .catch((error) => console.error("Store failed to start", error));

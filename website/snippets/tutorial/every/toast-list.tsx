@@ -3,7 +3,7 @@ import { store } from "./store";
 import "./toast.css";
 
 export function ToastList() {
-  const toasts = useSelector(store, (state) => state.toasts);
+  const toasts = useSelector(store, (state) => state.toasts.items);
 
   return (
     <>

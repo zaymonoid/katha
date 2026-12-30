@@ -1,7 +1,4 @@
 import { combinators } from "@zaymonoid/katha";
-import type { ToastAction, ToastState } from "./toast";
+import type { AppAction, AppState } from "./state";
 
-export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<
-  ToastState,
-  ToastAction
->();
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<AppState, AppAction>();

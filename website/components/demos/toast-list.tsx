@@ -3,7 +3,7 @@ import { store } from "@/snippets/tutorial/hold/store";
 import { ToastList } from "@/snippets/tutorial/hold/toast-list";
 
 const releaseAll = () => {
-  for (const { id, held } of store.getState().toasts) {
+  for (const { id, held } of store.getState().toasts.items) {
     if (held) store.dispatch({ id: "toast/release", data: { id } });
   }
 };

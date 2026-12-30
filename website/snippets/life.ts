@@ -1,24 +1,24 @@
 /** The store of the quick start, which the page also runs. */
 
-import type { Process, Reducer, Store } from "@zaymonoid/katha";
-import { combinators, createStoreRef, makeStore } from "@zaymonoid/katha";
+import type { ActionsOf, Process, Reducer, StateOf, Store } from "@zaymonoid/katha";
+import { combinators, combineReducers, createStoreRef, makeStore } from "@zaymonoid/katha";
 import { Context, Effect, Layer, ManagedRuntime, Schedule } from "effect";
 import { type Board, type Cell, glider, nextBoard, setCell } from "./board";
 
 // --- State and actions -------------------------------------------------------
 
-type State = { board: Board; playing: boolean; stepMs: number };
-type Action =
+type LifeState = { board: Board; playing: boolean; stepMs: number };
+type LifeAction =
   | { id: "life/toggle" }
   | { id: "life/step" }
   | { id: "life/setCell"; data: Cell }
   | { id: "life/setStepMs"; data: number };
 
-const initialState: State = { board: glider, playing: false, stepMs: 50 };
+const initialLifeState: LifeState = { board: glider, playing: false, stepMs: 50 };
 
 // --- Reducer -----------------------------------------------------------------
 
-const reduce: Reducer<State, Action> = (state, action) => {
+const lifeReducer: Reducer<LifeState, LifeAction> = (state, action) => {
   switch (action.id) {
     case "life/toggle":
       return { ...state, playing: !state.playing };
@@ -33,15 +33,25 @@ const reduce: Reducer<State, Action> = (state, action) => {
   }
 };
 
+// --- Slices ------------------------------------------------------------------
+
+// Each feature has its own slice, so a new feature leaves the existing code as it is.
+const reduce = combineReducers({ life: lifeReducer });
+
+type State = StateOf<typeof reduce>;
+type Action = ActionsOf<typeof reduce>;
+
+const initialState: State = { life: initialLifeState };
+
 // --- Processes ---------------------------------------------------------------
 
 // Usually defined once per store and imported by each feature, so that every handler is typed.
 export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
 
-const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
+const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { life }) =>
   Effect.gen(function* () {
-    if (!playing) return;
-    yield* Effect.schedule(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
+    if (!life.playing) return;
+    yield* Effect.schedule(ctx.put({ id: "life/step" }), Schedule.spaced(life.stepMs));
   }),
 );
 
@@ -53,10 +63,10 @@ const rootProcess: Process<State, Action> = (ctx) =>
 
 // --- Store -------------------------------------------------------------------
 
-class LifeStore extends Context.Service<LifeStore, Store<State, Action>>()("LifeStore") {}
+class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
 
-const LifeStoreLive = Layer.effect(
-  LifeStore,
+const AppStoreLive = Layer.effect(
+  AppStore,
   makeStore({ initialState, reduce, process: rootProcess }),
 );
 
@@ -64,8 +74,8 @@ const LifeStoreLive = Layer.effect(
 
 export const { ref: store, attach } = createStoreRef<State, Action>(initialState);
 
-const runtime = ManagedRuntime.make(LifeStoreLive);
+const runtime = ManagedRuntime.make(AppStoreLive);
 runtime
-  .runPromise(LifeStore)
+  .runPromise(AppStore)
   .then(attach)
   .catch((error) => console.error("Store failed to start", error));

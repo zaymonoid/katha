@@ -3,9 +3,9 @@ import { cellsOf } from "./board";
 import { store } from "./life";
 
 export function GameOfLife() {
-  const board = useSelector(store, (state) => state.board);
-  const playing = useSelector(store, (state) => state.playing);
-  const stepMs = useSelector(store, (state) => state.stepMs);
+  const board = useSelector(store, (state) => state.life.board);
+  const playing = useSelector(store, (state) => state.life.playing);
+  const stepMs = useSelector(store, (state) => state.life.stepMs);
 
   return (
     <section>
