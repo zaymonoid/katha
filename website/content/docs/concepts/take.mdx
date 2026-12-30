@@ -27,14 +27,14 @@ const { takeLeading } = combinators<State, Action>();
 
 const deletions = takeLeading(["file/delete"], (action, ctx) =>
   Effect.gen(function* () {
-    yield* ctx.dispatch({ id: "dialog/ask", data: `Delete ${action.data}?` });
+    yield* ctx.put({ id: "dialog/ask", data: `Delete ${action.data}?` });
 
     const answer = yield* take(ctx, ["dialog/confirmed", "dialog/declined"]);
     if (answer.id === "dialog/declined") return;
 
     yield* deleteFile(action.data);
-    yield* ctx.dispatch({ id: "file/deleted", data: action.data });
-  }).pipe(Effect.catch((error) => ctx.dispatch({ id: "file/failed", data: error.message }))),
+    yield* ctx.put({ id: "file/deleted", data: action.data });
+  }).pipe(Effect.catch((error) => ctx.put({ id: "file/failed", data: error.message }))),
 );
 ```
 
@@ -60,7 +60,7 @@ const waitBriefly: Process<unknown, Action> = (ctx) =>
 
 ## Actions between two calls
 
-An [action](/docs/concepts/actions) dispatched before `take` runs is missed.
+An [action](/docs/concepts/actions) sent before `take` runs is missed.
 
 <Callout type="warn" title="take in a loop misses actions">
 An action that arrives while the loop is doing other work is lost. Use a [combinator](/docs/concepts/combinators), or subscribe once to the [transitions](/docs/concepts/transitions#subscribing-to-transitions).

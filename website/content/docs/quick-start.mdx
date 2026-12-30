@@ -48,8 +48,8 @@ const { takeLatest } = combinators<State, Action>();
 
 const search = takeLatest(["search/run"], (action, ctx) =>
   fetchResults(action.data).pipe(
-    Effect.flatMap((results) => ctx.dispatch({ id: "search/succeeded", data: results })),
-    Effect.catch((error) => ctx.dispatch({ id: "search/failed", data: error })),
+    Effect.flatMap((results) => ctx.put({ id: "search/succeeded", data: results })),
+    Effect.catch((error) => ctx.put({ id: "search/failed", data: error })),
   ),
 );
 
@@ -94,7 +94,7 @@ The numbers match the comments in the file.
 
 ## Cancelled requests
 
-When a second `search/run` action arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. The interrupted handler never dispatches its `search/succeeded` action.
+When a second `search/run` action arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. The interrupted handler never puts its `search/succeeded` action.
 
 `Effect.tryPromise` passes an `AbortSignal` that is aborted on interruption. `fetchResults` passes the signal to `fetch`, so the browser cancels the request too. Without the signal, the request would continue and the response would be ignored.
 
@@ -102,7 +102,7 @@ When a second `search/run` action arrives, `takeLatest` [interrupts](/docs/conce
 
 `fetch` does not reject for a 404 or 500 response, so `fetchResults` checks `response.ok` and throws. The `catch` option of `Effect.tryPromise` converts the thrown error to a string, which becomes the Effect's error.
 
-A handler's error type is `never`, so TypeScript rejects a handler with an unhandled failure. The `search` handler catches the failure and dispatches `search/failed`, and the reducer records the message in the state.
+A handler's error type is `never`, so TypeScript rejects a handler with an unhandled failure. The `search` handler catches the failure and puts `search/failed`, and the reducer records the message in the state.
 
 ## Next steps
 

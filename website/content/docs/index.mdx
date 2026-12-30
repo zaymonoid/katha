@@ -5,12 +5,12 @@ description: "katha is a state library for TypeScript, built on Effect. Reducers
 
 > **katha** (<span lang="sa">कथा</span>) /kə.tʰɑː/ _n. Sanskrit_: a story; a narrative told in sequence, where each event arises from the last and shapes what follows.
 
-katha keeps the state of an application in a [store](/docs/concepts/store). To change the state, dispatch an [action](/docs/concepts/actions) to the store. An action is an object that describes an event or a request.
+katha keeps the state of an application in a [store](/docs/concepts/store). To change the state, send an [action](/docs/concepts/actions) to the store. An action is an object that describes an event or a request.
 
 Two kinds of code respond to an action:
 
 - A [reducer](/docs/concepts/reducers) is a pure function that computes the next state from the current state and the action.
-- A [process](/docs/concepts/processes) is a long-running [Effect](https://effect.website) that waits for actions, performs side effects such as requests and timers, and dispatches new actions.
+- A [process](/docs/concepts/processes) is a long-running [Effect](https://effect.website) that waits for actions, performs side effects such as requests and timers, and puts new actions.
 
 <StoreDiagram />
 

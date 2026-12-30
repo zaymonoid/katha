@@ -3,7 +3,7 @@ title: "Store"
 description: "The store is the object that contains the application's state, runs the reducer and starts the processes."
 ---
 
-When an [action](/docs/concepts/actions) is dispatched, the store calls the [reducer](/docs/concepts/reducers), then its [listeners](#subscribe), and publishes the action to the [processes](/docs/concepts/processes).
+When the store receives an [action](/docs/concepts/actions), the store calls the [reducer](/docs/concepts/reducers), then its [listeners](#subscribe), and publishes the action to the [processes](/docs/concepts/processes).
 
 ## makeStore
 
@@ -57,7 +57,7 @@ console.log(store.getState().count); // the count before the increment
 unsubscribe();
 ```
 
-`makeStore` returns a `Store`, which contains the handle as `handle`, beside the members of the [store context](/docs/concepts/store-context).
+`makeStore` returns a `Store`, which contains the handle as `handle`, beside the members of the [store context](/docs/concepts/store-context). `put` on a `Store` is therefore an Effect, as in a process, and `store.handle.dispatch` is the plain function.
 
 ### dispatch
 

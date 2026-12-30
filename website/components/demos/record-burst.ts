@@ -20,7 +20,7 @@ export const recordBurst = (demo: Demo, duration: number): Promise<readonly Demo
     const store = yield* makeStore(config);
     for (const at of demo.burst.toSorted((a, b) => a - b)) {
       yield* TestClock.setTime(at);
-      yield* store.dispatch(nextAction(duration));
+      yield* store.put(nextAction(duration));
     }
     const waits = demo.lanes.map((lane) => (lane.process === "debounce" ? lane.wait : 0));
     yield* TestClock.adjust(Math.max(...waits) + duration + margin);

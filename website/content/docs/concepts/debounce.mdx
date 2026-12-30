@@ -28,8 +28,8 @@ const { debounce } = combinators<State, Action>();
 
 const autoSave = debounce("500 millis", ["draft/edit"], (action, ctx) =>
   saveDraft(action.data).pipe(
-    Effect.flatMap(() => ctx.dispatch({ id: "draft/saved", data: action.data })),
-    Effect.catch((error) => ctx.dispatch({ id: "draft/failed", data: error.message })),
+    Effect.flatMap(() => ctx.put({ id: "draft/saved", data: action.data })),
+    Effect.catch((error) => ctx.put({ id: "draft/failed", data: error.message })),
   ),
 );
 ```

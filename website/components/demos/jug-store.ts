@@ -121,7 +121,7 @@ const makeLogProcess = (now: () => number) => {
     ],
     (action, ctx, state) => {
       const entry = (note: string, discarded = false) =>
-        ctx.dispatch({
+        ctx.put({
           id: "demo/log",
           data: { at: now(), action: action.id.replace("katha/", ""), note, discarded },
         });

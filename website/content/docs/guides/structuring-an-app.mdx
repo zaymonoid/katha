@@ -227,7 +227,7 @@ import { userQuery } from "./queries.ts";
 
 const confirmSave = takeEvery([MutationActionId.success], (action, ctx) =>
   action.data.name === updateUser.name
-    ? ctx.dispatch({ id: "toast/show", data: { message: "Profile saved" } })
+    ? ctx.put({ id: "toast/show", data: { message: "Profile saved" } })
     : Effect.void,
 );
 
@@ -239,7 +239,7 @@ export const profileProcess: Process<AppState, AppAction> = (ctx) =>
   });
 ```
 
-`confirmSave` dispatches an action of the toast feature, so the toast feature needs no change when another feature starts to show toasts.
+`confirmSave` puts an action of the toast feature, so the toast feature needs no change when another feature starts to show toasts.
 
 If a feature needs [services](/docs/guides/services), name them in the third type argument, for example `Process<AppState, AppAction, ProfileApi>`.
 
@@ -256,7 +256,7 @@ import { takeEvery } from "../../store/combinators.ts";
 export const toastProcess = takeEvery(["toast/show"], (_action, ctx, state) =>
   Effect.gen(function* () {
     yield* Effect.sleep("3 seconds");
-    yield* ctx.dispatch({ id: "toast/clear", data: { id: state.toasts.lastId } });
+    yield* ctx.put({ id: "toast/clear", data: { id: state.toasts.lastId } });
   }),
 );
 ```

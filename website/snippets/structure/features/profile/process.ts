@@ -8,7 +8,7 @@ import { userQuery } from "./queries.ts";
 
 const confirmSave = takeEvery([MutationActionId.success], (action, ctx) =>
   action.data.name === updateUser.name
-    ? ctx.dispatch({ id: "toast/show", data: { message: "Profile saved" } })
+    ? ctx.put({ id: "toast/show", data: { message: "Profile saved" } })
     : Effect.void,
 );
 

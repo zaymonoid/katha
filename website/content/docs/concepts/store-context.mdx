@@ -1,18 +1,18 @@
 ---
 title: "Store context"
-description: "The store context is the object a process uses to read the state of the store and dispatch actions."
+description: "The store context is the object a process uses to read the state of the store and put actions."
 ---
 
 katha passes the store context to every [process](/docs/concepts/processes) and every handler. On these pages the parameter is named `ctx`.
 
 | Member            | Type                       | Purpose                                                                                    |
 | ----------------- | -------------------------- | ------------------------------------------------------------ |
-| `ctx.dispatch`    | `(A) => Effect<void>`      | Reduce an action into the state, then publish its [transition](/docs/concepts/transitions) |
+| `ctx.put`         | `(A) => Effect<void>`      | Reduce an action into the state, then publish its [transition](/docs/concepts/transitions) |
 | `ctx.select`      | `() => Effect<S>`          | Read the current state                                       |
 | `ctx.state`       | `SubscriptionRef<S>`       | Observe the state as a stream                                |
 | `ctx.transitions` | `PubSub<Transition<S, A>>` | Observe every action, with the state its reduction produced  |
 
-## dispatch and select
+## put and select
 
 ```ts twoslash
 import { combinators } from "@zaymonoid/katha";
@@ -27,18 +27,18 @@ const { takeEvery } = combinators<State, Action>();
 
 const openHelp = takeEvery(["help/open"], (_action, ctx) =>
   Effect.gen(function* () {
-    yield* ctx.dispatch({ id: "panel/open", data: "help" });
+    yield* ctx.put({ id: "panel/open", data: "help" });
     const state = yield* ctx.select();
     yield* Effect.log(state.openPanels); // includes "help"
   }),
 );
 ```
 
-`ctx.dispatch` returns after the [reducer](/docs/concepts/reducers) has run, and does not wait for the handlers that respond to the action.
+`ctx.put` returns after the [reducer](/docs/concepts/reducers) has run, and does not wait for the handlers that respond to the action.
 
-`ctx.dispatch` does not use the queue of the [store handle](/docs/concepts/store#store-handle), so a process's action can be reduced before an earlier action from the user interface.
+`ctx.put` does not use the queue of the [store handle](/docs/concepts/store#store-handle), so a process's action can be reduced before an earlier action from the user interface.
 
-An [interrupted](/docs/concepts/take-latest#interruption-and-finalizers) `ctx.dispatch` either completes or has no effect.
+An [interrupted](/docs/concepts/take-latest#interruption-and-finalizers) `ctx.put` either completes or has no effect.
 
 ## State at the time of the action
 

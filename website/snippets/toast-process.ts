@@ -8,6 +8,6 @@ const { takeEvery } = combinators<ToastState, ToastAction>();
 export const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
     yield* Effect.sleep(action.data.duration);
-    yield* ctx.dispatch({ id: "toast/clear", data: { id: state.lastId } });
+    yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
   }),
 );

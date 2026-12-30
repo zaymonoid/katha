@@ -71,8 +71,6 @@ import type { Effect, PubSub, SubscriptionRef } from "effect";
 import type { Action, StoreHandle, Transition } from "@zaymonoid/katha";
 // ---cut---
 interface Store<S, A extends Action> {
-  readonly dispatch: (action: A) => Effect.Effect<void>;
-  /** @deprecated Use dispatch */
   readonly put: (action: A) => Effect.Effect<void>;
   readonly select: () => Effect.Effect<S>;
   readonly transitions: PubSub.PubSub<Transition<S, A>>;
@@ -108,8 +106,6 @@ import type { Action, Transition } from "@zaymonoid/katha";
 interface StoreContext<S, A extends Action> {
   readonly transitions: PubSub.PubSub<Transition<S, A>>;
   readonly state: SubscriptionRef.SubscriptionRef<S>;
-  readonly dispatch: (action: A) => Effect.Effect<void>;
-  /** @deprecated Use dispatch */
   readonly put: (action: A) => Effect.Effect<void>;
   readonly select: () => Effect.Effect<S>;
 }

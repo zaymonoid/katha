@@ -51,7 +51,7 @@ window.addEventListener("focus", () => {
 });
 ```
 
-For polling, dispatch the action on a schedule in a [process](/docs/concepts/processes):
+For polling, put the action on a schedule in a [process](/docs/concepts/processes):
 
 ```ts twoslash
 import { type AppAction, type AppState, userQuery } from "@/snippets/app";
@@ -60,7 +60,7 @@ import type { Process } from "@zaymonoid/katha";
 import { Effect, Schedule } from "effect";
 
 const pollUser: Process<AppState, AppAction> = (ctx) =>
-  ctx.dispatch(userQuery.makeInvalidateAction({ soft: true })).pipe(
+  ctx.put(userQuery.makeInvalidateAction({ soft: true })).pipe(
     Effect.repeat(Schedule.spaced("1 minute")),
     Effect.forkScoped,
     Effect.asVoid,

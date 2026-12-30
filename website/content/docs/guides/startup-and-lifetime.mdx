@@ -16,14 +16,14 @@ A process built by a [combinator](/docs/concepts/combinators) waits for actions 
 Code that runs before the store exists can dispatch to a [store ref](/docs/concepts/store-ref). The ref buffers the actions until `attach` runs.
 
 <Callout type="warn" title="Waiting in the root process">
-If the root process waits, for example with `Effect.sleep` or a request, the processes after the wait start later. Those processes miss every action dispatched before they start. Start the combinators first and wait afterwards.
+If the root process waits, for example with `Effect.sleep` or a request, the processes after the wait start later. Those processes miss every action sent before they start. Start the combinators first and wait afterwards.
 </Callout>
 
 A process that you fork with `Effect.forkScoped` normally starts after the root process continues. If the forked process must see the first actions, pass [`{ startImmediately: true }`](/docs/concepts/processes#processes-that-wait).
 
 ## Work at startup
 
-The initial state is not the result of an action, so the initial state does not start a handler. To run a handler at startup, dispatch an action at the end of the root process, after the process that waits for the action:
+The initial state is not the result of an action, so the initial state does not start a handler. To run a handler at startup, put an action at the end of the root process, after the process that waits for the action:
 
 ```ts twoslash
 import { combinators, type Process } from "@zaymonoid/katha";
@@ -37,13 +37,13 @@ type Action =
 const { takeEvery } = combinators<State, Action>();
 
 const loadTheme = takeEvery(["app/started"], (_action, ctx) =>
-  ctx.dispatch({ id: "theme/loaded", data: localStorage.getItem("theme") ?? "light" }),
+  ctx.put({ id: "theme/loaded", data: localStorage.getItem("theme") ?? "light" }),
 );
 
 const rootProcess: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
     yield* loadTheme(ctx);
-    yield* ctx.dispatch({ id: "app/started" });
+    yield* ctx.put({ id: "app/started" });
   });
 ```
 

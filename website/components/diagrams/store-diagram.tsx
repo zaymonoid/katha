@@ -1,8 +1,5 @@
 import { Arrow, Diagram, Drawing, Label, PairedArrow, Part, StatePart } from "./diagram";
 
-/** The store method that takes an action. */
-const verb = "dispatch";
-
 const wide = {
   width: 680,
   left: 110,
@@ -37,11 +34,11 @@ function Letter({ size, layout }: { size: "wide" | "narrow"; layout: typeof wide
     <Drawing size={size} width={width} height={runY + 7}>
       <Arrow kind="action" d={`M${left} 100`} y={3} points="up" />
       <Label code at={[left + 13, 50]}>
-        {verb}
+        dispatch
       </Label>
       <Arrow kind="action" d={`M${right} 100`} y={3} points="up" />
       <Label code align="end" at={[right - 13, 50]}>
-        {verb}
+        put
       </Label>
       <Arrow kind="action" d={`M${centre} 0`} y={98} points="down" />
       <Label at={[centre + 13, actionY]}>next action</Label>
@@ -80,10 +77,10 @@ export function StoreDiagram() {
     <Diagram
       name="How actions, the reducer, the state and processes connect"
       steps={[
-        `The user interface and processes call ${verb} with an action.`,
+        "The user interface calls dispatch with an action, and processes call put.",
         "The reducer handles one action at a time, in order, and computes the next state.",
         "The user interface subscribes to the state.",
-        `Processes receive each action with the state it produced, and can call ${verb} with more actions.`,
+        "Processes receive each action with the state it produced, and can call put with more actions.",
       ]}
     >
       <Letter size="wide" layout={wide} />

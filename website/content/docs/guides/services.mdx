@@ -82,8 +82,8 @@ export const signOut = takeLeading(["session/end"], (_action, ctx) =>
   Effect.gen(function* () {
     const api = yield* ApiClient;
     yield* api.signOut;
-    yield* ctx.dispatch({ id: "session/ended" });
-  }).pipe(Effect.catch((error) => ctx.dispatch({ id: "session/failed", data: String(error) }))),
+    yield* ctx.put({ id: "session/ended" });
+  }).pipe(Effect.catch((error) => ctx.put({ id: "session/failed", data: String(error) }))),
 );
 ```
 

@@ -28,8 +28,8 @@ const { takeLatest } = combinators<State, Action>();
 
 const routes = takeLatest(["destination/change"], (action, ctx) =>
   planRoute(action.data).pipe(
-    Effect.flatMap((route) => ctx.dispatch({ id: "route/planned", data: route })),
-    Effect.catch((error) => ctx.dispatch({ id: "route/failed", data: error.message })),
+    Effect.flatMap((route) => ctx.put({ id: "route/planned", data: route })),
+    Effect.catch((error) => ctx.put({ id: "route/failed", data: error.message })),
   ),
 );
 ```

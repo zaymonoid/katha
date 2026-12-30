@@ -37,7 +37,7 @@ Return `undefined` when the [action](/docs/concepts/actions) changes nothing.
 
 Return a new object for a change, and leave the current state unmodified.
 
-A reducer can compute an id from the state, as `toast/show` does with `lastId`. Read the clock and generate random values [before you dispatch the action](/docs/concepts/actions#action-constructors). Work that takes time, such as a request, goes in a [process](/docs/concepts/processes).
+A reducer can compute an id from the state, as `toast/show` does with `lastId`. Read the clock and generate random values [before you send the action](/docs/concepts/actions#action-constructors). Work that takes time, such as a request, goes in a [process](/docs/concepts/processes).
 
 If a reducer throws, the [store](/docs/concepts/store) [logs the error](/docs/guides/errors), drops the action and keeps the state.
 

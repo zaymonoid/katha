@@ -18,7 +18,7 @@ import { toastProcess } from "@/snippets/toast-process";
 type DemoAction = { readonly id: string; readonly data: Toast };
 type DemoProcess = Process<ToastState, DemoAction>;
 
-/** What toastProcess dispatches when a toast's time is over. */
+/** What toastProcess puts when a toast's time is over. */
 const clearId: string = "toast/clear" satisfies ToastAction["id"];
 
 const { takeEvery, takeLatest, takeLeading, debounce } = combinators<ToastState, DemoAction>();

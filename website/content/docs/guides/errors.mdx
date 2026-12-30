@@ -10,7 +10,7 @@ Effect separates two kinds of error. A **failure** is an expected error that app
 | What fails | What happens | Log message |
 | --- | --- | --- |
 | A handler throws | The handler ends. The [watcher](/docs/concepts/combinators#several-ids) continues to run | `takeEvery handler for <id> failed` |
-| The [reducer](/docs/concepts/reducers) throws | The store drops the [action](/docs/concepts/actions) and keeps the state | `Store dispatch <id> failed` |
+| The [reducer](/docs/concepts/reducers) throws | The store drops the [action](/docs/concepts/actions) and keeps the state | `Store put <id> failed` |
 | A [listener](/docs/concepts/store#subscribe) throws after an action | The other listeners run. The listener stays subscribed | `Store listener failed` |
 | A listener throws during `subscribe` | `subscribe` throws and removes the listener | None |
 | A [query](/docs/query)'s `fetch` fails or throws | The entry's status becomes `"error"` | `Query <name>:<key> failed` |
@@ -21,11 +21,11 @@ Effect separates two kinds of error. A **failure** is an expected error that app
 
 The first message contains the name of the [combinator](/docs/concepts/combinators) you used.
 
-If a process dispatches the action that makes the reducer throw, `ctx.dispatch` also throws in the process.
+If a process puts the action that makes the reducer throw, `ctx.put` also throws in the process.
 
 ## Failures in a handler
 
-A handler's error type is `never`, so TypeScript rejects a handler with an unhandled failure. Catch the failure, and dispatch an action that records the failure in the state:
+A handler's error type is `never`, so TypeScript rejects a handler with an unhandled failure. Catch the failure, and put an action that records the failure in the state:
 
 ```ts twoslash
 import { Data } from "effect";
@@ -45,8 +45,8 @@ const { takeLatest } = combinators<State, Action>();
 
 const search = takeLatest(["search/run"], (action, ctx) =>
   fetchResults(action.data).pipe(
-    Effect.flatMap((results) => ctx.dispatch({ id: "search/succeeded", data: results })),
-    Effect.catch((error) => ctx.dispatch({ id: "search/failed", data: String(error) })),
+    Effect.flatMap((results) => ctx.put({ id: "search/succeeded", data: results })),
+    Effect.catch((error) => ctx.put({ id: "search/failed", data: String(error) })),
   ),
 );
 ```
@@ -135,7 +135,7 @@ test("an error in a handler is logged", () => {
 
   return Effect.gen(function* () {
     const store = yield* makeStore({ initialState: null, process: explode });
-    yield* store.dispatch({ id: "test/explode" });
+    yield* store.put({ id: "test/explode" });
     yield* Effect.sleep("10 millis");
 
     expect(logged).toEqual([

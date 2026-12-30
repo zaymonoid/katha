@@ -14,7 +14,7 @@ export type SearchAction =
 
 ## Action unions
 
-A [store](/docs/concepts/store) has one action type: a union of every action the application can dispatch.
+A [store](/docs/concepts/store) has one action type: a union of every action the application uses.
 
 `ActionOf` selects members of the union by id:
 
@@ -27,9 +27,9 @@ type Results = ActionOf<SearchAction, "search/succeeded">;
 //   ^?
 ```
 
-## Dispatching an action
+## Sending an action
 
-To **dispatch** an action is to send the action to the store. The store runs the [reducer](/docs/concepts/reducers), then publishes the action to the [processes](/docs/concepts/processes).
+User interface code **dispatches** an action through the [store handle](/docs/concepts/store#store-handle):
 
 ```ts twoslash
 import { store } from "@/snippets/app";
@@ -37,11 +37,15 @@ import { store } from "@/snippets/app";
 store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
 ```
 
-User interface code dispatches actions through the [store handle](/docs/concepts/store#store-handle), as above. A process uses its [store context](/docs/concepts/store-context): `yield* ctx.dispatch(action)`.
+A [process](/docs/concepts/processes) **puts** an action through its [store context](/docs/concepts/store-context): `yield* ctx.put(action)`.
+
+`store.dispatch` adds the action to a queue and returns immediately. `ctx.put` returns an Effect, so it does nothing without `yield*`, and it finishes after the reducer has run.
+
+Either way, the store runs the [reducer](/docs/concepts/reducers), then publishes the action to the processes.
 
 ## Action constructors
 
-A reducer must be pure, so a reducer cannot read the clock or generate a random value. Compute such a value where you dispatch the action, and pass the value to the function that builds the action:
+A reducer must be pure, so a reducer cannot read the clock or generate a random value. Compute such a value before you send the action, and pass the value to the function that builds the action:
 
 ```ts twoslash
 type MessageAction = {

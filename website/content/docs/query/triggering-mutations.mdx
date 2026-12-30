@@ -96,7 +96,7 @@ When two rows save at the same time, the status describes only the run that star
 
 ## From a process
 
-A [process](/docs/concepts/processes) dispatches the same action:
+A [process](/docs/concepts/processes) puts the same action:
 
 ```ts twoslash
 import { type AppAction, type AppState, updateUser } from "@/snippets/app";
@@ -107,11 +107,11 @@ import { combinators } from "@zaymonoid/katha";
 const { takeEvery } = combinators<AppState, AppAction>();
 
 const submitProfile = takeEvery(["profile/submit"], (action, ctx) =>
-  ctx.dispatch(updateUser.makeAction({ id: action.data.id, name: action.data.name })),
+  ctx.put(updateUser.makeAction({ id: action.data.id, name: action.data.name })),
 );
 ```
 
-`ctx.dispatch` does not wait for the server.
+`ctx.put` does not wait for the server.
 
 ## Responding to the result
 
@@ -140,7 +140,7 @@ const notifySaved = takeEvery(
   (action, ctx) => {
     if (action.data.name !== updateUser.name) return Effect.void;
     const message = action.id === MutationActionId.success ? "Saved" : action.data.error;
-    return ctx.dispatch({ id: "toast/show", data: { message, duration: 3000 } });
+    return ctx.put({ id: "toast/show", data: { message, duration: 3000 } });
   },
 );
 ```

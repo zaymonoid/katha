@@ -12,7 +12,7 @@ const { takeLeading } = combinators<State, Action>();
 
 export const orders = takeLeading(["order/place"], (action, ctx) =>
   placeOrder(action.data.basketId).pipe(
-    Effect.flatMap(() => ctx.dispatch({ id: "order/placed" })),
-    Effect.catch((error) => ctx.dispatch({ id: "order/failed", data: error.message })),
+    Effect.flatMap(() => ctx.put({ id: "order/placed" })),
+    Effect.catch((error) => ctx.put({ id: "order/failed", data: error.message })),
   ),
 );

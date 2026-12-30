@@ -29,7 +29,7 @@ The function passed to `defineQuery`, which computes the keys and fetches a quer
 
 ## Dispatch
 
-To send an action to the store. `store.dispatch` adds the action to a queue. See [Dispatching an action](/docs/concepts/actions#dispatching-an-action).
+To send an action to the store from outside a process. `store.dispatch` adds the action to a queue. See [Sending an action](/docs/concepts/actions#sending-an-action).
 
 ## Entry
 
@@ -103,6 +103,10 @@ A long-running Effect that waits for actions and performs side effects. See [Pro
 
 To send a transition to every process that subscribed. See [Transitions](/docs/concepts/transitions).
 
+## Put
+
+To send an action to the store from a process. `ctx.put` is an Effect that finishes after the reducer has run. See [Sending an action](/docs/concepts/actions#sending-an-action).
+
 ## Query
 
 A description of data to fetch, computed from the state. See [Queries](/docs/query/defining-queries).
@@ -157,7 +161,7 @@ The object that contains the state, runs the reducer and starts the processes. S
 
 ## Store context
 
-The object a process uses to read state and dispatch actions. See [Store context](/docs/concepts/store-context).
+The object a process uses to read state and put actions. See [Store context](/docs/concepts/store-context).
 
 ## Store handle
 

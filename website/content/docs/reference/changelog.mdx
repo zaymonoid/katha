@@ -9,23 +9,22 @@ katha follows [Semantic Versioning](https://semver.org/). Before version 1.0, a 
 
 ### Migrating from 0.5
 
-- Rename `store.put(…)`, `ctx.put(…)` and `ref.put(…)` to `dispatch`. The arguments and results do not change.
-- If you match the log message `Store put <id> failed`, match `Store dispatch <id> failed`.
-- If you write a [store handle](/docs/concepts/store#store-handle) or a [store context](/docs/concepts/store-context) by hand, such as a fake in a test, add `dispatch` beside `put`, as the same function. An object with only `put` does not type-check, and throws when katha dispatches through the object.
-- If you copy a store handle or a store context and replace only `put`, such as in a logging wrapper, replace `dispatch` too. The copy still type-checks, but katha's own actions no longer go through your `put`.
+- Rename `store.put(…)` to `store.dispatch(…)` where `store` is a [store ref](/docs/concepts/store-ref) or a [store handle](/docs/concepts/store#store-handle). The arguments and results do not change.
+- Keep `yield* ctx.put(…)` in processes, and `yield* store.put(…)` on the `Store` that `makeStore` returns.
+- If you write a store handle by hand, such as a fake in a test, add `dispatch` beside `put`, as the same function. A handle with only `put` does not type-check, and throws when katha dispatches through the handle.
+- If you copy a store handle and replace only `put`, such as in a logging wrapper, replace `dispatch` too. The copy still type-checks, but katha's own actions no longer go through your `put`.
 
 ### Added
 
-- `dispatch` on `StoreHandle`, `StoreContext` and `Store`. `dispatch` is the new name for `put`.
+- `dispatch` on `StoreHandle`. `dispatch` is the new name for the handle's `put`.
 
 ### Changed
 
-- A [reducer](/docs/concepts/reducers) that throws is logged as `Store dispatch <id> failed`.
-- katha's own code calls `dispatch`: `useMutation`, the [query devtools](/docs/query/devtools), and the processes of queries and mutations.
+- `useMutation` and the [query devtools](/docs/query/devtools) call `dispatch` on the store handle.
 
 ### Deprecated
 
-- `put` on `StoreHandle`, `StoreContext` and `Store`. `put` still works, and is the same function as `dispatch`.
+- `put` on `StoreHandle`. `put` still works, and is the same function as `dispatch`.
 
 ## 0.5.0
 

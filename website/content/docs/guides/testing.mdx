@@ -66,9 +66,9 @@ test("each toast is cleared after its duration", () =>
 
     const messages = Effect.map(store.select(), ({ toasts }) => toasts.map((t) => t.message));
 
-    yield* store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
+    yield* store.put({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
     yield* TestClock.adjust("1 second");
-    yield* store.dispatch({ id: "toast/show", data: { message: "Copied", duration: 1000 } });
+    yield* store.put({ id: "toast/show", data: { message: "Copied", duration: 1000 } });
     expect(yield* messages).toEqual(["Saved", "Copied"]);
 
     yield* TestClock.adjust("1 second");
@@ -79,7 +79,7 @@ test("each toast is cleared after its duration", () =>
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 ```
 
-- `makeStore` returns an Effect, so the test creates the store with `yield*`. `store.dispatch` is an Effect too, and returns after the reducer has run.
+- `makeStore` returns an Effect, so the test creates the store with `yield*`. `store.put` is an Effect too, as in a process, and finishes after the reducer has run.
 - `Effect.scoped` closes the store at the end of the test and stops every process.
 - `TestClock.layer()` replaces the clock. Time stands still until the test calls `TestClock.adjust`, so the test does not wait for three real seconds. Move the clock after each action, as the test does. After two actions in a row, the second handler may not have started when the clock moves.
 
@@ -87,7 +87,7 @@ The test clock also controls [`debounce`](/docs/concepts/debounce), `Effect.retr
 
 ## Waiting for a result
 
-A handler runs in a separate [fiber](/docs/reference/glossary#fiber), so its result is not ready when `store.dispatch` returns. Wait for a state instead of a length of time. The next tests use this helper, which returns the first state that passes a check:
+A handler runs in a separate [fiber](/docs/reference/glossary#fiber), so its result is not ready when `store.put` finishes. Wait for a state instead of a length of time. The next tests use this helper, which returns the first state that passes a check:
 
 ```ts twoslash title="wait-for.ts"
 import type { Action, Store } from "@zaymonoid/katha";
@@ -140,7 +140,7 @@ const { takeLatest } = combinators<State, Action>();
 const search = takeLatest(["search/run"], (action, ctx) =>
   Effect.gen(function* () {
     const api = yield* SearchApi;
-    yield* ctx.dispatch({ id: "search/succeeded", data: yield* api.find(action.data) });
+    yield* ctx.put({ id: "search/succeeded", data: yield* api.find(action.data) });
   }),
 );
 
@@ -156,8 +156,8 @@ test("a new search replaces a slow one", () =>
   Effect.gen(function* () {
     const store = yield* makeStore({ initialState: { results: [] }, reduce, process: search });
 
-    yield* store.dispatch({ id: "search/run", data: "slow" });
-    yield* store.dispatch({ id: "search/run", data: "crow" });
+    yield* store.put({ id: "search/run", data: "slow" });
+    yield* store.put({ id: "search/run", data: "crow" });
 
     yield* waitFor(store, ({ results }) => results.length > 0);
     yield* TestClock.adjust("2 seconds");
@@ -246,7 +246,7 @@ test("a failed rename shows the old name again", () =>
     });
     yield* waitFor(store, (state) => userQuery.select(state)?.status === "success");
 
-    yield* store.dispatch(renameUser.makeAction({ id: "u1", name: "Grace" }));
+    yield* store.put(renameUser.makeAction({ id: "u1", name: "Grace" }));
 
     const during = yield* waitFor(store, (s) => renameUser.select(s).status === "pending");
     expect(userQuery.select(during)?.data?.name).toBe("Grace");

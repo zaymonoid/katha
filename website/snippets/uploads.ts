@@ -12,7 +12,7 @@ const { takeEvery } = combinators<State, Action>();
 
 export const uploads = takeEvery(["photo/add"], (action, ctx) =>
   uploadPhoto(action.data).pipe(
-    Effect.flatMap(() => ctx.dispatch({ id: "photo/uploaded", data: action.data.id })),
-    Effect.catch(() => ctx.dispatch({ id: "photo/failed", data: action.data.id })),
+    Effect.flatMap(() => ctx.put({ id: "photo/uploaded", data: action.data.id })),
+    Effect.catch(() => ctx.put({ id: "photo/failed", data: action.data.id })),
   ),
 );

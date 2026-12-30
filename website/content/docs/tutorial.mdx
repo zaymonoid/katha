@@ -93,7 +93,7 @@ const { takeEvery } = combinators<ToastState, ToastAction>();
 export const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
     yield* Effect.sleep(action.data.duration);
-    yield* ctx.dispatch({ id: "toast/clear", data: { id: state.lastId } });
+    yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
   }),
 );
 ```
@@ -103,7 +103,7 @@ export const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
 The handler has three arguments:
 
 - `action` is the `toast/show` action.
-- `ctx` is the [store context](/docs/concepts/store-context). `ctx.dispatch` sends an action to the store, and `yield*` runs the dispatch.
+- `ctx` is the [store context](/docs/concepts/store-context). `ctx.put` sends an action to the store, and `yield*` runs the put.
 - `state` is the state that this `toast/show` action produced, so `state.lastId` is the id of the toast that the action added.
 
 <Callout type="warn" title="Read the id from the third argument">
