@@ -38,16 +38,16 @@ const reduce: Reducer<State, Action> = (state, action) => {
 // Usually defined once per store and imported by each feature, so that every handler is typed.
 export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
 
-const clock = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
+const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
   Effect.gen(function* () {
     if (!playing) return;
-    yield* ctx.put({ id: "life/step" }).pipe(Effect.repeat(Schedule.spaced(stepMs)));
+    yield* Effect.repeat(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
   }),
 );
 
 const rootProcess: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
-    yield* clock(ctx);
+    yield* ticker(ctx);
     // start more processes here
   });
 

@@ -55,16 +55,16 @@ const reduce: Reducer<State, Action> = (state, action) => {
 // Usually defined once per store and imported by each feature, so that every handler is typed.
 export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
 
-const clock = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
+const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
   Effect.gen(function* () {
     if (!playing) return;
-    yield* ctx.put({ id: "life/step" }).pipe(Effect.repeat(Schedule.spaced(stepMs)));
+    yield* Effect.repeat(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
   }),
 );
 
 const rootProcess: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
-    yield* clock(ctx);
+    yield* ticker(ctx);
     // start more processes here
   });
 
@@ -229,16 +229,16 @@ Each part has a heading in `life.ts`.
 
 - **State and actions.** An [action](/docs/concepts/actions) is an object with an `id` that describes an event or a request.
 - **Reducer.** The [reducer](/docs/concepts/reducers) computes the next state from an action. `undefined` means no change.
-- **Processes.** `clock` is a [process](/docs/concepts/processes), a long-running Effect that waits for actions and performs side effects. [`takeLatest`](/docs/concepts/take-latest) builds the process from action ids and a handler. The root process starts `clock`.
+- **Processes.** `ticker` is a [process](/docs/concepts/processes), a long-running Effect that waits for actions and performs side effects. [`takeLatest`](/docs/concepts/take-latest) builds the process from action ids and a handler. The root process starts `ticker`.
 - **Store.** `makeStore` returns an Effect that creates the [store](/docs/concepts/store). The layer makes the store available as an Effect [service](/docs/guides/services).
 - **Store ref.** The store starts asynchronously. The [store ref](/docs/concepts/store-ref) is an object that the rest of the application can import before then. Actions dispatched before the store has started are buffered.
 
 ## Control a running process
 
-`clock` repeats `life/step` on a schedule until something interrupts it. Each action from the user affects the game in one of two ways:
+`ticker` repeats `life/step` on a schedule until something interrupts it. Each action from the user affects the game in one of two ways:
 
-- **Interrupt the clock.** When `life/toggle` or `life/setStepMs` arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. The new handler reads `playing` and `stepMs` from the state that the action produced, and starts a new schedule or returns. Two clocks never run at once.
-- **Change the state beside the clock.** The clock puts `life/step`, and the Step button dispatches the same action. `life/setCell` draws on the board while the game runs. The store reduces one action at a time, so the next step includes the new cell.
+- **Interrupt the ticker.** When `life/toggle` or `life/setStepMs` arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. The new handler reads `playing` and `stepMs` from the state that the action produced, and starts a new schedule or returns. Two schedules never run at once.
+- **Change the state beside the ticker.** The ticker puts `life/step`, and the Step button dispatches the same action. `life/setCell` draws on the board while the game runs. The store reduces one action at a time, so the next step includes the new cell.
 
 `Effect.repeat` puts the first `life/step` before the first wait, so each movement of the speed slider also steps the game.
 

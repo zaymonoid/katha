@@ -4,7 +4,7 @@ import { store } from "@/snippets/life";
 
 /** The quick start's own component and store. The store starts when this module loads. */
 export function LifeGame() {
-  // The store outlives the page, so the clock must not keep running on the next one.
+  // The store outlives the page, so the ticker must not keep running on the next one.
   useEffect(
     () => () => {
       if (store.getState().playing) store.dispatch({ id: "life/toggle" });
