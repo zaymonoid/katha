@@ -1,21 +1,14 @@
 /** The rules of the Game of Life, for the quick start. */
 export type Board = readonly string[];
 export type Position = { readonly x: number; readonly y: number };
+export type Cell = Position & { readonly alive: boolean };
 
-export const glider: Board = [
-  "·█········",
-  "··█·······",
-  "███·······",
-  "··········",
-  "··········",
-  "··········",
-  "··········",
-  "··········",
-  "··········",
-  "··········",
-];
+const shape = ["·█·", "··█", "███"];
 
-export const cellsOf = (board: Board) =>
+/** A glider, a shape that moves across the board, on 24 by 16 cells. */
+export const glider: Board = Array.from({ length: 16 }, (_, y) => (shape[y] ?? "").padEnd(24, "·"));
+
+export const cellsOf = (board: Board): readonly Cell[] =>
   board.flatMap((row, y) => [...row].map((cell, x) => ({ x, y, alive: cell === "█" })));
 
 const mapCells = (board: Board, change: (alive: boolean, at: Position) => boolean): Board =>
@@ -40,5 +33,5 @@ export const nextBoard = (board: Board): Board =>
     return count === 3 || (alive && count === 2);
   });
 
-export const toggleCell = (board: Board, { x, y }: Position): Board =>
-  mapCells(board, (alive, at) => (at.x === x && at.y === y ? !alive : alive));
+export const setCell = (board: Board, cell: Cell): Board =>
+  mapCells(board, (alive, at) => (at.x === cell.x && at.y === cell.y ? cell.alive : alive));
