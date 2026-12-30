@@ -103,47 +103,28 @@ Deno.test("process receives context and runs", () =>
     assertEquals(processRan, true);
   }).pipe(Effect.scoped, Effect.runPromise));
 
-// --- `put`, the deprecated alias of `dispatch` ----------------------------
+// --- `handle.put`, the deprecated alias of `handle.dispatch` ---------------
 
-Deno.test("put is the same function as dispatch on the store, the handle and the context", () =>
+Deno.test("handle.put is handle.dispatch, and a mix of both keeps its order", () =>
   Effect.gen(function* () {
-    let ctx: StoreContext<State, TestAction> | undefined;
     const store = yield* makeStore<State, TestAction, never>({
       initialState: { count: 0 },
       reduce,
-      process: (c) =>
-        Effect.sync(() => {
-          ctx = c;
-        }),
+      process: noop,
     });
-    yield* settle(() => ctx !== undefined);
-
-    assertStrictEquals(store.put, store.dispatch);
     assertStrictEquals(store.handle.put, store.handle.dispatch);
-    assertStrictEquals(ctx?.put, ctx?.dispatch);
-    assertStrictEquals(ctx?.put, store.put);
-  }).pipe(Effect.scoped, Effect.runPromise));
-
-Deno.test("put still reduces and publishes, in order with dispatch", () =>
-  Effect.gen(function* () {
-    const store = yield* makeStore<State, TestAction, never>({
-      initialState: { count: 0 },
-      reduce,
-      process: (ctx) => ctx.put({ id: "inc" }),
-    });
-    assertEquals(yield* store.select(), { count: 1 });
 
     const sub = yield* PubSub.subscribe(store.transitions);
-    yield* store.put({ id: "inc" });
-    yield* store.dispatch({ id: "dec" });
-    store.handle.put({ id: "reset" });
+    store.handle.put({ id: "inc" });
     store.handle.dispatch({ id: "inc" });
+    store.handle.put({ id: "reset" });
+    store.handle.dispatch({ id: "dec" });
 
     const published = yield* Effect.forEach(Array.from({ length: 4 }), () => PubSub.take(sub));
     assertEquals(published, [
-      { action: { id: "inc" }, state: { count: 2 } },
-      { action: { id: "dec" }, state: { count: 1 } },
-      { action: { id: "reset" }, state: { count: 0 } },
       { action: { id: "inc" }, state: { count: 1 } },
+      { action: { id: "inc" }, state: { count: 2 } },
+      { action: { id: "reset" }, state: { count: 0 } },
+      { action: { id: "dec" }, state: { count: -1 } },
     ]);
   }).pipe(Effect.scoped, Effect.runPromise));

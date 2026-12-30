@@ -68,7 +68,7 @@ const fetchResults = (query: string): Effect.Effect<string[]> =>
 const search = takeLatest(["search/run"], (action, ctx) =>
   Effect.gen(function* () {
     const results = yield* fetchResults(action.data);
-    yield* ctx.dispatch({ id: "search/succeeded", data: results });
+    yield* ctx.put({ id: "search/succeeded", data: results });
   }),
 );
 
@@ -114,10 +114,10 @@ store.dispatch({ id: "search/run", data: "effect-ts" });
 
 `makeStore` returns an Effect that creates a store scoped to the runtime. The store has two faces:
 
-**Processes** receive a `StoreContext` — the Effect-side API for reading state and dispatching actions:
+**Processes** receive a `StoreContext` — the Effect-side API for reading state and sending actions:
 
 ```ts
-ctx.dispatch(action); // Effect<void> — reduce and publish
+ctx.put(action); // Effect<void> — reduce and publish
 ctx.select(); // Effect<S> — read current state
 ctx.state; // SubscriptionRef<S> — stream it with SubscriptionRef.changes(ctx.state)
 ctx.transitions; // PubSub<{ action, state }> — every action, with the state its reduction produced
@@ -130,6 +130,8 @@ store.dispatch(action); // void — dispatch an action
 store.getState(); // S — read current state
 store.subscribe(fn); // () => void — subscribe to state changes
 ```
+
+A process puts, and everything else dispatches. `yield* ctx.put(action)` finishes after the reducer has run; `store.dispatch(action)` adds the action to a queue and returns immediately.
 
 For rendering, prefer the [UI integrations](#integration) (`fromStore` for Lit, `useSelector` for React) — they add deep equality checks and framework-native reactivity on top of the raw `StoreHandle`.
 
@@ -229,23 +231,23 @@ A process is a long-running Effect that reacts to actions and state changes. It 
 const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
     yield* Effect.sleep(Duration.millis(action.data.duration));
-    yield* ctx.dispatch({ id: "toast/clear", data: { id: state.lastId } });
+    yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
   }),
 );
 ```
 
-`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The handler's third argument is the state its own action produced, so `state.lastId` is the id of the toast that action added. `ctx.select()` would be wrong here: after the sleep, the state may already include newer toasts. The process uses `ctx.dispatch` to send a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
+`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The handler's third argument is the state its own action produced, so `state.lastId` is the id of the toast that action added. `ctx.select()` would be wrong here: after the sleep, the state may already include newer toasts. The process uses `ctx.put` to send a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
 
 Each process receives a `StoreContext`:
 
 | Member            | Type                       | Purpose                                                         |
 | ----------------- | -------------------------- | --------------------------------------------------------------- |
-| `ctx.dispatch`    | `(A) => Effect<void>`      | Reduce action into state, then publish its transition           |
+| `ctx.put`         | `(A) => Effect<void>`      | Reduce action into state, then publish its transition           |
 | `ctx.select`      | `() => Effect<S>`          | Read the current state snapshot                                 |
 | `ctx.state`       | `SubscriptionRef<S>`       | Reactive state (`SubscriptionRef.changes`)                      |
 | `ctx.transitions` | `PubSub<Transition<S, A>>` | Event stream: each action with the state its reduction produced |
 
-`ctx.transitions` is the store's single event stream — every dispatched action is published to it once, in reducer order, paired with the state that action's own reduction produced. The combinators subscribe to it; to listen by hand, subscribe and take `.action`:
+`ctx.transitions` is the store's single event stream — every action is published to it once, in reducer order, paired with the state that action's own reduction produced. The combinators subscribe to it; to listen by hand, subscribe and take `.action`:
 
 ```ts
 const sub = yield* PubSub.subscribe(ctx.transitions);
@@ -298,7 +300,7 @@ const { takeLatest, takeEvery, debounce } = combinators<State, Action>();
 const search = takeLatest(["search/run"], (action, ctx) =>
   Effect.gen(function* () {
     const results = yield* fetchResults(action.data);
-    yield* ctx.dispatch({ id: "search/succeeded", data: results });
+    yield* ctx.put({ id: "search/succeeded", data: results });
   }),
 );
 
@@ -314,7 +316,7 @@ const autoSave = debounce("500 millis", ["editor/change"], (action, ctx) =>
 );
 
 // Handlers also get the state their trigger's own reduction produced —
-// `ctx.select()` may already reflect actions dispatched since
+// `ctx.select()` may already reflect later actions
 const trackOpen = takeEvery(["panel/open"], (action, ctx, state) =>
   Effect.log(`opened ${action.data} with ${state.openPanels.length} panels open`),
 );
@@ -445,7 +447,7 @@ The query process reconciles derived entries against what's already cached or in
 | absent | no        | Fork a new fetch                                             |
 | absent | yes       | Interrupt and refetch (hard-invalidated mid-flight)          |
 
-Invalidation comes in two flavours, both built by the definition's own `makeInvalidateAction` — a plain action constructor, dispatched with `store.dispatch` or `ctx.dispatch`. A **hard** invalidate (`store.dispatch(userQuery.makeInvalidateAction())`) deletes matching entries — the next reconciliation refetches from a loading state. A **soft** invalidate (`userQuery.makeInvalidateAction({ soft: true })`) marks entries stale instead: cached data stays visible while the refetch happens in the background, so nothing flashes. Pass `key` to invalidate the single `cache[name][key]` entry instead of every key of the query. From a process, `yield* ctx.dispatch(userQuery.makeInvalidateAction({ soft: true }))`. [Mutations](#mutations) use soft, keyed invalidation automatically. Built-in TTL support is coming soon.
+Invalidation comes in two flavours, both built by the definition's own `makeInvalidateAction` — a plain action constructor, sent with `store.dispatch`, or `ctx.put` in a process. A **hard** invalidate (`store.dispatch(userQuery.makeInvalidateAction())`) deletes matching entries — the next reconciliation refetches from a loading state. A **soft** invalidate (`userQuery.makeInvalidateAction({ soft: true })`) marks entries stale instead: cached data stays visible while the refetch happens in the background, so nothing flashes. Pass `key` to invalidate the single `cache[name][key]` entry instead of every key of the query. From a process, `yield* ctx.put(userQuery.makeInvalidateAction({ soft: true }))`. [Mutations](#mutations) use soft, keyed invalidation automatically. Built-in TTL support is coming soon.
 
 ### Defining queries
 
@@ -570,11 +572,11 @@ A few details:
 
 Mutations are the write side of the data layer. `defineMutation` builds one from the same primitives as queries — the queries reducer plus a process — and the definition hands back everything a caller needs:
 
-| Member                        | Purpose                                                                                                |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `updateUser.makeAction(vars)` | Build the trigger action for one run (plain data). Dispatch it with `store.dispatch` / `ctx.dispatch`. |
-| `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.                      |
-| `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                                    |
+| Member                        | Purpose                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `updateUser.makeAction(vars)` | Build the trigger action for one run (plain data). Send it with `store.dispatch`, or `ctx.put` in a process. |
+| `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.                            |
+| `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                                          |
 
 Mutation state lives in the same `queries` slice and the trigger is a queries action (`katha/mutation/run`, carrying the mutation name), so there is no new reducer or action type to add.
 
@@ -712,7 +714,7 @@ See the [React integration](#react) for the full hook.
 
 #### Triggering a mutation from a process
 
-The same constructor works from a process — dispatch it with `ctx.dispatch`. A process can turn an app action into a mutation run, and because every id the data layer dispatches is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/mutation/started`, then `katha/mutation/success` — which carries the soft invalidations — or `katha/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
+The same constructor works from a process — send it with `ctx.put`. A process can turn an app action into a mutation run, and because every id the data layer uses is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/mutation/started`, then `katha/mutation/success` — which carries the soft invalidations — or `katha/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
 
 ```ts
 import { MutationActionId } from "@zaymonoid/katha/query";
@@ -721,13 +723,13 @@ const { takeEvery } = combinators<AppState, AppAction>();
 
 // An app action becomes a mutation run
 const submitProfile = takeEvery(["profile/submit"], (action, ctx) =>
-  ctx.dispatch(updateUser.makeAction({ id: action.data.id, name: action.data.name })),
+  ctx.put(updateUser.makeAction({ id: action.data.id, name: action.data.name })),
 );
 
 // React to this mutation's outcome
 const notifySaved = takeEvery([MutationActionId.success], (action, ctx) =>
   action.data.name === updateUser.name
-    ? ctx.dispatch({ id: "toast/show", data: { message: "Saved!", duration: 3000 } })
+    ? ctx.put({ id: "toast/show", data: { message: "Saved!", duration: 3000 } })
     : Effect.void,
 );
 ```

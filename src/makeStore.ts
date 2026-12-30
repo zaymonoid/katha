@@ -20,20 +20,20 @@ export function makeStore<S, A extends Action, R>(
     const transitions = yield* PubSub.unbounded<Transition<S, A>>();
 
     // Reduce + publish must be atomic: serialised so the transition stream's
-    // order matches reducer order, and uninterruptible so an interrupted
-    // dispatch can't change state without publishing. Waiting for the permit stays
+    // order matches reducer order, and uninterruptible so an interrupted put
+    // can't change state without publishing. Waiting for the permit stays
     // interruptible. The serialisation is also what makes each transition
     // exact: the state paired with an action is the one its own reduction
     // produced, never a later one. Each action is published once, as a
     // transition — subscribers that only want the action take `.action`.
-    // A throwing reducer is logged here, whoever called dispatch — a saga's
-    // ctx.dispatch runs in a forked fiber whose death Effect would not report —
-    // and re-raised so Effect callers still see it.
-    const dispatchLock = yield* Semaphore.make(1);
+    // A throwing reducer is logged here, whoever called put — a saga's ctx.put
+    // runs in a forked fiber whose death Effect would not report — and
+    // re-raised so Effect callers still see it.
+    const putLock = yield* Semaphore.make(1);
     const reduce = config.reduce;
-    const dispatch = (action: A): Effect.Effect<void> =>
+    const put = (action: A): Effect.Effect<void> =>
       Semaphore.withPermit(
-        dispatchLock,
+        putLock,
         Effect.uninterruptible(
           Effect.gen(function* () {
             const next = reduce
@@ -42,11 +42,11 @@ export function makeStore<S, A extends Action, R>(
             yield* PubSub.publish(transitions, { action, state: next });
           }),
         ),
-      ).pipe(logFailure(`Store dispatch ${action.id} failed`));
+      ).pipe(logFailure(`Store put ${action.id} failed`));
 
     const select = (): Effect.Effect<S> => SubscriptionRef.get(state);
 
-    const ctx: StoreContext<S, A> = { transitions, state, dispatch, put: dispatch, select };
+    const ctx: StoreContext<S, A> = { transitions, state, put, select };
 
     // Imperative broadcaster for the handle
     let current: S = config.initialState;
@@ -81,17 +81,16 @@ export function makeStore<S, A extends Action, R>(
     // Fork the single root process. Start it immediately, and before the
     // command loop, so its synchronous setup (PubSub subscriptions from
     // takeEvery & co, mutation listeners) runs to its first suspension before
-    // makeStore returns — otherwise an early handle.dispatch (e.g.
-    // createStoreRef's flush on attach) is reduced and published with no saga
-    // listening.
+    // makeStore returns — otherwise an early handle.dispatch (e.g. createStoreRef's
+    // flush on attach) is reduced and published with no saga listening.
     // This is the startup contract documented on `Process`: subscribe before
     // awaiting anything async. Setup long enough to hit the scheduler's op
     // budget (MaxOpsBeforeYield) yields, and a subscription made in a forked
     // child runs later still, but both are queued ahead of the command loop's
     // first run — scheduler FIFO covers handle.dispatch. It does not cover an
-    // Effect-side store.dispatch right after makeStore: that reduces and
-    // publishes in the caller's fiber, so only the root's initial synchronous
-    // slice is guaranteed to have subscribed.
+    // Effect-side store.put right after makeStore: that reduces and publishes
+    // in the caller's fiber, so only the root's initial synchronous slice is
+    // guaranteed to have subscribed.
     yield* Effect.forkScoped(config.process(ctx), { startImmediately: true });
 
     const commandQueue = yield* Queue.bounded<A>(COMMAND_QUEUE_CAPACITY);
@@ -101,14 +100,14 @@ export function makeStore<S, A extends Action, R>(
         Effect.gen(function* () {
           const action = yield* Queue.take(commandQueue);
           // A throwing reducer drops only its own action (state unchanged,
-          // nothing published) — it must not end the loop and every later
-          // dispatch. It is already logged, so swallow without logging again.
-          yield* dispatch(action).pipe(Effect.catchCauseIf(isFailure, () => Effect.void));
+          // nothing published) — it must not end the loop and every later put.
+          // put has already logged it, so swallow without logging again.
+          yield* put(action).pipe(Effect.catchCauseIf(isFailure, () => Effect.void));
         }),
       ),
     );
 
-    const enqueue = (action: A): void => {
+    const dispatch = (action: A): void => {
       if (!Queue.offerUnsafe(commandQueue, action)) {
         throw new Error(
           `Store command queue is full (${COMMAND_QUEUE_CAPACITY} pending actions) — this is probably a bug. ` +
@@ -118,8 +117,8 @@ export function makeStore<S, A extends Action, R>(
     };
 
     const handle: StoreHandle<S, A> = {
-      dispatch: enqueue,
-      put: enqueue,
+      dispatch,
+      put: dispatch,
       subscribe: (fn: (state: S) => void): (() => void) => {
         const alreadySubscribed = listeners.has(fn);
         listeners.add(fn);
@@ -136,6 +135,6 @@ export function makeStore<S, A extends Action, R>(
       getState: () => current,
     };
 
-    return { dispatch, put: dispatch, select, transitions, state, handle };
+    return { put, select, transitions, state, handle };
   });
 }

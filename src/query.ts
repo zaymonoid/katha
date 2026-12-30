@@ -642,8 +642,8 @@ interface QueryDefinitionBase<S extends { queries: QueriesState }, R = never> {
   /**
    * Build the action that invalidates this query — hard by default (entries
    * deleted, next reconcile refetches from loading), `soft: true` to keep
-   * data visible while refetching. Plain data — dispatch it with
-   * `store.dispatch` or `ctx.dispatch`.
+   * data visible while refetching. Plain data — send it with `store.dispatch`,
+   * or `ctx.put` in a process.
    */
   readonly makeInvalidateAction: (options?: InvalidateOptions) => QueryInvalidateAction;
   /** Requires `R` — what the query's fetches require — from the store's environment. */
@@ -794,7 +794,7 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
       // part of the store's action union via queriesReducer in combineReducers.
       // The double cast is needed because A is generic — TS can't verify
       // QueriesAction ⊆ A at the definition site.
-      const dispatch = ctx.dispatch as unknown as (a: QueriesAction) => Effect.Effect<void>;
+      const put = ctx.put as unknown as (a: QueriesAction) => Effect.Effect<void>;
 
       const removeFromInflight = (key: string) =>
         Ref.update(inflight, (m) => {
@@ -812,14 +812,14 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
           yield* reportExit(
             exit,
             (data) =>
-              dispatch({
+              put({
                 id: QueryActionId.success,
                 data: { query: name, key, result: data, dataUpdatedAt: Date.now() },
               }),
             (error, cause) =>
               Effect.gen(function* () {
                 yield* Effect.logError(`Query ${name}:${key} failed`, cause);
-                yield* dispatch({ id: QueryActionId.error, data: { query: name, key, error } });
+                yield* put({ id: QueryActionId.error, data: { query: name, key, error } });
               }),
           );
         }).pipe(Effect.ensuring(removeFromInflight(key)));
@@ -840,7 +840,7 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
        * └────────┴──────────┴────────────────────────────────────────────────┘
        */
       // The stream is only a trigger: a streamed snapshot may predate this
-      // fiber's own `started` dispatches, so decide on the latest state instead.
+      // fiber's own `started` puts, so decide on the latest state instead.
       const reconcile = () =>
         Effect.gen(function* () {
           const state = yield* ctx.select();
@@ -868,9 +868,9 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
               yield* Fiber.interrupt(existingFiber);
             }
 
-            // `started` is dispatched here, not in the fetch fiber, so every state
+            // `started` is put here, not in the fetch fiber, so every state
             // this reconciler sees afterwards already has the loading entry.
-            yield* dispatch({ id: QueryActionId.started, data: { query: name, key } });
+            yield* put({ id: QueryActionId.started, data: { query: name, key } });
             const fiber = yield* Effect.forkScoped(doFetch(key, entry.fetch));
             yield* Ref.update(inflight, (m) => new Map(m).set(key, fiber));
           }
@@ -878,7 +878,7 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
 
       // One failed reconcile (e.g. a throwing derive) is logged and the next
       // state change retries — it must not end the query for good. `changes`
-      // emits on every dispatch, even one leaving state unchanged, so a derive that
+      // emits on every put, even one leaving state unchanged, so a derive that
       // keeps throwing logs once, then again only after a reconcile succeeds
       // or the failure changes.
       const isolateReconcile = isolateDeduped(`Query ${name} reconcile failed`);
@@ -963,7 +963,7 @@ export interface MutationDefinition<
   R = never,
 > {
   readonly name: Name;
-  /** Build the trigger action for a run — plain data. Dispatch it with `store.dispatch` or `ctx.dispatch`. */
+  /** Build the trigger action for a run — plain data. Send it with `store.dispatch`, or `ctx.put` in a process. */
   readonly makeAction: (variables: V) => MutationRunAction<Name, V>;
   /** Lifecycle of the most recent run — `status: "idle"` before the first. */
   readonly select: (state: S) => MutationState<V>;
@@ -1226,7 +1226,7 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
     // queriesReducer in combineReducers. The double cast is needed because A
     // is generic — TS can't verify the membership at the definition site
     // (same as the query process).
-    const dispatch = ctx.dispatch as unknown as (a: QueriesAction) => Effect.Effect<void>;
+    const put = ctx.put as unknown as (a: QueriesAction) => Effect.Effect<void>;
 
     const handler = (variables: V, state: S) =>
       Effect.gen(function* () {
@@ -1243,9 +1243,9 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
         ).pipe(Effect.exit);
         const run = Exit.isSuccess(resolved) ? resolved.value : { targets: [], invalidations: [] };
 
-        // Dispatched even when resolution failed — with no targets, so no overlay —
+        // Put even when resolution failed — with no targets, so no overlay —
         // so the failure below lands as an ordinary started → error run.
-        yield* dispatch({
+        yield* put({
           id: MutationActionId.started,
           data: { name, intentId, variables, targets: run.targets, submittedAt: Date.now() },
         });
@@ -1253,7 +1253,7 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
         // Suspended so a run that throws before returning its Effect becomes a
         // defect reportExit sees, rather than stranding the intent as pending.
         // Scoped here, around the run alone: what the run acquires is released
-        // before its outcome is dispatched, and never held in the store's scope.
+        // before its outcome is put, and never held in the store's scope.
         const exit = Exit.isSuccess(resolved)
           ? yield* Effect.suspend(() => config.run(variables)).pipe(Effect.scoped, Effect.exit)
           : resolved;
@@ -1263,14 +1263,14 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
           // Settling and invalidation ride one action, so the reducer applies
           // them in one transition and no refetch can land between them.
           () =>
-            dispatch({
+            put({
               id: MutationActionId.success,
               data: { name, intentId, invalidations: run.invalidations },
             }),
           (error, cause) =>
             Effect.gen(function* () {
               yield* Effect.logError(`Mutation ${name} failed`, cause);
-              yield* dispatch({ id: MutationActionId.error, data: { name, intentId, error } });
+              yield* put({ id: MutationActionId.error, data: { name, intentId, error } });
             }),
         );
       });

@@ -8,27 +8,25 @@ All notable changes to katha are recorded here. The format follows
 
 ### Added
 
-- `dispatch` on `StoreHandle`, `StoreContext` and `Store`. It is the new name for `put`: same
-  signature, same behaviour.
+- `dispatch` on `StoreHandle`, and so on the ref from `createStoreRef`. It is the new name for the
+  handle's `put`: same signature, same behaviour.
 
 ### Changed
 
-- A throwing reducer is logged as `Store dispatch <id> failed`, not `Store put <id> failed`. Update
-  anything that matches on the old text.
-- `dispatch` is a required member of the three types, and katha's own code (`useMutation`, the query
-  devtools, the query and mutation processes) calls it instead of `put`. If you write one of these
-  objects by hand, such as a fake `StoreHandle` in a test, add `dispatch` next to `put`, as the same
-  function. One with only `put` no longer type-checks, and throws when katha dispatches through it.
-  An object that spreads a real one and replaces only `put`, such as a logging wrapper, still
-  type-checks, but katha's own actions no longer go through it. Replace `dispatch` as well.
+- `dispatch` is a required member of `StoreHandle`, and katha's own code (`useMutation`, the query
+  devtools) calls it instead of `put`. If you write a handle by hand, such as a fake in a test, add
+  `dispatch` next to `put`, as the same function. One with only `put` no longer type-checks, and
+  throws when katha dispatches through it. A handle that spreads a real one and replaces only `put`,
+  such as a logging wrapper, still type-checks, but katha's own actions no longer go through it.
+  Replace `dispatch` as well.
 
 ### Deprecated
 
-- `put` on `StoreHandle`, `StoreContext` and `Store`. It still works, as an alias: `put` and
-  `dispatch` are the same function.
+- `put` on `StoreHandle`. It still works, as an alias: `put` and `dispatch` are the same function.
 
-To migrate, rename `store.put(…)`, `ctx.put(…)` and `ref.put(…)` to `dispatch`; the arguments and
-results do not change.
+To migrate, rename `put` to `dispatch` where you call it on a store ref or a `StoreHandle`. In a
+process, keep `yield* ctx.put(…)`: `put` on `StoreContext` and on the `Store` that `makeStore`
+returns is an Effect that finishes after the reducer has run, and is not deprecated.
 
 ## [0.5.0] - 2026-12-15
 
