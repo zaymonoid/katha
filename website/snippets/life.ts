@@ -9,8 +9,7 @@ import { type Board, type Cell, glider, nextBoard, setCell } from "./board";
 
 type State = { board: Board; playing: boolean; stepMs: number };
 type Action =
-  | { id: "life/play" }
-  | { id: "life/pause" }
+  | { id: "life/toggle" }
   | { id: "life/step" }
   | { id: "life/setCell"; data: Cell }
   | { id: "life/setStepMs"; data: number };
@@ -21,10 +20,8 @@ const initialState: State = { board: glider, playing: false, stepMs: 50 };
 
 const reduce: Reducer<State, Action> = (state, action) => {
   switch (action.id) {
-    case "life/play":
-      return { ...state, playing: true };
-    case "life/pause":
-      return { ...state, playing: false };
+    case "life/toggle":
+      return { ...state, playing: !state.playing };
     case "life/step":
       return { ...state, board: nextBoard(state.board) };
     case "life/setCell":
@@ -41,9 +38,9 @@ const reduce: Reducer<State, Action> = (state, action) => {
 // Usually defined once per store and imported by each feature, so that every handler is typed.
 export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
 
-const clock = takeLatest(["life/play", "life/pause"], (action, ctx) =>
+const clock = takeLatest(["life/toggle"], (_action, ctx, { playing }) =>
   Effect.gen(function* () {
-    if (action.id === "life/pause") return;
+    if (!playing) return;
     while (true) {
       const { stepMs } = yield* ctx.select();
       yield* Effect.sleep(stepMs);

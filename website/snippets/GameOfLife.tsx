@@ -13,7 +13,7 @@ export function GameOfLife() {
         style={{
           display: "grid",
           gridTemplateColumns: `repeat(${board[0].length}, 1fr)`,
-          maxWidth: "36rem",
+          maxWidth: "24rem",
         }}
       >
         {cellsOf(board).map(({ x, y, alive }) => (
@@ -35,7 +35,7 @@ export function GameOfLife() {
       <button
         type="button"
         aria-label={playing ? "Pause" : "Play"}
-        onClick={() => store.dispatch({ id: playing ? "life/pause" : "life/play" })}
+        onClick={() => store.dispatch({ id: "life/toggle" })}
       >
         <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
           <path d={playing ? "M3 2h4v12H3zM9 2h4v12H9z" : "M4 2l10 6-10 6z"} />
@@ -56,7 +56,7 @@ export function GameOfLife() {
             store.dispatch({ id: "life/setStepMs", data: event.target.valueAsNumber })
           }
         />{" "}
-        {stepMs} ms
+        <output>{stepMs} ms</output>
       </label>
     </section>
   );

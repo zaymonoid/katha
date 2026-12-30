@@ -4,18 +4,23 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  max-width: 36rem;
+  max-width: 24rem;
+  /* Quick taps draw cells. They must not zoom the page. */
+  touch-action: manipulation;
 }
 
 /* Takes the space of the board and the controls while the game loads. */
 .life-loading {
-  max-width: 36rem;
-  margin-bottom: 3.0625rem;
+  max-width: 24rem;
+  margin-bottom: 6rem;
   aspect-ratio: 24 / 16;
 }
 
+/* Each cell draws its right and bottom line, and the board draws the other two sides. */
 .life > section > div {
   flex-basis: 100%;
+  border: solid var(--color-fd-border);
+  border-width: 1px 0 0 1px;
 }
 
 .life button {
@@ -23,15 +28,11 @@
 }
 
 .life section > button {
-  padding: 0.4rem 0.9rem;
+  height: 2.75rem;
+  padding-inline: 1.1rem;
   border-radius: 0.375rem;
   box-shadow: inset 0 0 0 1px var(--color-fd-border);
   font-weight: 600;
-  line-height: 1.5rem;
-}
-
-.life svg {
-  height: 1.5rem;
 }
 
 .life section > button:first-of-type {
@@ -45,25 +46,30 @@
   color: var(--color-fd-primary);
 }
 
-.life [aria-pressed]:hover {
-  box-shadow: inset 0 0 0 2px var(--event);
+/* On a touch screen, the last cell tapped would keep the outline. */
+@media (hover: hover) {
+  .life [aria-pressed]:hover {
+    box-shadow: inset 0 0 0 2px var(--event);
+  }
 }
 
 .life label {
   display: flex;
+  flex-basis: 100%;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
 }
 
 .life input {
+  flex: 1;
+  min-width: 0;
+  height: 1.75rem;
   accent-color: var(--color-fd-primary);
 }
 
-/* The slider moves to a second line. */
-@media (max-width: 26rem) {
-  .life-loading {
-    margin-bottom: 5.5rem;
-  }
+.life output {
+  min-width: 3.25rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
