@@ -79,16 +79,16 @@ const reduce: Reducer<State, Action> = (state, action) => {
 // Usually defined once per store and imported by each feature, so that every handler is typed.
 export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
 
-const clock = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
+const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { playing, stepMs }) =>
   Effect.gen(function* () {
     if (!playing) return;
-    yield* ctx.put({ id: "life/step" }).pipe(Effect.repeat(Schedule.spaced(stepMs)));
+    yield* Effect.repeat(ctx.put({ id: "life/step" }), Schedule.spaced(stepMs));
   }),
 );
 
 const rootProcess: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
-    yield* clock(ctx);
+    yield* ticker(ctx);
     // start more processes here
   });
 
@@ -233,7 +233,7 @@ store.dispatch({ id: "life/toggle" });
 store.dispatch({ id: "life/setStepMs", data: 200 });
 ```
 
-`clock` repeats `life/step` on a schedule. When `life/toggle` or `life/setStepMs` arrives, `takeLatest` interrupts that schedule and runs the handler again with the new state, so there is no timer to clear and never a second clock. Drawing a cell needs no coordination: the store reduces one action at a time, and the next step includes the new cell.
+`ticker` repeats `life/step` on a schedule. When `life/toggle` or `life/setStepMs` arrives, `takeLatest` interrupts that schedule and runs the handler again with the new state, so there is no timer to clear and never a second schedule. Drawing a cell needs no coordination: the store reduces one action at a time, and the next step includes the new cell.
 
 ---
 
