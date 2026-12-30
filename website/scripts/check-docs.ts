@@ -44,7 +44,7 @@ const fragments = await read("content/*.mdx");
 for (const { file } of fragments) await import(pathToFileURL(file).href);
 
 const mdx = [...(await read("content/docs/**/*.mdx")), ...fragments];
-const code = await read("{app,components,content,lib,snippets}/**/*.{ts,tsx,mts}");
+const code = await read("{app,components,content,lib,snippets}/**/*.{ts,tsx,mts,css}");
 const files = new Map([...mdx, ...code].map(({ file, content }) => [file, content]));
 const declarations = await loadDeclarations();
 

@@ -10,6 +10,6 @@ export const story: Demo = {
     "The crow drinks.",
   ],
   burst: [],
-  lanes: [{ process: "toastProcess" }],
+  lanes: [{ process: "autoDismiss" }],
   duration: { label: "Toast stays", options: [2500], initial: 2500 },
 };

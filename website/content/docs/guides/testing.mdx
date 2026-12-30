@@ -17,12 +17,12 @@ export * from "@/snippets/toast";
 import { expect, test } from "vitest";
 import { initialToastState, type Toast, toastReducer } from "./toast.ts";
 
-const saved: Toast = { id: 1, message: "Saved", duration: 3000 };
+const saved: Toast = { id: 1, message: "Saved", durationMs: 3000 };
 
 test("toast/show adds a toast with the next id", () => {
   const state = toastReducer(initialToastState, {
     id: "toast/show",
-    data: { message: "Saved", duration: 3000 },
+    data: { message: "Saved", durationMs: 3000 },
   });
   expect(state).toEqual({ lastId: 1, toasts: [saved] });
 });
@@ -40,20 +40,20 @@ A reducer returns `undefined` for an [action](/docs/concepts/actions) that chang
 
 ## Processes and time
 
-This test runs the [toast process](/docs/tutorial#clear-each-toast-after-its-duration) from the tutorial. The second toast has a shorter duration, so the test also checks that each handler clears its own toast:
+This test runs the [toast process](/docs/tutorial#one-timer-for-each-toast) from the second step of the tutorial. The second toast has a shorter duration, so the test also checks that each handler clears its own toast:
 
-```ts twoslash title="toast-process.test.ts"
+```ts twoslash title="auto-dismiss.test.ts"
 // @filename: toast.ts
 export * from "@/snippets/toast";
-// @filename: toast-process.ts
-export { toastProcess } from "@/snippets/toast-process";
-// @filename: toast-process.test.ts
+// @filename: auto-dismiss.ts
+export { autoDismiss } from "@/snippets/auto-dismiss";
+// @filename: auto-dismiss.test.ts
 // ---cut---
 import { makeStore } from "@zaymonoid/katha";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
-import { toastProcess } from "./toast-process.ts";
+import { autoDismiss } from "./auto-dismiss.ts";
 import { initialToastState, toastReducer } from "./toast.ts";
 
 test("each toast is cleared after its duration", () =>
@@ -61,14 +61,14 @@ test("each toast is cleared after its duration", () =>
     const store = yield* makeStore({
       initialState: initialToastState,
       reduce: toastReducer,
-      process: toastProcess,
+      process: autoDismiss,
     });
 
     const messages = Effect.map(store.select(), ({ toasts }) => toasts.map((t) => t.message));
 
-    yield* store.put({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
+    yield* store.put({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } });
     yield* TestClock.adjust("1 second");
-    yield* store.put({ id: "toast/show", data: { message: "Copied", duration: 1000 } });
+    yield* store.put({ id: "toast/show", data: { message: "Copied", durationMs: 1000 } });
     expect(yield* messages).toEqual(["Saved", "Copied"]);
 
     yield* TestClock.adjust("1 second");
@@ -268,14 +268,14 @@ Components use a [store handle](/docs/concepts/store#store-handle). `dispatch` o
 ```ts twoslash title="handle.test.ts"
 // @filename: toast.ts
 export * from "@/snippets/toast";
-// @filename: toast-process.ts
-export { toastProcess } from "@/snippets/toast-process";
+// @filename: auto-dismiss.ts
+export { autoDismiss } from "@/snippets/auto-dismiss";
 // @filename: handle.test.ts
 // ---cut---
 import { createStoreRef, makeStore } from "@zaymonoid/katha";
 import { Effect } from "effect";
 import { expect, test, vi } from "vitest";
-import { toastProcess } from "./toast-process.ts";
+import { autoDismiss } from "./auto-dismiss.ts";
 import {
   initialToastState,
   type ToastAction,
@@ -286,13 +286,13 @@ import {
 test("an action dispatched before attach reaches the store", () =>
   Effect.gen(function* () {
     const { ref: store, attach } = createStoreRef<ToastState, ToastAction>(initialToastState);
-    store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
+    store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } });
 
     attach(
       yield* makeStore({
         initialState: initialToastState,
         reduce: toastReducer,
-        process: toastProcess,
+        process: autoDismiss,
       }),
     );
 

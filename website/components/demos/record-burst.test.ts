@@ -13,7 +13,7 @@ const run = async (demo: Demo, duration = 1200) => {
     endedAt,
   ]);
 };
-const work = (process: Exclude<Lane["process"], "debounce" | "toastProcess">): Demo => ({
+const work = (process: Exclude<Lane["process"], "debounce" | "autoDismiss">): Demo => ({
   ...base,
   action: "work/start",
   lanes: [{ process }],
@@ -60,8 +60,8 @@ test("debounce waits for quiet, and interrupts a running handler", async () => {
   ]);
 });
 
-test("toastProcess clears every toast after its duration", async () => {
-  const toasts: Demo = { ...base, action: "toast/show", lanes: [{ process: "toastProcess" }] };
+test("autoDismiss clears every toast after its duration", async () => {
+  const toasts: Demo = { ...base, action: "toast/show", lanes: [{ process: "autoDismiss" }] };
   expect(await run(toasts)).toEqual([
     ["finished", 0, 1200],
     ["finished", 250, 1450],

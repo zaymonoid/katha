@@ -4,7 +4,7 @@ import type { Reducer } from "@zaymonoid/katha";
 export type Toast = {
   readonly id: number;
   readonly message: string;
-  readonly duration: number;
+  readonly durationMs: number;
 };
 
 export type ToastAction =
@@ -22,7 +22,7 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
   switch (action.id) {
     case "toast/show": {
       const id = state.lastId + 1;
-      return { lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
+      return { ...state, lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
     }
     case "toast/clear":
       return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.data.id) };

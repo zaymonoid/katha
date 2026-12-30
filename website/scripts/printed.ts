@@ -4,16 +4,30 @@ export type PrintedFile = {
   /** The code block's title. */
   readonly title: string;
   readonly snippet: string;
+  /** Which block with this title, from 1, on a page that builds the file in steps. All by default. */
+  readonly block?: number;
+};
+
+/** The snippet directory that each block of the tutorial matches, in page order. */
+const tutorialSteps = {
+  "toast.ts": ["show", "hold", "hold"],
+  "store.ts": ["show", "clear", "hold"],
+  "combinators.ts": ["clear", "hold"],
+  "auto-dismiss.ts": ["clear", "every", "hold", "hold"],
+  "toast-list.tsx": ["show", "clear", "hold"],
+  "toast.css": ["clear"],
 };
 
 export const printedFiles: readonly PrintedFile[] = [
-  { page: "content/docs/tutorial.mdx", title: "toast.ts", snippet: "snippets/toast.ts" },
-  {
-    page: "content/docs/tutorial.mdx",
-    title: "toast-process.ts",
-    snippet: "snippets/toast-process.ts",
-  },
-  { page: "content/landing.mdx", title: "toast-process.ts", snippet: "snippets/toast-process.ts" },
+  ...Object.entries(tutorialSteps).flatMap(([title, steps]) =>
+    steps.map((step, index) => ({
+      page: "content/docs/tutorial.mdx",
+      title,
+      snippet: `snippets/tutorial/${step}/${title}`,
+      block: index + 1,
+    })),
+  ),
+  { page: "content/landing.mdx", title: "auto-dismiss.ts", snippet: "snippets/auto-dismiss.ts" },
   {
     page: "content/docs/guides/structuring-an-app.mdx",
     title: "features/toasts/toasts.ts",
@@ -101,12 +115,6 @@ export const printedFiles: readonly PrintedFile[] = [
     snippet: "snippets/GameOfLife.tsx",
   },
   { page: "content/docs/quick-start.mdx", title: "board.ts", snippet: "snippets/board.ts" },
-  { page: "content/docs/tutorial.mdx", title: "store.ts", snippet: "snippets/toast-store.ts" },
-  {
-    page: "content/docs/tutorial.mdx",
-    title: "toast-list.tsx",
-    snippet: "snippets/toast-list.tsx",
-  },
   { page: "content/docs/query/wiring.mdx", title: "state.ts", snippet: "snippets/wiring/state.ts" },
   { page: "content/docs/query/wiring.mdx", title: "store.ts", snippet: "snippets/wiring/store.ts" },
   {

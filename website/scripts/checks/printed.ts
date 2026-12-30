@@ -18,14 +18,15 @@ export const printedProblems = (
   printed: readonly PrintedFile[],
   read: (file: string) => string | undefined,
 ): readonly Problem[] =>
-  printed.flatMap(({ page, title, snippet }): readonly Problem[] => {
+  printed.flatMap(({ page, title, snippet, block: nth }): readonly Problem[] => {
     const content = read(page);
     const code = read(snippet);
     if (content === undefined || code === undefined) {
       const missing = content === undefined ? page : snippet;
       return [{ file: "scripts/printed.ts", message: `${missing} does not exist` }];
     }
-    const blocks = codeBlocks(content).filter((block) => block.title === title);
+    const titled = codeBlocks(content).filter((block) => block.title === title);
+    const blocks = nth === undefined ? titled : titled.slice(nth - 1, nth);
     if (blocks.length === 0) return [{ file: page, message: `no code block titled ${title}` }];
     return blocks
       .filter((block) => {

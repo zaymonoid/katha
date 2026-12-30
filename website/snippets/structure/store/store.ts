@@ -1,12 +1,12 @@
 import { createStoreRef, makeStore, type Process, type Store } from "@zaymonoid/katha";
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import { profileProcess } from "../features/profile/process.ts";
-import { toastProcess } from "../features/toasts/process.ts";
+import { autoDismiss } from "../features/toasts/process.ts";
 import { type AppAction, type AppState, initialState, reduce } from "./state.ts";
 
 const rootProcess: Process<AppState, AppAction> = (ctx) =>
   Effect.gen(function* () {
-    yield* toastProcess(ctx);
+    yield* autoDismiss(ctx);
     yield* profileProcess(ctx);
   }).pipe(Effect.tapCause((cause) => Effect.logError("Root process failed", cause)));
 

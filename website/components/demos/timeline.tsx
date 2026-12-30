@@ -101,7 +101,7 @@ type Props = {
 
 /** Dispatch actions to a katha store, and see what each process does with them. */
 export function Timeline({ demo, examples, names, variant }: Props) {
-  const { action, data, burst, lanes, beside } = demo;
+  const { action, burst, lanes } = demo;
   const { label, options, initial } = demo.duration;
   const [duration, setDuration] = useState(initial);
   /** Null until the first dispatch, while the example is shown. */
@@ -225,15 +225,6 @@ export function Timeline({ demo, examples, names, variant }: Props) {
             <LaneLines demo={demo} lane={lane} lines={views[index]} />
           </div>
         ))}
-        {beside === "toasts" && (
-          <ul className="demo-toasts" aria-label="Toasts">
-            {views[0]
-              .filter((line) => line.status === "running")
-              .map(({ n }) => (
-                <li key={n}>{data[n % data.length]}</li>
-              ))}
-          </ul>
-        )}
       </div>
       <div className="demo-controls">
         {button(
@@ -295,7 +286,7 @@ function LaneLines({
         .map(({ n, at, startedAt, endedAt, status }) => {
           const end = endedAt === null ? "var(--now)" : endedAt / 1000;
           // The end of a toast's handler is an action too.
-          const clears = lane.process === "toastProcess" && status === "finished";
+          const clears = lane.process === "autoDismiss" && status === "finished";
           return (
             <li
               key={n}

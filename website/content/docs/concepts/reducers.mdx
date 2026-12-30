@@ -6,7 +6,7 @@ description: "A reducer is a pure function that computes the next state from the
 ```ts twoslash
 import type { Reducer } from "@zaymonoid/katha";
 
-type Toast = { readonly id: number; readonly message: string; readonly duration: number };
+type Toast = { readonly id: number; readonly message: string; readonly durationMs: number };
 
 type ToastAction =
   | { readonly id: "toast/show"; readonly data: Omit<Toast, "id"> }

@@ -140,7 +140,7 @@ const notifySaved = takeEvery(
   (action, ctx) => {
     if (action.data.name !== updateUser.name) return Effect.void;
     const message = action.id === MutationActionId.success ? "Saved" : action.data.error;
-    return ctx.put({ id: "toast/show", data: { message, duration: 3000 } });
+    return ctx.put({ id: "toast/show", data: { message, durationMs: 3000 } });
   },
 );
 ```

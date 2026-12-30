@@ -10,14 +10,13 @@ export type Demo = {
     readonly options: readonly number[];
     readonly initial: number;
   };
-  readonly beside?: "toasts";
 } & (
   | {
       /** The id of the action that a visitor dispatches. */
       readonly action: string;
       readonly lanes: readonly CombinatorLane[];
     }
-  // toastProcess handles only this action.
+  // autoDismiss handles only this action.
   | { readonly action: "toast/show"; readonly lanes: readonly Lane[] }
 );
 
@@ -27,7 +26,7 @@ type CombinatorLane = { readonly page?: string } & (
   | { readonly process: "debounce"; readonly wait: number }
 );
 
-export type Lane = CombinatorLane | { readonly page?: string; readonly process: "toastProcess" };
+export type Lane = CombinatorLane | { readonly page?: string; readonly process: "autoDismiss" };
 
 export const handlerTakes: Demo["duration"] = {
   label: "Handler takes",

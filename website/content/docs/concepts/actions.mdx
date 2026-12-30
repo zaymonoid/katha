@@ -34,7 +34,7 @@ User interface code **dispatches** an action through the [store handle](/docs/co
 ```ts twoslash
 import { store } from "@/snippets/app";
 // ---cut---
-store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } });
+store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } });
 ```
 
 A [process](/docs/concepts/processes) **puts** an action through its [store context](/docs/concepts/store-context): `yield* ctx.put(action)`.

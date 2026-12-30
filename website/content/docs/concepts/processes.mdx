@@ -15,9 +15,9 @@ type ToastAction =
 
 const { takeEvery } = combinators<ToastState, ToastAction>();
 
-const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
+const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
-    yield* Effect.sleep(action.data.duration);
+    yield* Effect.sleep(action.data.durationMs);
     yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
   }),
 );

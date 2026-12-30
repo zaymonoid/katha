@@ -219,38 +219,6 @@
   outline-offset: 2px;
 }
 
-/* Toasts, newest last. When the list is full, the oldest are cut off. */
-.demo-toasts {
-  display: flex;
-  overflow: hidden;
-  gap: 0.375rem;
-  height: 2.25rem;
-  margin-top: 1rem;
-}
-
-.demo-toasts li {
-  flex: none;
-  padding: 0.3rem 0.75rem;
-  border-radius: 0.375rem;
-  background: var(--color-fd-accent);
-  font-size: 0.9375rem;
-}
-
-@media (min-width: 44rem) {
-  .demo-chart:has(.demo-toasts) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 12rem;
-    align-items: end;
-    gap: 1rem;
-  }
-
-  .demo-toasts {
-    flex-direction: column;
-    justify-content: flex-end;
-    height: 8.25rem;
-  }
-}
-
 /* The landing page: the bar continues the letters' own, so its offset and thickness are in ems. */
 .story .demo-chart {
   --span: 9;

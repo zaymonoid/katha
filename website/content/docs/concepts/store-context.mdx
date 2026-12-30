@@ -42,7 +42,10 @@ An [interrupted](/docs/concepts/take-latest#interruption-and-finalizers) `ctx.pu
 
 ## State at the time of the action
 
-In a handler, the state that `ctx.select` returns can already include later actions. The handler's third argument is the state that its own action produced:
+A handler can run for a long time, and the store keeps reducing other actions meanwhile. A handler can therefore read two states:
+
+- The `state` parameter is the state right after the handler's own action. Use `state` for facts about that action, such as the id that the reducer gave a new item.
+- `ctx.select()` returns the state now. Use `ctx.select()` after a wait, when the handler needs the newest values.
 
 ```ts twoslash
 import type { Action, State } from "@/snippets/search";

@@ -6,6 +6,7 @@ import { DevtoolsDemo } from "@/components/demos/devtools";
 import { OptimisticDemo } from "@/components/demos/jug";
 import { LifeDemo } from "@/components/demos/life";
 import { RecordedTimeline } from "@/components/demos/recorded-timeline";
+import { ToastDemo } from "@/components/demos/toasts";
 import { QueryDiagram } from "@/components/diagrams/query-diagram";
 import { StoreDiagram } from "@/components/diagrams/store-diagram";
 import { DocsLink } from "@/components/docs-link";
@@ -64,6 +65,7 @@ export function getMDXComponents(from: Page) {
     StoreDiagram,
     Tab,
     Tabs,
+    ToastDemo,
     Timeline: onPage(RecordedTimeline, from),
   } satisfies MDXComponents;
 }

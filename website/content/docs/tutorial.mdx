@@ -1,11 +1,13 @@
 ---
 title: "Tutorial"
-description: "Build a toast system, which shows short messages and removes them after a few seconds, and render it in React or Lit."
+description: "Build toast notifications that clear themselves after a few seconds, and stay while the pointer is over them."
 ---
 
-import { toasts } from "./tutorial.demo";
+import { timers } from "./tutorial.demo";
 
-<Timeline demo={toasts} />
+<ToastDemo step="hold" />
+
+Press Save a few times, then move the pointer over a toast.
 
 ## Create a project
 
@@ -23,34 +25,26 @@ cd toasts
 npm install @zaymonoid/katha effect@^4
 ```
 
-You will create four files in `src`: `toast.ts`, `toast-process.ts`, `store.ts` and a component. The imports end in `.ts`, which the Vite templates allow. In another project, remove the extension if your TypeScript configuration does not allow the extension.
+The files go in `src`. Their imports end in `.ts`, which the Vite templates allow. In another project, remove the extension if your TypeScript configuration does not allow the extension.
 
-## Describe a toast
+## Show a toast
 
-Start with the data. An [action](/docs/concepts/actions) is an object that describes an event or a request, and the `id` says which one. This application needs two actions: one shows a toast, and one clears a toast.
+### State, actions and reducer
+
+An [action](/docs/concepts/actions) is an object that describes an event or a request, and the `id` says which one. A [reducer](/docs/concepts/reducers) is a pure function from the current state and an action to the next state.
 
 ```ts twoslash title="toast.ts"
+import type { Reducer } from "@zaymonoid/katha";
+
 export type Toast = {
   readonly id: number;
   readonly message: string;
-  readonly duration: number;
+  readonly durationMs: number;
 };
 
 export type ToastAction =
   | { readonly id: "toast/show"; readonly data: Omit<Toast, "id"> }
   | { readonly id: "toast/clear"; readonly data: { readonly id: number } };
-```
-
-`duration` is the time on screen, in milliseconds. The data of `toast/show` has no toast id, because the [reducer](/docs/concepts/reducers) in the next step numbers the toasts.
-
-## Compute the next state
-
-A reducer is a pure function from the current state and an action to the next state. Add the state and its reducer to the same file:
-
-```ts twoslash title="toast.ts"
-import type { Toast, ToastAction } from "@/snippets/toast";
-// ---cut---
-import type { Reducer } from "@zaymonoid/katha";
 
 export interface ToastState {
   readonly lastId: number;
@@ -63,7 +57,7 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
   switch (action.id) {
     case "toast/show": {
       const id = state.lastId + 1;
-      return { lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
+      return { ...state, lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
     }
     case "toast/clear":
       return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.data.id) };
@@ -73,60 +67,20 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
 };
 ```
 
-`lastId` counts the toasts shown so far, so every toast has a different id. `undefined` tells the [store](/docs/concepts/store) to keep the current state.
+`durationMs` is the time on screen. The data of `toast/show` has no toast id, because the reducer numbers the toasts: `lastId` counts the toasts shown so far. `undefined` tells the store to keep the current state.
 
-## Clear each toast after its duration
-
-A reducer cannot wait, because a reducer is pure. The timer goes in a [process](/docs/concepts/processes), a long-running Effect that waits for actions and performs side effects. Create a second file:
-
-```ts twoslash title="toast-process.ts"
-// @filename: toast.ts
-export * from "@/snippets/toast";
-// @filename: toast-process.ts
-// ---cut---
-import { combinators } from "@zaymonoid/katha";
-import { Effect } from "effect";
-import type { ToastAction, ToastState } from "./toast.ts";
-
-const { takeEvery } = combinators<ToastState, ToastAction>();
-
-export const toastProcess = takeEvery(["toast/show"], (action, ctx, state) =>
-  Effect.gen(function* () {
-    yield* Effect.sleep(action.data.duration);
-    yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
-  }),
-);
-```
-
-[`takeEvery`](/docs/concepts/take-every) builds a process that runs the handler for each `toast/show` action. The handlers run at the same time, so every toast has a separate timer. [`combinators`](/docs/concepts/combinators#binding-the-types) gives `takeEvery` the types of your state and actions.
-
-The handler has three arguments:
-
-- `action` is the `toast/show` action.
-- `ctx` is the [store context](/docs/concepts/store-context). `ctx.put` sends an action to the store, and `yield*` runs the put.
-- `state` is the state that this `toast/show` action produced, so `state.lastId` is the id of the toast that the action added.
-
-<Callout type="warn" title="Read the id from the third argument">
-`ctx.select()` returns the current state. After the sleep, the current state can include newer toasts, and its `lastId` is then the id of another toast. See [State at the time of the action](/docs/concepts/store-context#state-at-the-time-of-the-action).
-</Callout>
-
-## Create the store
-
-`makeStore` combines the initial state, the reducer and the process into a store. `makeStore` returns an Effect, so something must run it. The `ToastStore` class names the store as an Effect [service](/docs/guides/services). `ToastStoreLive` is a layer, Effect's description of how to build a service. A `ManagedRuntime` builds the layer and keeps the store running:
+### The store
 
 ```ts twoslash title="store.ts"
 // @filename: toast.ts
-export * from "@/snippets/toast";
-// @filename: toast-process.ts
-export * from "@/snippets/toast-process";
+export * from "@/snippets/tutorial/show/toast";
 // @filename: store.ts
 // ---cut---
-import { createStoreRef, makeStore } from "@zaymonoid/katha";
 import type { Store } from "@zaymonoid/katha";
-import { Context, Layer, ManagedRuntime } from "effect";
-import { toastProcess } from "./toast-process.ts";
-import { initialToastState, toastReducer } from "./toast.ts";
+import { createStoreRef, makeStore } from "@zaymonoid/katha";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import type { ToastAction, ToastState } from "./toast.ts";
+import { initialToastState, toastReducer } from "./toast.ts";
 
 class ToastStore extends Context.Service<ToastStore, Store<ToastState, ToastAction>>()(
   "ToastStore",
@@ -137,7 +91,7 @@ const ToastStoreLive = Layer.effect(
   makeStore({
     initialState: initialToastState,
     reduce: toastReducer,
-    process: toastProcess,
+    process: () => Effect.void, // no processes yet
   }),
 );
 
@@ -151,18 +105,23 @@ runtime
   .catch((error) => console.error("Store failed to start", error));
 ```
 
-The store starts asynchronously. `store` is a [store ref](/docs/concepts/store-ref), which components can import immediately. The ref buffers actions dispatched before the store has started, and `attach` connects the ref to the store.
+Four parts turn the reducer into something a component can import:
 
-## Render the toasts
+- **`makeStore`** returns an Effect that creates the [store](/docs/concepts/store). Nothing happens until something runs that Effect.
+- **`ToastStore`** is an Effect [service](/docs/guides/services), a name that other Effects can use to ask for the store. **`ToastStoreLive`** is a layer, which says how to build the service.
+- **`runtime`** builds the layer and keeps the store running.
+- **`store`** is a [store ref](/docs/concepts/store-ref). The store starts asynchronously, and components can import the ref before then. The ref buffers their actions until `attach` connects the store.
 
-The [React](/docs/ui/react) and [Lit](/docs/ui/lit) integrations select a value from the state, and render the component again when the value changes. The button dispatches `toast/show`:
+### The component
+
+The [React](/docs/ui/react) and [Lit](/docs/ui/lit) integrations select a value from the state, and render the component again when the value changes.
 
 <IntegrationTabs>
 <ReactExample>
 
 ```tsx twoslash title="toast-list.tsx"
 // @filename: store.ts
-export * from "@/snippets/toast-store";
+export * from "@/snippets/tutorial/show/store";
 // @filename: toast-list.tsx
 // ---cut---
 import { useSelector } from "@zaymonoid/katha/react";
@@ -176,14 +135,23 @@ export function ToastList() {
       <button
         type="button"
         onClick={() =>
-          store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } })
+          store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } })
         }
       >
         Save
       </button>
       <div role="log">
         {toasts.map((toast) => (
-          <p key={toast.id}>{toast.message}</p>
+          <p key={toast.id}>
+            {toast.message} #{toast.id}{" "}
+            <button
+              type="button"
+              aria-label={`Close toast ${toast.id}`}
+              onClick={() => store.dispatch({ id: "toast/clear", data: { id: toast.id } })}
+            >
+              ×
+            </button>
+          </p>
         ))}
       </div>
     </>
@@ -195,7 +163,7 @@ Replace the contents of `src/main.tsx` to render the component:
 
 ```tsx twoslash title="main.tsx"
 // @filename: toast-list.tsx
-export * from "@/snippets/toast-list";
+export * from "@/snippets/tutorial/show/toast-list";
 // @filename: main.tsx
 // ---cut---
 import { createRoot } from "react-dom/client";
@@ -210,7 +178,7 @@ if (root) createRoot(root).render(<ToastList />);
 
 ```ts twoslash title="toast-list.ts"
 // @filename: store.ts
-export * from "@/snippets/toast-store";
+export * from "@/snippets/tutorial/show/store";
 // @filename: toast-list.ts
 // ---cut---
 import { fromStore } from "@zaymonoid/katha/lit";
@@ -224,12 +192,24 @@ export class ToastList extends LitElement {
     return html`
       <button
         @click=${() =>
-          store.dispatch({ id: "toast/show", data: { message: "Saved", duration: 3000 } })}
+          store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } })}
       >
         Save
       </button>
       <div role="log">
-        ${this.toasts.value.map((toast) => html`<p>${toast.message}</p>`)}
+        ${this.toasts.value.map(
+          (toast) => html`
+            <p>
+              ${toast.message} #${toast.id}
+              <button
+                aria-label="Close toast ${toast.id}"
+                @click=${() => store.dispatch({ id: "toast/clear", data: { id: toast.id } })}
+              >
+                ×
+              </button>
+            </p>
+          `,
+        )}
       </div>
     `;
   }
@@ -248,12 +228,661 @@ Replace the contents of `<body>` in `index.html` to load the component and add i
 </LitExample>
 </IntegrationTabs>
 
-Run `npm run dev`, open the address that Vite prints, and press Save. A toast appears, and disappears after three seconds. Press Save several times: each toast disappears three seconds after its own click.
-
 `role="log"` makes screen readers announce new toasts.
+
+Run `npm run dev`, open the address that Vite prints, and press Save a few times:
+
+<ToastDemo step="show" />
+
+The toasts work, and they pile up. What if nobody closes them?
+
+## Clear each toast after a few seconds
+
+A toast should clear itself when its `durationMs` is over. A reducer is pure, so it cannot wait. Timers go in a [process](/docs/concepts/processes), a long-running Effect that waits for actions and performs side effects.
+
+[Combinators](/docs/concepts/combinators) build processes. Create them once for the store, so that every handler has the types of your state and actions:
+
+```ts twoslash title="combinators.ts"
+// @filename: toast.ts
+export * from "@/snippets/tutorial/clear/toast";
+// @filename: combinators.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import type { ToastAction, ToastState } from "./toast.ts";
+
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<
+  ToastState,
+  ToastAction
+>();
+```
+
+Each combinator runs a handler when an action arrives. They differ in what happens when the next action arrives before the handler ends. Start with `takeLatest`:
+
+```ts twoslash title="auto-dismiss.ts"
+// @filename: toast.ts
+export * from "@/snippets/tutorial/clear/toast";
+// @filename: combinators.ts
+import { combinators } from "@zaymonoid/katha";
+import type { ToastAction, ToastState } from "./toast.ts";
+
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<
+  ToastState,
+  ToastAction
+>();
+// @filename: auto-dismiss.ts
+// ---cut---
+import { Effect } from "effect";
+import { takeLatest } from "./combinators.ts";
+
+export const autoDismiss = takeLatest(["toast/show"], (action, ctx, state) =>
+  Effect.gen(function* () {
+    yield* Effect.sleep(action.data.durationMs);
+    yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
+  }),
+);
+```
+
+The handler has three arguments:
+
+- `action` is the `toast/show` action.
+- `ctx` is the [store context](/docs/concepts/store-context). `ctx.put` sends an action to the store, and `yield*` runs the put.
+- `state` is the state right after this `toast/show`. It does not change while the handler sleeps, so `state.lastId` is still the id of this toast after newer toasts arrive.
+
+In `store.ts`, import the process and pass it to `makeStore`. Remove the import of `Effect`, which `store.ts` no longer uses.
+
+```ts twoslash title="store.ts" {1,8}
+// @filename: toast.ts
+export * from "@/snippets/tutorial/clear/toast";
+// @filename: auto-dismiss.ts
+export * from "@/snippets/tutorial/clear/auto-dismiss";
+// @filename: store.ts
+// ---cut---
+import { autoDismiss } from "./auto-dismiss.ts";
+// ---cut-start---
+import { createStoreRef, makeStore } from "@zaymonoid/katha";
+import type { Store } from "@zaymonoid/katha";
+import { Context, Layer } from "effect";
+import { initialToastState, toastReducer } from "./toast.ts";
+import type { ToastAction, ToastState } from "./toast.ts";
+class ToastStore extends Context.Service<ToastStore, Store<ToastState, ToastAction>>()(
+  "ToastStore",
+) {}
+// ---cut-end---
+
+const ToastStoreLive = Layer.effect(
+  ToastStore,
+  makeStore({
+    initialState: initialToastState,
+    reduce: toastReducer,
+    process: autoDismiss,
+  }),
+);
+```
+
+Show the time left as a bar at the bottom of each toast:
+
+<IntegrationTabs>
+<ReactExample>
+
+```css title="toast.css"
+.timer {
+  display: block;
+  height: 3px;
+  background: currentColor;
+  transform-origin: left;
+}
+
+@keyframes run-out {
+  to {
+    transform: scaleX(0);
+  }
+}
+```
+
+```tsx twoslash title="toast-list.tsx" {3,29-32}
+// @filename: css.d.ts
+declare module "*.css";
+// @filename: store.ts
+export * from "@/snippets/tutorial/clear/store";
+// @filename: toast-list.tsx
+// ---cut---
+import { useSelector } from "@zaymonoid/katha/react";
+import { store } from "./store.ts";
+import "./toast.css";
+
+export function ToastList() {
+  const toasts = useSelector(store, (state) => state.toasts);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } })
+        }
+      >
+        Save
+      </button>
+      <div role="log">
+        {toasts.map((toast) => (
+          <p key={toast.id}>
+            {toast.message} #{toast.id}{" "}
+            <button
+              type="button"
+              aria-label={`Close toast ${toast.id}`}
+              onClick={() => store.dispatch({ id: "toast/clear", data: { id: toast.id } })}
+            >
+              ×
+            </button>
+            <span
+              className="timer"
+              style={{ animation: `${toast.durationMs}ms linear forwards run-out` }}
+            />
+          </p>
+        ))}
+      </div>
+    </>
+  );
+}
+```
+
+</ReactExample>
+<LitExample>
+
+```ts twoslash title="toast-list.ts" {2,6-20,42-45}
+// @filename: store.ts
+export * from "@/snippets/tutorial/clear/store";
+// @filename: toast-list.ts
+// ---cut---
+import { fromStore } from "@zaymonoid/katha/lit";
+import { css, html, LitElement } from "lit";
+import { store } from "./store.ts";
+
+export class ToastList extends LitElement {
+  static styles = css`
+    .timer {
+      display: block;
+      height: 3px;
+      background: currentColor;
+      transform-origin: left;
+    }
+
+    @keyframes run-out {
+      to {
+        transform: scaleX(0);
+      }
+    }
+  `;
+
+  private toasts = fromStore(this, store, (state) => state.toasts);
+
+  render() {
+    return html`
+      <button
+        @click=${() =>
+          store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } })}
+      >
+        Save
+      </button>
+      <div role="log">
+        ${this.toasts.value.map(
+          (toast) => html`
+            <p>
+              ${toast.message} #${toast.id}
+              <button
+                aria-label="Close toast ${toast.id}"
+                @click=${() => store.dispatch({ id: "toast/clear", data: { id: toast.id } })}
+              >
+                ×
+              </button>
+              <span
+                class="timer"
+                style="animation: ${toast.durationMs}ms linear forwards run-out"
+              ></span>
+            </p>
+          `,
+        )}
+      </div>
+    `;
+  }
+}
+
+customElements.define("toast-list", ToastList);
+```
+
+</LitExample>
+</IntegrationTabs>
+
+Press Save once, and the toast clears when the bar runs out:
+
+<ToastDemo step="clear" />
+
+The timer sits beside the code you already had.
+
+But what if someone saves twice in three seconds? Press Save twice quickly. Both bars run out, and the first toast stays.
+
+## One timer for each toast
+
+`takeLatest` interrupts the handler that is still running when a new action arrives, so the second toast stopped the first toast's timer. [`takeEvery`](/docs/concepts/take-every) lets every handler finish:
+
+<Timeline demo={timers} />
+
+Toasts need `takeEvery`:
+
+```ts twoslash title="auto-dismiss.ts" {2,4}
+// @filename: toast.ts
+export * from "@/snippets/tutorial/every/toast";
+// @filename: combinators.ts
+import { combinators } from "@zaymonoid/katha";
+import type { ToastAction, ToastState } from "./toast.ts";
+
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<
+  ToastState,
+  ToastAction
+>();
+// @filename: auto-dismiss.ts
+// ---cut---
+import { Effect } from "effect";
+import { takeEvery } from "./combinators.ts";
+
+export const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
+  Effect.gen(function* () {
+    yield* Effect.sleep(action.data.durationMs);
+    yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
+  }),
+);
+```
+
+Press Save as quickly as you like:
+
+<ToastDemo step="every" />
+
+What if someone closes a toast before the timer ends? Nothing needs to change. The timer still ends and puts `toast/clear`, and the reducer finds no toast with that id.
+
+But what if someone is still reading when the bar runs out?
+
+## Wait while someone is reading
+
+A toast should pause while the pointer is over it, and the other toasts should carry on. When the pointer leaves, the toast's timer continues from where it stopped.
+
+Add an action for each event, and record which toasts are held:
+
+```ts twoslash title="toast.ts" {7,11-14,27-31,35-44}
+import type { Reducer } from "@zaymonoid/katha";
+
+export type Toast = {
+  readonly id: number;
+  readonly message: string;
+  readonly durationMs: number;
+  readonly held: boolean;
+};
+
+export type ToastAction =
+  | { readonly id: "toast/show"; readonly data: Omit<Toast, "id" | "held"> }
+  | { readonly id: "toast/clear"; readonly data: { readonly id: number } }
+  | { readonly id: "toast/hold"; readonly data: { readonly id: number } }
+  | { readonly id: "toast/release"; readonly data: { readonly id: number } };
+
+export interface ToastState {
+  readonly lastId: number;
+  readonly toasts: readonly Toast[];
+}
+
+export const initialToastState: ToastState = { lastId: 0, toasts: [] };
+
+export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
+  switch (action.id) {
+    case "toast/show": {
+      const id = state.lastId + 1;
+      return {
+        ...state,
+        lastId: id,
+        toasts: [...state.toasts, { ...action.data, id, held: false }],
+      };
+    }
+    case "toast/clear":
+      return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.data.id) };
+    case "toast/hold":
+    case "toast/release": {
+      const held = action.id === "toast/hold";
+      return {
+        ...state,
+        toasts: state.toasts.map((toast) =>
+          toast.id === action.data.id ? { ...toast, held } : toast,
+        ),
+      };
+    }
+    default:
+      return undefined;
+  }
+};
+```
+
+Each toast reports the pointer, and its bar pauses while the toast is held:
+
+<IntegrationTabs>
+<ReactExample>
+
+```tsx twoslash title="toast-list.tsx" {20-24,35-37}
+// @filename: css.d.ts
+declare module "*.css";
+// @filename: store.ts
+export * from "@/snippets/tutorial/hold/store";
+// @filename: toast-list.tsx
+// ---cut---
+import { useSelector } from "@zaymonoid/katha/react";
+import { store } from "./store.ts";
+import "./toast.css";
+
+export function ToastList() {
+  const toasts = useSelector(store, (state) => state.toasts);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } })
+        }
+      >
+        Save
+      </button>
+      <div role="log">
+        {toasts.map((toast) => (
+          <p
+            key={toast.id}
+            onPointerEnter={() => store.dispatch({ id: "toast/hold", data: { id: toast.id } })}
+            onPointerLeave={() => store.dispatch({ id: "toast/release", data: { id: toast.id } })}
+          >
+            {toast.message} #{toast.id}{" "}
+            <button
+              type="button"
+              aria-label={`Close toast ${toast.id}`}
+              onClick={() => store.dispatch({ id: "toast/clear", data: { id: toast.id } })}
+            >
+              ×
+            </button>
+            <span
+              className="timer"
+              style={{
+                animation: `${toast.durationMs}ms linear forwards run-out ${toast.held ? "paused" : "running"}`,
+              }}
+            />
+          </p>
+        ))}
+      </div>
+    </>
+  );
+}
+```
+
+</ReactExample>
+<LitExample>
+
+```ts twoslash title="toast-list.ts" {34-37,47}
+// @filename: store.ts
+export * from "@/snippets/tutorial/hold/store";
+// @filename: toast-list.ts
+// ---cut---
+import { fromStore } from "@zaymonoid/katha/lit";
+import { css, html, LitElement } from "lit";
+import { store } from "./store.ts";
+
+export class ToastList extends LitElement {
+  static styles = css`
+    .timer {
+      display: block;
+      height: 3px;
+      background: currentColor;
+      transform-origin: left;
+    }
+
+    @keyframes run-out {
+      to {
+        transform: scaleX(0);
+      }
+    }
+  `;
+
+  private toasts = fromStore(this, store, (state) => state.toasts);
+
+  render() {
+    return html`
+      <button
+        @click=${() =>
+          store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } })}
+      >
+        Save
+      </button>
+      <div role="log">
+        ${this.toasts.value.map(
+          (toast) => html`
+            <p
+              @pointerenter=${() => store.dispatch({ id: "toast/hold", data: { id: toast.id } })}
+              @pointerleave=${() => store.dispatch({ id: "toast/release", data: { id: toast.id } })}
+            >
+              ${toast.message} #${toast.id}
+              <button
+                aria-label="Close toast ${toast.id}"
+                @click=${() => store.dispatch({ id: "toast/clear", data: { id: toast.id } })}
+              >
+                ×
+              </button>
+              <span
+                class="timer"
+                style="animation: ${toast.durationMs}ms linear forwards run-out ${toast.held ? "paused" : "running"}"
+              ></span>
+            </p>
+          `,
+        )}
+      </div>
+    `;
+  }
+}
+
+customElements.define("toast-list", ToastList);
+```
+
+</LitExample>
+</IntegrationTabs>
+
+One long sleep cannot pause. Count down in short steps instead, and skip the steps while the toast is held:
+
+```ts twoslash title="auto-dismiss.ts" {4-5,8-19}
+// @filename: toast.ts
+export * from "@/snippets/tutorial/hold/toast";
+// @filename: combinators.ts
+export * from "@/snippets/tutorial/hold/combinators";
+// @filename: auto-dismiss.ts
+// ---cut---
+import { Effect } from "effect";
+import { takeEvery } from "./combinators.ts";
+
+const stepMs = 50;
+
+export const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
+  Effect.gen(function* () {
+    const id = state.lastId; // the toast that this action added
+    let leftMs = action.data.durationMs;
+
+    while (leftMs > 0) {
+      yield* Effect.sleep(stepMs);
+      const { toasts } = yield* ctx.select();
+      const toast = toasts.find((toast) => toast.id === id);
+      if (!toast) return; // closed
+      if (!toast.held) leftMs -= stepMs;
+    }
+
+    yield* ctx.put({ id: "toast/clear", data: { id } });
+  }),
+);
+```
+
+`state` is from the start of the timer, so it cannot say whether the toast is held now. [`ctx.select()`](/docs/concepts/store-context#state-at-the-time-of-the-action) returns the current state at every step. If someone closed the toast, the handler ends.
+
+Press Save a few times, then move the pointer over one toast:
+
+<ToastDemo step="hold" />
+
+## Features compose
+
+Look back at how the toasts grew. Each new requirement was mostly new code beside the old code, and what already worked kept working.
+
+This is what katha gives you. Components say what happened, reducers decide the next state, and processes decide what happens over time. These parts meet only through actions, so they compose: you can add a behavior without taking apart the ones you have.
+
+A whole app grows the same way. See [Structuring an app](/docs/guides/structuring-an-app).
+
+## All the files
+
+<Tabs items={["toast.ts", "combinators.ts", "auto-dismiss.ts", "store.ts"]}>
+<Tab>
+
+```ts twoslash title="toast.ts"
+import type { Reducer } from "@zaymonoid/katha";
+
+export type Toast = {
+  readonly id: number;
+  readonly message: string;
+  readonly durationMs: number;
+  readonly held: boolean;
+};
+
+export type ToastAction =
+  | { readonly id: "toast/show"; readonly data: Omit<Toast, "id" | "held"> }
+  | { readonly id: "toast/clear"; readonly data: { readonly id: number } }
+  | { readonly id: "toast/hold"; readonly data: { readonly id: number } }
+  | { readonly id: "toast/release"; readonly data: { readonly id: number } };
+
+export interface ToastState {
+  readonly lastId: number;
+  readonly toasts: readonly Toast[];
+}
+
+export const initialToastState: ToastState = { lastId: 0, toasts: [] };
+
+export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
+  switch (action.id) {
+    case "toast/show": {
+      const id = state.lastId + 1;
+      return {
+        ...state,
+        lastId: id,
+        toasts: [...state.toasts, { ...action.data, id, held: false }],
+      };
+    }
+    case "toast/clear":
+      return { ...state, toasts: state.toasts.filter((toast) => toast.id !== action.data.id) };
+    case "toast/hold":
+    case "toast/release": {
+      const held = action.id === "toast/hold";
+      return {
+        ...state,
+        toasts: state.toasts.map((toast) =>
+          toast.id === action.data.id ? { ...toast, held } : toast,
+        ),
+      };
+    }
+    default:
+      return undefined;
+  }
+};
+```
+
+</Tab>
+<Tab>
+
+```ts twoslash title="combinators.ts"
+// @filename: toast.ts
+export * from "@/snippets/tutorial/hold/toast";
+// @filename: combinators.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import type { ToastAction, ToastState } from "./toast.ts";
+
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<
+  ToastState,
+  ToastAction
+>();
+```
+
+</Tab>
+<Tab>
+
+```ts twoslash title="auto-dismiss.ts"
+// @filename: toast.ts
+export * from "@/snippets/tutorial/hold/toast";
+// @filename: combinators.ts
+export * from "@/snippets/tutorial/hold/combinators";
+// @filename: auto-dismiss.ts
+// ---cut---
+import { Effect } from "effect";
+import { takeEvery } from "./combinators.ts";
+
+const stepMs = 50;
+
+export const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
+  Effect.gen(function* () {
+    const id = state.lastId; // the toast that this action added
+    let leftMs = action.data.durationMs;
+
+    while (leftMs > 0) {
+      yield* Effect.sleep(stepMs);
+      const { toasts } = yield* ctx.select();
+      const toast = toasts.find((toast) => toast.id === id);
+      if (!toast) return; // closed
+      if (!toast.held) leftMs -= stepMs;
+    }
+
+    yield* ctx.put({ id: "toast/clear", data: { id } });
+  }),
+);
+```
+
+</Tab>
+<Tab>
+
+```ts twoslash title="store.ts"
+// @filename: toast.ts
+export * from "@/snippets/tutorial/hold/toast";
+// @filename: auto-dismiss.ts
+export * from "@/snippets/tutorial/hold/auto-dismiss";
+// @filename: store.ts
+// ---cut---
+import type { Store } from "@zaymonoid/katha";
+import { createStoreRef, makeStore } from "@zaymonoid/katha";
+import { Context, Layer, ManagedRuntime } from "effect";
+import { autoDismiss } from "./auto-dismiss.ts";
+import type { ToastAction, ToastState } from "./toast.ts";
+import { initialToastState, toastReducer } from "./toast.ts";
+
+class ToastStore extends Context.Service<ToastStore, Store<ToastState, ToastAction>>()(
+  "ToastStore",
+) {}
+
+const ToastStoreLive = Layer.effect(
+  ToastStore,
+  makeStore({
+    initialState: initialToastState,
+    reduce: toastReducer,
+    process: autoDismiss,
+  }),
+);
+
+export const { ref: store, attach } = createStoreRef<ToastState, ToastAction>(initialToastState);
+
+const runtime = ManagedRuntime.make(ToastStoreLive);
+
+runtime
+  .runPromise(ToastStore)
+  .then(attach)
+  .catch((error) => console.error("Store failed to start", error));
+```
+
+</Tab>
+</Tabs>
 
 ## Things to try
 
-- Replace `takeEvery` with [`takeLatest`](/docs/concepts/take-latest) and press Save twice quickly. The first toast stays on screen, because the second action stops the first timer.
-- Replace `state.lastId` with `(yield* ctx.select()).lastId` and press Save twice quickly. Both handlers clear the second toast, and the first toast stays.
-- Add a close button to each toast. The button dispatches `toast/clear` with `toast.id`.
+- What if the message is an error? Keep an error on screen until someone closes the toast. Change the type of `durationMs` to `number | null`, and return from the handler early when there is no duration.
+- What if someone uses the keyboard? Hold a toast while its close button has the focus.
+- What if you want to test this? [Control the clock](/docs/guides/testing#processes-and-time), so that no test waits three seconds.

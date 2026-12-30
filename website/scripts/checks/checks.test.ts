@@ -106,6 +106,13 @@ test("printed files", () => {
   expect(check("text", code)).toEqual(["no code block titled a.ts"]);
   expect(check(undefined, code)).toEqual(["page.mdx does not exist"]);
   expect(check(page, undefined)).toEqual(["snippets/a.ts does not exist"]);
+
+  const steps = block('ts title="a.ts"', "const a = 0;") + page;
+  const read = (name: string) => (name === entry.page ? steps : code);
+  expect(printedProblems([entry], read)).toHaveLength(1);
+  expect(printedProblems([{ ...entry, block: 1 }], read)).toHaveLength(1);
+  expect(printedProblems([{ ...entry, block: 2 }], read)).toEqual([]);
+  expect(printedProblems([{ ...entry, block: 3 }], read)).toHaveLength(1);
 });
 
 test("signatures", () => {

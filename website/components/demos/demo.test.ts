@@ -82,11 +82,11 @@ describe("linesOf", () => {
   });
 });
 
-test("a lane with toastProcess needs the action toast/show", () => {
+test("a lane with autoDismiss needs the action toast/show", () => {
   const rest = { data: ["Saved"], burst: [0], duration: handlerTakes };
-  const lanes = [{ process: "toastProcess" }] as const;
+  const lanes = [{ process: "autoDismiss" }] as const;
   const demo: Demo = { ...rest, action: "toast/show", lanes };
-  // @ts-expect-error toastProcess never handles order/place
+  // @ts-expect-error autoDismiss never handles order/place
   const wrong: Demo = { ...rest, action: "order/place", lanes };
   expect([demo.action, wrong.action]).toEqual(["toast/show", "order/place"]);
 });

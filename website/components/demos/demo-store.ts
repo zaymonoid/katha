@@ -5,6 +5,7 @@
 import { combinators, type Process, type StoreConfig } from "@zaymonoid/katha";
 import { Effect, Exit } from "effect";
 import type { Demo, DemoRecord, Lane } from "@/components/demos/demo";
+import { autoDismiss } from "@/snippets/auto-dismiss";
 import {
   initialToastState,
   type Toast,
@@ -12,13 +13,12 @@ import {
   type ToastState,
   toastReducer,
 } from "@/snippets/toast";
-import { toastProcess } from "@/snippets/toast-process";
 
 /** Every demo's data has the shape of a toast, and `data.id` is the action's number. */
 type DemoAction = { readonly id: string; readonly data: Toast };
 type DemoProcess = Process<ToastState, DemoAction>;
 
-/** What toastProcess puts when a toast's time is over. */
+/** What autoDismiss puts when a toast's time is over. */
 const clearId: string = "toast/clear" satisfies ToastAction["id"];
 
 const { takeEvery, takeLatest, takeLeading, debounce } = combinators<ToastState, DemoAction>();
@@ -33,7 +33,7 @@ export const makeDemoStore = (
   const nextAction = (duration: number): DemoAction => {
     const n = count++;
     onRecord({ kind: "dispatched", n, at: now() });
-    return { id: action, data: { id: n, message: data[n % data.length], duration } };
+    return { id: action, data: { id: n, message: data[n % data.length], durationMs: duration } };
   };
 
   const makeProcess = (lane: Lane, index: number): DemoProcess => {
@@ -44,20 +44,20 @@ export const makeDemoStore = (
         onRecord({ kind, lane: index, n, at: now() });
       });
 
-    if (lane.process === "toastProcess") {
+    if (lane.process === "autoDismiss") {
       return (ctx) =>
         Effect.gen(function* () {
           yield* takeEvery([action], ({ data }) => record("started", data.id))(ctx);
           // The reducer numbers the toasts in the same order, from 1.
           yield* takeEvery([clearId], ({ data }) => record("finished", data.id - 1))(ctx);
-          // This store has only the actions of toastProcess, with ids that TypeScript cannot see.
-          yield* (toastProcess as unknown as DemoProcess)(ctx);
+          // This store has only the actions of autoDismiss, with ids that TypeScript cannot see.
+          yield* (autoDismiss as unknown as DemoProcess)(ctx);
         });
     }
 
     const handler = ({ data }: DemoAction) =>
       record("started", data.id).pipe(
-        Effect.andThen(Effect.sleep(data.duration)),
+        Effect.andThen(Effect.sleep(data.durationMs)),
         Effect.onExit((exit) => record(Exit.isSuccess(exit) ? "finished" : "interrupted", data.id)),
       );
     const wait = lane.process === "debounce" ? lane.wait : 0;
