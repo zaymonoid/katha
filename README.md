@@ -36,75 +36,202 @@ katha is compatible with [Effect 4](https://github.com/Effect-TS/effect).
 
 ## Quick start
 
+[Conway's Game of Life](https://en.wikipedia.org/wiki/Conway%27s_Game_of_Life), which a user can play, pause, step, draw on and speed up while the game runs.
+
+`life.ts`, the store:
+
 ```ts
 import { combinators, createStoreRef, makeStore } from "@zaymonoid/katha";
-import type { Process, Store } from "@zaymonoid/katha";
+import type { Process, Reducer, Store } from "@zaymonoid/katha";
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { type Board, type Cell, glider, nextBoard, setCell } from "./board.ts";
 
-// 1. Define your state and actions
-type State = { query: string; results: string[] };
-type Action = { id: "search/run"; data: string } | { id: "search/succeeded"; data: string[] };
+// --- State and actions -------------------------------------------------------
 
-// 2. Bind combinators to your types once
-const { takeLatest } = combinators<State, Action>();
+type State = { board: Board; stepMs: number };
+type Action =
+  | { id: "life/play" }
+  | { id: "life/pause" }
+  | { id: "life/step" }
+  | { id: "life/setCell"; data: Cell }
+  | { id: "life/setStepMs"; data: number };
 
-// 3. Write a reducer
-const rootReducer = (state: State, action: Action) => {
+const initialState: State = { board: glider, stepMs: 50 };
+
+// --- Reducer -----------------------------------------------------------------
+
+const reduce: Reducer<State, Action> = (state, action) => {
   switch (action.id) {
-    case "search/run":
-      return { ...state, query: action.data };
-    case "search/succeeded":
-      return { ...state, results: action.data };
+    case "life/step":
+      return { ...state, board: nextBoard(state.board) };
+    case "life/setCell":
+      return { ...state, board: setCell(state.board, action.data) };
+    case "life/setStepMs":
+      return { ...state, stepMs: action.data };
     default:
       return undefined; // no change
   }
 };
 
-// Your API call. A handler can't fail, so recover from errors before returning
-const fetchResults = (query: string): Effect.Effect<string[]> =>
-  Effect.succeed([`${query}: first result`, `${query}: second result`]);
+// --- Processes ---------------------------------------------------------------
 
-// 4. Write processes — long-running Effects that coordinate side effects
-const search = takeLatest(["search/run"], (action, ctx) =>
+const { takeLatest } = combinators<State, Action>();
+
+const clock = takeLatest(["life/play", "life/pause"], (action, ctx) =>
   Effect.gen(function* () {
-    const results = yield* fetchResults(action.data);
-    yield* ctx.put({ id: "search/succeeded", data: results });
+    if (action.id === "life/pause") return;
+    while (true) {
+      const { stepMs } = yield* ctx.select();
+      yield* Effect.sleep(stepMs);
+      yield* ctx.put({ id: "life/step" });
+    }
   }),
 );
 
 const rootProcess: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
-    yield* search(ctx);
-    // add more processes here
+    yield* clock(ctx);
+    // start more processes here
   });
 
-// 5. Define the store as a service
-class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
+// --- Store -------------------------------------------------------------------
 
-const AppStoreLive = Layer.effect(
-  AppStore,
-  makeStore({
-    initialState: { query: "", results: [] } as State,
-    reduce: rootReducer,
-    process: rootProcess,
-  }),
+class LifeStore extends Context.Service<LifeStore, Store<State, Action>>()("LifeStore") {}
+
+const LifeStoreLive = Layer.effect(
+  LifeStore,
+  makeStore({ initialState, reduce, process: rootProcess }),
 );
 
-// 6. Create a store ref and boot with ManagedRuntime
-const { ref: store, attach } = createStoreRef<State, Action>({
-  query: "",
-  results: [],
-});
+// --- Store ref ---------------------------------------------------------------
 
-const runtime = ManagedRuntime.make(AppStoreLive);
-runtime.runPromise(AppStore).then(attach);
+export const { ref: store, attach } = createStoreRef<State, Action>(initialState);
 
-// Use the ref anywhere — actions buffer until the store boots and attaches
-store.subscribe((s) => console.log(s.results));
-store.dispatch({ id: "search/run", data: "effect-ts" });
+const runtime = ManagedRuntime.make(LifeStoreLive);
+runtime
+  .runPromise(LifeStore)
+  .then(attach)
+  .catch((error) => console.error("Store failed to start", error));
 ```
 
-`takeLatest` automatically cancels the previous in-flight search when a new one arrives. No manual abort controllers, no race conditions.
+`GameOfLife.tsx`, a React component that renders the store:
+
+```tsx
+import { useSelector } from "@zaymonoid/katha/react";
+import { cellsOf } from "./board.ts";
+import { store } from "./life.ts";
+
+export function GameOfLife() {
+  const board = useSelector(store, (state) => state.board);
+  const stepMs = useSelector(store, (state) => state.stepMs);
+
+  return (
+    <section>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${board[0].length}, 1fr)`,
+          maxWidth: "36rem",
+        }}
+      >
+        {cellsOf(board).map(({ x, y, alive }) => (
+          <button
+            key={`${x},${y}`}
+            type="button"
+            aria-label={`Column ${x + 1}, row ${y + 1}`}
+            aria-pressed={alive}
+            style={{
+              aspectRatio: 1,
+              padding: 0,
+              background: alive ? "currentColor" : "transparent",
+            }}
+            onClick={() => store.dispatch({ id: "life/setCell", data: { x, y, alive: !alive } })}
+          />
+        ))}
+      </div>
+
+      <button type="button" onClick={() => store.dispatch({ id: "life/play" })}>
+        Play
+      </button>
+      <button type="button" onClick={() => store.dispatch({ id: "life/pause" })}>
+        Pause
+      </button>
+      <button type="button" onClick={() => store.dispatch({ id: "life/step" })}>
+        Step
+      </button>
+      <label>
+        Time per step{" "}
+        <input
+          type="range"
+          min={10}
+          max={500}
+          step={10}
+          value={stepMs}
+          onChange={(event) =>
+            store.dispatch({ id: "life/setStepMs", data: event.target.valueAsNumber })
+          }
+        />{" "}
+        {stepMs} ms
+      </label>
+    </section>
+  );
+}
+```
+
+<details>
+<summary><code>board.ts</code>, the rules as pure functions</summary>
+
+```ts
+export type Board = readonly string[];
+export type Position = { readonly x: number; readonly y: number };
+export type Cell = Position & { readonly alive: boolean };
+
+const shape = ["·█·", "··█", "███"];
+
+/** A glider, a shape that moves across the board, on 24 by 16 cells. */
+export const glider: Board = Array.from({ length: 16 }, (_, y) => (shape[y] ?? "").padEnd(24, "·"));
+
+export const cellsOf = (board: Board): readonly Cell[] =>
+  board.flatMap((row, y) => [...row].map((cell, x) => ({ x, y, alive: cell === "█" })));
+
+const mapCells = (board: Board, change: (alive: boolean, at: Position) => boolean): Board =>
+  board.map((row, y) =>
+    [...row].map((cell, x) => (change(cell === "█", { x, y }) ? "█" : "·")).join(""),
+  );
+
+const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ dx, dy })));
+
+/** The edges of the board join, so a cell on the left edge has neighbours on the right edge. */
+const countNeighbours = (board: Board, { x, y }: Position): number =>
+  around.filter(({ dx, dy }) => {
+    if (dx === 0 && dy === 0) return false;
+    const row = board[(y + dy + board.length) % board.length];
+    return row[(x + dx + row.length) % row.length] === "█";
+  }).length;
+
+/** Three neighbours bring a cell to life. A living cell stays alive with two or three. */
+export const nextBoard = (board: Board): Board =>
+  mapCells(board, (alive, at) => {
+    const count = countNeighbours(board, at);
+    return count === 3 || (alive && count === 2);
+  });
+
+export const setCell = (board: Board, cell: Cell): Board =>
+  mapCells(board, (alive, at) => (at.x === cell.x && at.y === cell.y ? cell.alive : alive));
+```
+
+</details>
+
+Use the ref anywhere — actions buffer until the store boots and attaches:
+
+```ts
+store.subscribe(({ board }) => console.log(board.join("\n")));
+
+store.dispatch({ id: "life/play" });
+store.dispatch({ id: "life/setStepMs", data: 200 });
+```
+
+`takeLatest` interrupts the running clock when `life/play` or `life/pause` arrives, so there is no timer to clear and never a second clock. The clock reads `stepMs` before each wait, so a new speed applies to the next step. Drawing a cell needs no coordination: the store reduces one action at a time, and the next step includes the new cell.
 
 ---
 
@@ -149,7 +276,7 @@ const { ref, attach } = createStoreRef<State, Action>(initialState);
 ref.dispatch({ id: "early-action" });
 ref.subscribe((s) => render(s));
 
-// Later, when the Effect runtime is ready (AppStore is the service from the quick start):
+// Later, when the Effect runtime is ready (AppStore is your store's service):
 const runtime = ManagedRuntime.make(AppStoreLive);
 runtime.runPromise(AppStore).then(attach); // replays subscribers, flushes buffered actions
 ```
