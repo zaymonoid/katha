@@ -11,7 +11,7 @@ import { loadDefinitions } from "../lib/link-card";
 import { sidebarTree } from "../lib/sidebar";
 import { source } from "../lib/source";
 import { definitionProblems, descriptionProblems } from "./checks/cards";
-import { frameworkTabProblems, uncheckedExamples, unfinishedPages } from "./checks/examples";
+import { integrationTabProblems, uncheckedExamples, unfinishedPages } from "./checks/examples";
 import { linkProblems } from "./checks/links";
 import { printedProblems } from "./checks/printed";
 import { type Doc, format, type Problem } from "./checks/problem";
@@ -51,7 +51,7 @@ const declarations = await loadDeclarations();
 const problems: readonly Problem[] = [
   ...[...mdx, ...code].flatMap((doc) => linkProblems(doc, pages)),
   ...mdx.flatMap(uncheckedExamples),
-  ...mdx.flatMap(frameworkTabProblems),
+  ...mdx.flatMap(integrationTabProblems),
   ...printedProblems(printedFiles, (file) => files.get(file)),
   ...[...declarations].flatMap(([entry, declared]) => {
     const file = `content/docs/reference/${entry}.mdx`;

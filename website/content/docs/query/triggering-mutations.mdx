@@ -13,7 +13,7 @@ store.dispatch(updateUser.makeAction({ id: "u1", name: "Ada" }));
 
 ## From a component
 
-<FrameworkTabs>
+<IntegrationTabs>
 <ReactExample>
 
 ```tsx twoslash title="save-button.tsx"
@@ -79,7 +79,7 @@ export class SaveButton extends LitElement {
 ```
 
 </LitExample>
-</FrameworkTabs>
+</IntegrationTabs>
 
 The [store](/docs/concepts/store) keeps one status for each [mutation](/docs/query/mutations). A list with a save button in each row disables every button during one save. Compare the variables to find the row that is saving:
 

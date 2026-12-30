@@ -4,32 +4,33 @@ import type { ComponentType, ReactNode } from "react";
 import { BeingWritten } from "@/components/being-written";
 import { DevtoolsDemo } from "@/components/demos/devtools";
 import { OptimisticDemo } from "@/components/demos/jug";
+import { LifeDemo } from "@/components/demos/life";
 import { RecordedTimeline } from "@/components/demos/recorded-timeline";
 import { QueryDiagram } from "@/components/diagrams/query-diagram";
 import { StoreDiagram } from "@/components/diagrams/store-diagram";
 import { DocsLink } from "@/components/docs-link";
-import { FrameworkTabsRoot } from "@/components/framework-tabs";
+import { IntegrationTabsRoot } from "@/components/integration-tabs";
 import { codeComponents } from "@/components/mdx-code";
-import YourFramework from "@/content/your-framework.mdx";
+import WriteYourOwn from "@/content/write-your-own.mdx";
 import type { Page } from "@/lib/link-card";
 
 /**
- * One example in React and in Lit. The third tab, which invites readers to connect their own
- * framework, is always added. Its text is in content/your-framework.mdx.
+ * One example in React and in Lit. The third tab, which invites readers to write their own
+ * integration, is always added. Its text is in content/write-your-own.mdx.
  *
- * <FrameworkTabs>
+ * <IntegrationTabs>
  * <ReactExample>...</ReactExample>
  * <LitExample>...</LitExample>
- * </FrameworkTabs>
+ * </IntegrationTabs>
  */
-function FrameworkTabs({ children, from }: { children: ReactNode; from: Page }) {
+function IntegrationTabs({ children, from }: { children: ReactNode; from: Page }) {
   return (
-    <FrameworkTabsRoot>
+    <IntegrationTabsRoot>
       {children}
-      <Tab value="Your framework">
-        <YourFramework components={getMDXComponents(from)} />
+      <Tab value="Write your own">
+        <WriteYourOwn components={getMDXComponents(from)} />
       </Tab>
-    </FrameworkTabsRoot>
+    </IntegrationTabsRoot>
   );
 }
 
@@ -54,7 +55,8 @@ export function getMDXComponents(from: Page) {
     a: onPage(DocsLink, from),
     BeingWritten,
     DevtoolsDemo,
-    FrameworkTabs: onPage(FrameworkTabs, from),
+    IntegrationTabs: onPage(IntegrationTabs, from),
+    LifeDemo,
     LitExample,
     OptimisticDemo,
     QueryDiagram,

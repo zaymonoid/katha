@@ -94,6 +94,13 @@ export const printedFiles: readonly PrintedFile[] = [
     title: "wait-for.ts",
     snippet: "snippets/wait-for.ts",
   },
+  { page: "content/docs/quick-start.mdx", title: "life.ts", snippet: "snippets/life.ts" },
+  {
+    page: "content/docs/quick-start.mdx",
+    title: "GameOfLife.tsx",
+    snippet: "snippets/GameOfLife.tsx",
+  },
+  { page: "content/docs/quick-start.mdx", title: "board.ts", snippet: "snippets/board.ts" },
   { page: "content/docs/tutorial.mdx", title: "store.ts", snippet: "snippets/toast-store.ts" },
   {
     page: "content/docs/tutorial.mdx",
@@ -103,7 +110,7 @@ export const printedFiles: readonly PrintedFile[] = [
   { page: "content/docs/query/wiring.mdx", title: "state.ts", snippet: "snippets/wiring/state.ts" },
   { page: "content/docs/query/wiring.mdx", title: "store.ts", snippet: "snippets/wiring/store.ts" },
   {
-    page: "content/docs/ui/other-frameworks.mdx",
+    page: "content/docs/ui/write-your-own.mdx",
     title: "use-selector.ts",
     snippet: "snippets/vue/use-selector.ts",
   },

@@ -1,111 +1,243 @@
 ---
 title: "Quick start"
-description: "A store that fetches search results, in one file."
+description: "Conway's Game of Life, which a user can pause, step, draw on and speed up while the game runs."
 ---
 
-[Install katha](/docs/installation) first. The file needs an `/api/search` endpoint that returns an array of strings.
+In the [Game of Life](https://en.wikipedia.org/wiki/Conway%27s_Game_of_Life), a board of cells changes in steps. Press Play, and click cells to draw.
 
-```ts twoslash title="search.ts"
+<LifeDemo />
+
+[Install katha](/docs/installation) and the [packages for React](/docs/ui/react), then add three files. `life.ts` is the store, `GameOfLife.tsx` renders the store, and `board.ts` has the rules as pure functions.
+
+<Tabs items={["life.ts", "GameOfLife.tsx", "board.ts"]}>
+<Tab>
+
+```ts twoslash title="life.ts"
+// @filename: board.ts
+export * from "@/snippets/board";
+// @filename: life.ts
+// ---cut---
 import { combinators, createStoreRef, makeStore } from "@zaymonoid/katha";
 import type { Process, Reducer, Store } from "@zaymonoid/katha";
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { type Board, glider, nextBoard, type Position, toggleCell } from "./board.ts";
 
-// 1. State and actions
-type State = { query: string; results: string[]; error: string | null };
+// --- State and actions -------------------------------------------------------
+
+type State = { board: Board; stepMs: number };
 type Action =
-  | { id: "search/run"; data: string }
-  | { id: "search/succeeded"; data: string[] }
-  | { id: "search/failed"; data: string };
+  | { id: "life/play" }
+  | { id: "life/pause" }
+  | { id: "life/step" }
+  | { id: "life/toggleCell"; data: Position }
+  | { id: "life/setStepMs"; data: number };
 
-const initialState: State = { query: "", results: [], error: null };
+const initialState: State = { board: glider, stepMs: 300 };
 
-// 2. Reducer
+// --- Reducer -----------------------------------------------------------------
+
 const reduce: Reducer<State, Action> = (state, action) => {
   switch (action.id) {
-    case "search/run":
-      return { ...state, query: action.data, error: null };
-    case "search/succeeded":
-      return { ...state, results: action.data };
-    case "search/failed":
-      return { ...state, error: action.data };
+    case "life/step":
+      return { ...state, board: nextBoard(state.board) };
+    case "life/toggleCell":
+      return { ...state, board: toggleCell(state.board, action.data) };
+    case "life/setStepMs":
+      return { ...state, stepMs: action.data };
     default:
       return undefined; // no change
   }
 };
 
-// 3. Side effects
-const fetchResults = (query: string) =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal });
-      if (!response.ok) throw new Error(`Search failed with status ${response.status}`);
-      return (await response.json()) as string[];
-    },
-    catch: (error) => String(error),
-  });
+// --- Processes ---------------------------------------------------------------
 
 const { takeLatest } = combinators<State, Action>();
 
-const search = takeLatest(["search/run"], (action, ctx) =>
-  fetchResults(action.data).pipe(
-    Effect.flatMap((results) => ctx.put({ id: "search/succeeded", data: results })),
-    Effect.catch((error) => ctx.put({ id: "search/failed", data: error })),
-  ),
+const clock = takeLatest(["life/play", "life/pause"], (action, ctx) =>
+  Effect.gen(function* () {
+    if (action.id === "life/pause") return;
+    while (true) {
+      const { stepMs } = yield* ctx.select();
+      yield* Effect.sleep(stepMs);
+      yield* ctx.put({ id: "life/step" });
+    }
+  }),
 );
 
 const rootProcess: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
-    yield* search(ctx);
+    yield* clock(ctx);
     // start more processes here
   });
 
-// 4. The store as an Effect service
-class SearchStore extends Context.Service<SearchStore, Store<State, Action>>()("SearchStore") {}
+// --- Store -------------------------------------------------------------------
 
-const SearchStoreLive = Layer.effect(
-  SearchStore,
+class LifeStore extends Context.Service<LifeStore, Store<State, Action>>()("LifeStore") {}
+
+const LifeStoreLive = Layer.effect(
+  LifeStore,
   makeStore({ initialState, reduce, process: rootProcess }),
 );
 
-// 5. A store ref for the rest of the app
-const { ref: store, attach } = createStoreRef<State, Action>(initialState);
+// --- Store ref ---------------------------------------------------------------
 
-const runtime = ManagedRuntime.make(SearchStoreLive);
+export const { ref: store, attach } = createStoreRef<State, Action>(initialState);
+
+const runtime = ManagedRuntime.make(LifeStoreLive);
 runtime
-  .runPromise(SearchStore)
+  .runPromise(LifeStore)
   .then(attach)
   .catch((error) => console.error("Store failed to start", error));
-
-store.subscribe((state) => console.log(state.results));
-store.dispatch({ id: "search/run", data: "effect-ts" });
 ```
 
-The console shows an empty array when the store starts, and another when the `search/run` action is dispatched. The results follow when the request completes.
+</Tab>
+<Tab>
 
-## Parts of the file
+```tsx twoslash title="GameOfLife.tsx"
+// @filename: board.ts
+export * from "@/snippets/board";
+// @filename: life.ts
+export * from "@/snippets/life";
+// @filename: GameOfLife.tsx
+// ---cut---
+import { useSelector } from "@zaymonoid/katha/react";
+import { cellsOf } from "./board.ts";
+import { store } from "./life.ts";
 
-The numbers match the comments in the file.
+export function GameOfLife() {
+  const board = useSelector(store, (state) => state.board);
+  const stepMs = useSelector(store, (state) => state.stepMs);
 
-1. The state type and the actions. An [action](/docs/concepts/actions) is an object with an `id` that describes an event or a request.
-2. The [reducer](/docs/concepts/reducers) computes the next state from an action. `undefined` means no change.
-3. `search` is a [process](/docs/concepts/processes). A process is a long-running Effect that waits for actions and performs side effects. [`takeLatest`](/docs/concepts/take-latest) builds the process from an action id and a handler. The root process starts `search`.
-4. `makeStore` returns an Effect that creates the [store](/docs/concepts/store). The layer makes the store available as an Effect [service](/docs/guides/services).
-5. The store starts asynchronously. The [store ref](/docs/concepts/store-ref) is an object that the rest of the application can import before then. Actions dispatched before the store has started are buffered.
+  return (
+    <section>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${board[0].length}, 1.5rem)` }}>
+        {cellsOf(board).map(({ x, y, alive }) => (
+          <button
+            key={`${x},${y}`}
+            type="button"
+            aria-label={`Column ${x + 1}, row ${y + 1}`}
+            aria-pressed={alive}
+            style={{ height: "1.5rem", background: alive ? "currentColor" : "transparent" }}
+            onClick={() => store.dispatch({ id: "life/toggleCell", data: { x, y } })}
+          />
+        ))}
+      </div>
 
-## Cancelled requests
+      <button type="button" onClick={() => store.dispatch({ id: "life/play" })}>
+        Play
+      </button>
+      <button type="button" onClick={() => store.dispatch({ id: "life/pause" })}>
+        Pause
+      </button>
+      <button type="button" onClick={() => store.dispatch({ id: "life/step" })}>
+        Step
+      </button>
+      <label>
+        Time per step{" "}
+        <input
+          type="range"
+          min={50}
+          max={1000}
+          value={stepMs}
+          onChange={(event) =>
+            store.dispatch({ id: "life/setStepMs", data: event.target.valueAsNumber })
+          }
+        />
+      </label>
+    </section>
+  );
+}
+```
 
-When a second `search/run` action arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. The interrupted handler never puts its `search/succeeded` action.
+</Tab>
+<Tab>
 
-`Effect.tryPromise` passes an `AbortSignal` that is aborted on interruption. `fetchResults` passes the signal to `fetch`, so the browser cancels the request too. Without the signal, the request would continue and the response would be ignored.
+```ts twoslash title="board.ts"
+export type Board = readonly string[];
+export type Position = { readonly x: number; readonly y: number };
 
-## Failed requests
+export const glider: Board = [
+  "·█········",
+  "··█·······",
+  "███·······",
+  "··········",
+  "··········",
+  "··········",
+  "··········",
+  "··········",
+  "··········",
+  "··········",
+];
 
-`fetch` does not reject for a 404 or 500 response, so `fetchResults` checks `response.ok` and throws. The `catch` option of `Effect.tryPromise` converts the thrown error to a string, which becomes the Effect's error.
+export const cellsOf = (board: Board) =>
+  board.flatMap((row, y) => [...row].map((cell, x) => ({ x, y, alive: cell === "█" })));
 
-A handler's error type is `never`, so TypeScript rejects a handler with an unhandled failure. The `search` handler catches the failure and puts `search/failed`, and the reducer records the message in the state.
+const mapCells = (board: Board, change: (alive: boolean, at: Position) => boolean): Board =>
+  board.map((row, y) =>
+    [...row].map((cell, x) => (change(cell === "█", { x, y }) ? "█" : "·")).join(""),
+  );
+
+const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ dx, dy })));
+
+/** The edges of the board join, so a cell on the left edge has neighbours on the right edge. */
+const countNeighbours = (board: Board, { x, y }: Position): number =>
+  around.filter(({ dx, dy }) => {
+    if (dx === 0 && dy === 0) return false;
+    const row = board[(y + dy + board.length) % board.length];
+    return row[(x + dx + row.length) % row.length] === "█";
+  }).length;
+
+/** Three neighbours bring a cell to life. A living cell stays alive with two or three. */
+export const nextBoard = (board: Board): Board =>
+  mapCells(board, (alive, at) => {
+    const count = countNeighbours(board, at);
+    return count === 3 || (alive && count === 2);
+  });
+
+export const toggleCell = (board: Board, { x, y }: Position): Board =>
+  mapCells(board, (alive, at) => (at.x === x && at.y === y ? !alive : alive));
+```
+
+</Tab>
+</Tabs>
+
+Render `<GameOfLife />` anywhere in the application. Code outside a component uses the same store:
+
+```ts twoslash title="main.ts"
+// @filename: life.ts
+export * from "@/snippets/life";
+// @filename: main.ts
+// ---cut---
+import { store } from "./life.ts";
+
+store.subscribe(({ board }) => console.log(board.join("\n")));
+
+store.dispatch({ id: "life/play" });
+store.dispatch({ id: "life/setStepMs", data: 100 });
+```
+
+## Parts of the store
+
+Each part has a heading in `life.ts`.
+
+- **State and actions.** An [action](/docs/concepts/actions) is an object with an `id` that describes an event or a request.
+- **Reducer.** The [reducer](/docs/concepts/reducers) computes the next state from an action. `undefined` means no change.
+- **Processes.** `clock` is a [process](/docs/concepts/processes), a long-running Effect that waits for actions and performs side effects. [`takeLatest`](/docs/concepts/take-latest) builds the process from action ids and a handler. The root process starts `clock`.
+- **Store.** `makeStore` returns an Effect that creates the [store](/docs/concepts/store). The layer makes the store available as an Effect [service](/docs/guides/services).
+- **Store ref.** The store starts asynchronously. The [store ref](/docs/concepts/store-ref) is an object that the rest of the application can import before then. Actions dispatched before the store has started are buffered.
+
+## Control a running process
+
+Each action reaches the running clock in one of three ways:
+
+- **Interrupt the clock.** When `life/play` or `life/pause` arrives, `takeLatest` [interrupts](/docs/concepts/take-latest#interruption-and-finalizers) the handler that is still running. `life/pause` stops the loop, and a second `life/play` replaces the loop instead of starting another.
+- **Change what the clock reads.** The loop reads `stepMs` from the state before each wait, so `life/setStepMs` applies after the current wait.
+- **Change the state beside the clock.** The clock puts `life/step`, and a Step button can dispatch the same action. `life/toggleCell` draws on the board while the game runs. The store reduces one action at a time, so the next step includes the new cell.
+
+To apply a new speed at once, add `life/setStepMs` to the action ids of `clock`. Each change then restarts the wait, so the game stands still while a user drags a speed slider.
 
 ## Next steps
 
-- Render the state with [React](/docs/ui/react) or [Lit](/docs/ui/lit).
+- Render the state with [Lit](/docs/ui/lit) or [another UI library](/docs/ui/write-your-own).
 - Follow the [tutorial](/docs/tutorial) to write a store in steps.
 - Compare the [combinators](/docs/concepts/combinators), which handle overlapping actions in different ways.

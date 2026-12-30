@@ -17,7 +17,7 @@ const links = [
   { href: "/docs/tutorial", title: "Tutorial" },
   { href: "/docs/concepts/combinators", title: "Combinators" },
   { href: "/docs/query", title: "Query" },
-  { href: "/docs/ui/other-frameworks", title: "Your framework" },
+  { href: "/docs/ui/write-your-own", title: "UI integrations" },
 ];
 
 export default function Home() {

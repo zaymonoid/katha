@@ -21,7 +21,7 @@ export const userQuery = defineQuery("user", ({ selection }: AppState) =>
 
 When `selection.userId` changes to a user that is not cached, katha fetches the user. No component asks for the fetch.
 
-<FrameworkTabs>
+<IntegrationTabs>
 <ReactExample>
 
 ```tsx twoslash title="user-name.tsx"
@@ -72,7 +72,7 @@ export class UserName extends LitElement {
 ```
 
 </LitExample>
-</FrameworkTabs>
+</IntegrationTabs>
 
 ## From state to screen
 

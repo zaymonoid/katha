@@ -13,7 +13,8 @@ type SelectionAction = { readonly id: "user/select"; readonly data: string };
 const selectionReducer: Reducer<SelectionState, SelectionAction> = (state, action) =>
   action.id === "user/select" ? { ...state, userId: action.data } : undefined;
 
-// 1. Add the slice.
+// --- State, with the queries slice -------------------------------------------
+
 const reduce = combineReducers({
   queries: queriesReducer,
   selection: selectionReducer,
@@ -27,7 +28,8 @@ const initialState: AppState = {
   selection: { userId: "u1", expandedCategories: [] },
 };
 
-// 2. Start each query's process.
+// --- Processes, one for each query -------------------------------------------
+
 const rootProcess: Process<AppState, AppAction> = (ctx) =>
   Effect.gen(function* () {
     yield* userQuery.process(ctx);

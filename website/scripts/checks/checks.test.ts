@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { maxCardText } from "../../lib/card-text";
 import { readModule } from "../signatures";
 import { definitionProblems, descriptionProblems } from "./cards";
-import { frameworkTabProblems, uncheckedExamples, unfinishedPages } from "./examples";
+import { integrationTabProblems, uncheckedExamples, unfinishedPages } from "./examples";
 import { linkProblems } from "./links";
 import { printedProblems } from "./printed";
 import { format, type Problem } from "./problem";
@@ -31,16 +31,16 @@ test("examples without type checking", () => {
   ]);
 });
 
-test("framework tabs", () => {
+test("integration tabs", () => {
   const good =
-    "<FrameworkTabs>\n<ReactExample>\n\na\n\n</ReactExample>\n<LitExample>\n\na\n\n</LitExample>\n</FrameworkTabs>\n";
-  expect(frameworkTabProblems({ file, content: good })).toEqual([]);
-  const half = "<FrameworkTabs>\n<ReactExample>\n\na\n\n</ReactExample>\n</FrameworkTabs>\n";
-  expect(frameworkTabProblems({ file, content: half })).toHaveLength(1);
+    "<IntegrationTabs>\n<ReactExample>\n\na\n\n</ReactExample>\n<LitExample>\n\na\n\n</LitExample>\n</IntegrationTabs>\n";
+  expect(integrationTabProblems({ file, content: good })).toEqual([]);
+  const half = "<IntegrationTabs>\n<ReactExample>\n\na\n\n</ReactExample>\n</IntegrationTabs>\n";
+  expect(integrationTabProblems({ file, content: half })).toHaveLength(1);
   const plain = '<Tabs items={["React", "Lit"]}>\n\na\n\n</Tabs>\n';
-  expect(frameworkTabProblems({ file, content: plain })).toHaveLength(1);
+  expect(integrationTabProblems({ file, content: plain })).toHaveLength(1);
   const other = '<Tabs items={["npm", "Deno"]}>\n\na\n\n</Tabs>\n';
-  expect(frameworkTabProblems({ file, content: other })).toEqual([]);
+  expect(integrationTabProblems({ file, content: other })).toEqual([]);
 });
 
 test("unfinished pages", () => {

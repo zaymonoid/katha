@@ -1,11 +1,13 @@
 ---
-title: "Other frameworks"
-description: "An adapter is a function that connects a store to a user interface framework. Write one for Vue, Solid, Svelte or any other framework."
+title: "Write your own"
+description: "Vue, Solid and Svelte integrations to copy, and how to connect a store to any other UI library."
 ---
+
+katha includes integrations for [React](/docs/ui/react) and [Lit](/docs/ui/lit). An integration is a function that connects a [store](/docs/concepts/store) to a UI library.
 
 ## What the store gives you
 
-An adapter uses a [store handle](/docs/concepts/store#store-handle):
+An integration uses a [store handle](/docs/concepts/store#store-handle):
 
 ```ts twoslash
 import type { Action } from "@zaymonoid/katha";
@@ -22,7 +24,7 @@ type S = { readonly n: number };
 const same: Same<StoreHandle<S, Action>["subscribe"], KathaHandle<S, Action>["subscribe"]> = true;
 ```
 
-## A general adapter
+## A general integration
 
 ```ts twoslash title="watch.ts"
 import type { Action, StoreHandle } from "@zaymonoid/katha";
@@ -145,14 +147,14 @@ Needs Svelte 5.7 or later. The file name must end in `.svelte.ts`. A component r
 </Tab>
 </Tabs>
 
-A selector can read props in all three adapters.
+A selector can read props in all three integrations.
 
 ## Before the store has started
 
 Components usually import a [store ref](/docs/concepts/store-ref), which behaves differently [before and after `attach`](/docs/concepts/store-ref#before-and-after-attach):
 
 - Take the first value from `getState`. Before `attach`, `subscribe` does not call the listener.
-- Expect the listener to run during `subscribe`, after `attach`. React's `useSyncExternalStore` does not allow such a call, so the React adapter ignores calls that happen before `subscribe` returns:
+- Expect the listener to run during `subscribe`, after `attach`. React's `useSyncExternalStore` does not allow such a call, so the React integration ignores calls that happen before `subscribe` returns:
 
 ```ts twoslash
 import type { Action, StoreHandle } from "@zaymonoid/katha";
@@ -179,7 +181,7 @@ A module on the server is shared by every request. Do not put one user's data in
 
 ## Mutations
 
-A helper for [mutations](/docs/query/mutations), with the Vue adapter:
+A helper for [mutations](/docs/query/mutations), with the Vue integration:
 
 ```ts twoslash title="use-mutation.ts"
 // @filename: use-selector.ts
@@ -201,9 +203,9 @@ export function useMutation<V, S extends { queries: QueriesState }>(
 }
 ```
 
-## Test your adapter
+## Test your integration
 
-Test the adapter against a real store:
+Test the integration against a real store:
 
 - The component renders the initial state before `attach`.
 - An action that the component dispatches before `attach` changes the component after `attach`.
@@ -213,15 +215,15 @@ Test the adapter against a real store:
 - An action dispatched between the first render and the mount is not lost.
 - No listener remains after the component unmounts.
 
-See the tests of the [React](https://github.com/zaymonoid/katha/blob/main/tests/react_test.ts) and [Lit](https://github.com/zaymonoid/katha/blob/main/tests/lit_test.ts) adapters.
+See the tests of the [React](https://github.com/zaymonoid/katha/blob/main/tests/react_test.ts) and [Lit](https://github.com/zaymonoid/katha/blob/main/tests/lit_test.ts) integrations.
 
-## Add your framework to katha
+## Add your integration to katha
 
-If you use Vue, Solid, Svelte, Angular, Preact, Qwik or something newer, [open an issue](https://github.com/zaymonoid/katha/issues), even if you do not plan to write the adapter yourself. Include:
+If you use Vue, Solid, Svelte, Angular, Preact, Qwik or something newer, [open an issue](https://github.com/zaymonoid/katha/issues), even if you do not plan to write the integration yourself. Include:
 
-- the framework and the versions you need
-- the name and signature a user of the framework would expect, such as `useSelector` or `fromStore`
-- how the framework subscribes to an external store, with a link to its documentation
-- your adapter, if you have one
+- the UI library and the versions you need
+- the name and signature a user of the library would expect, such as `useSelector` or `fromStore`
+- how the library subscribes to an external store, with a link to its documentation
+- your integration, if you have one
 
-The source of the existing adapters is in [`src/react.ts`](https://github.com/zaymonoid/katha/blob/main/src/react.ts) and [`src/lit.ts`](https://github.com/zaymonoid/katha/blob/main/src/lit.ts).
+The source of the existing integrations is in [`src/react.ts`](https://github.com/zaymonoid/katha/blob/main/src/react.ts) and [`src/lit.ts`](https://github.com/zaymonoid/katha/blob/main/src/lit.ts).

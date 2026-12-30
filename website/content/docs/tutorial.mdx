@@ -9,7 +9,7 @@ import { toasts } from "./tutorial.demo";
 
 ## Create a project
 
-Create a project with [Vite](https://vite.dev), a build tool with templates for React and Lit. Then install katha and Effect. The React adapter also needs `use-sync-external-store`.
+Create a project with [Vite](https://vite.dev), a build tool with templates for React and Lit. Then install katha and Effect. The React integration also needs `use-sync-external-store`.
 
 ```bash title="React"
 npm create vite@latest toasts -- --template react-ts --no-interactive
@@ -155,9 +155,9 @@ The store starts asynchronously. `store` is a [store ref](/docs/concepts/store-r
 
 ## Render the toasts
 
-The [React](/docs/ui/react) and [Lit](/docs/ui/lit) adapters select a value from the state, and render the component again when the value changes. The button dispatches `toast/show`:
+The [React](/docs/ui/react) and [Lit](/docs/ui/lit) integrations select a value from the state, and render the component again when the value changes. The button dispatches `toast/show`:
 
-<FrameworkTabs>
+<IntegrationTabs>
 <ReactExample>
 
 ```tsx twoslash title="toast-list.tsx"
@@ -246,7 +246,7 @@ Replace the contents of `<body>` in `index.html` to load the component and add i
 ```
 
 </LitExample>
-</FrameworkTabs>
+</IntegrationTabs>
 
 Run `npm run dev`, open the address that Vite prints, and press Save. A toast appears, and disappears after three seconds. Press Save several times: each toast disappears three seconds after its own click.
 

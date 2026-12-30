@@ -24,9 +24,9 @@ A process can use Effect's retries, timeouts, scheduling and dependency injectio
 
 A [combinator](/docs/concepts/combinators) builds a process from action ids and a handler, and decides what happens when another action arrives before the handler has finished. For example, [`takeLatest`](/docs/concepts/take-latest) stops the running handler and starts a new one.
 
-## User interfaces
+## UI integrations
 
-katha includes adapters for [React](/docs/ui/react) and [Lit](/docs/ui/lit). [Other frameworks](/docs/ui/other-frameworks) can use the [store handle](/docs/concepts/store#store-handle), a plain JavaScript object.
+katha includes integrations for [React](/docs/ui/react) and [Lit](/docs/ui/lit). To connect another UI library, [write your own](/docs/ui/write-your-own) with the [store handle](/docs/concepts/store#store-handle), a plain JavaScript object.
 
 ## Server data
 

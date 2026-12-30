@@ -19,7 +19,7 @@ Run `npm ci` in this directory first.
 
 - `content/docs/`: the pages. Each `meta.json` sets the sidebar order.
 - `content/landing.mdx`: the example on the landing page.
-- `content/your-framework.mdx`: the text of the third framework tab.
+- `content/write-your-own.mdx`: the text of the third tab on React and Lit examples.
 - `snippets/`: code that several examples import.
 - `components/`: site components and demos. Register a component in `components/mdx.tsx` to use it in a page.
 
@@ -40,6 +40,7 @@ const { takeLatest } = combinators<State, Action>();
 - Code above `// ---cut---` is compiled and hidden. If a reader needs a name to understand the example, show the name.
 - `// ---cut-start---` and `// ---cut-end---` hide lines in the middle, and `// ---cut-after---` hides the rest.
 - `// @filename: toast.ts` starts another file in the same block.
+- `// --- Reducer ---` divides a long example into parts. Fill the line with dashes to 80 characters, and leave an empty line after it. Do not number the parts.
 
 Put setup that several pages need in `snippets/`. If a page prints code from a snippet, add the block to `scripts/printed.ts`, and `check` fails if the block and the snippet differ.
 
@@ -57,10 +58,10 @@ The build runs the description's `burst` in a real katha store on a test clock, 
 
 ## React and Lit examples
 
-Use `<FrameworkTabs>` with one example of each, in this order. `check` rejects React and Lit examples in plain `<Tabs>`.
+Use `<IntegrationTabs>` with one example of each, in this order. `check` rejects React and Lit examples in plain `<Tabs>`.
 
 ````md
-<FrameworkTabs>
+<IntegrationTabs>
 <ReactExample>
 
 ```tsx twoslash
@@ -73,7 +74,7 @@ Use `<FrameworkTabs>` with one example of each, in this order. `check` rejects R
 ```
 
 </LitExample>
-</FrameworkTabs>
+</IntegrationTabs>
 ````
 
 ## Signatures on the reference pages

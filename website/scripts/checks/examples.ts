@@ -14,21 +14,21 @@ export const uncheckedExamples = ({ file, content }: Doc): readonly Problem[] =>
       ].map((message) => ({ file, line: block.line, message }));
     });
 
-/** React and Lit examples in plain tabs, and FrameworkTabs without one example of each. */
-export const frameworkTabProblems = ({ file, content }: Doc): readonly Problem[] => {
+/** React and Lit examples in plain tabs, and IntegrationTabs without one example of each. */
+export const integrationTabProblems = ({ file, content }: Doc): readonly Problem[] => {
   const problems: Problem[] = [];
   visit(parseMdx(content), "mdxJsxFlowElement", (node) => {
     const line = node.position?.start.line;
     if (node.name === "Tabs") {
       const items = JSON.stringify(node.attributes);
       if (/\bReact\b/.test(items) && /\bLit\b/.test(items)) {
-        problems.push({ file, line, message: "React and Lit tabs: use <FrameworkTabs>" });
+        problems.push({ file, line, message: "React and Lit tabs: use <IntegrationTabs>" });
       }
     }
-    if (node.name === "FrameworkTabs") {
+    if (node.name === "IntegrationTabs") {
       const names = node.children.map((child) => ("name" in child ? child.name : child.type));
       if (names.join() !== "ReactExample,LitExample") {
-        const message = "<FrameworkTabs>: needs one <ReactExample>, then one <LitExample>";
+        const message = "<IntegrationTabs>: needs one <ReactExample>, then one <LitExample>";
         problems.push({ file, line, message });
       }
     }

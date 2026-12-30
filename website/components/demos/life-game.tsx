@@ -1,0 +1,10 @@
+import { useEffect } from "react";
+import { GameOfLife } from "@/snippets/GameOfLife";
+import { store } from "@/snippets/life";
+
+/** The quick start's own component and store. The store starts when this module loads. */
+export function LifeGame() {
+  // The store outlives the page, so the clock must not keep running on the next one.
+  useEffect(() => () => store.dispatch({ id: "life/pause" }), []);
+  return <GameOfLife />;
+}
