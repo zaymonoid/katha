@@ -63,7 +63,7 @@ const makeFakeStore = () => {
 
 const mount = async (setup: (el: InstanceType<typeof QueryDevtools>) => void = () => {}) => {
   const { handle, put } = makeFakeStore();
-  const el = document.createElement("query-devtools");
+  const el = document.createElement("query-devtools") as InstanceType<typeof QueryDevtools>;
   setup(el);
   el.store = handle;
   document.body.appendChild(el);

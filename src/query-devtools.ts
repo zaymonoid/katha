@@ -440,13 +440,7 @@ export interface QueryDevtoolsOptions {
  * creating the frame if no devtool has yet. Returns the unmount.
  */
 export const mountQueryDevtools = ({ store }: QueryDevtoolsOptions): (() => void) => {
-  const element = document.createElement("query-devtools");
+  const element = document.createElement("query-devtools") as QueryDevtools;
   element.store = store;
   return mountDevtoolsTab({ id: "katha-query", title: "Queries", element, order: 10 });
 };
-
-declare global {
-  interface HTMLElementTagNameMap {
-    "query-devtools": QueryDevtools;
-  }
-}

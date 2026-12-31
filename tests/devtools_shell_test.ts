@@ -37,6 +37,8 @@ const {
 } = shellModule;
 type DevtoolsTab = import("../src/devtools-shell.ts").DevtoolsTab;
 type Shell = import("../src/devtools-shell.ts").KathaDevtoolsShell;
+type StoreTab = import("../src/devtools-panel.ts").KathaDevtools;
+type QueryTab = import("../src/query-devtools.ts").QueryDevtools;
 
 // Lit and happy-dom manage their own timers; disable Deno's leak detection.
 const sanitize = { sanitizeResources: false, sanitizeOps: false };
@@ -323,8 +325,8 @@ Deno.test({
         assertEquals(tabTitles(root), ["Store", "Queries"]);
         const content = shell.querySelector("katha-devtools")?.shadowRoot?.textContent ?? "";
         assert(!content.includes("katha devtools"), "the wordmark shows once, in the frame");
-        const store = shell.querySelector("katha-devtools");
-        const query = shell.querySelector("query-devtools");
+        const store = shell.querySelector<StoreTab>("katha-devtools");
+        const query = shell.querySelector<QueryTab>("query-devtools");
         assert(store?.active && !query?.active, "the store tab shows first");
 
         (root.querySelectorAll(".tab")[1] as HTMLElement).click();

@@ -159,7 +159,7 @@ export const ensureDevtoolsShell = (): KathaDevtoolsShell => {
   defineShell();
   const found = document.querySelector(`[${SHELL_ATTRIBUTE}]`);
   if (found) return found as KathaDevtoolsShell;
-  const shell = document.createElement("katha-devtools-shell");
+  const shell = document.createElement("katha-devtools-shell") as KathaDevtoolsShell;
   shell.setAttribute(SHELL_ATTRIBUTE, "");
   document.body.append(shell);
   return shell;
@@ -396,9 +396,3 @@ const defineShell = () => {
 };
 
 defineShell();
-
-declare global {
-  interface HTMLElementTagNameMap {
-    "katha-devtools-shell": KathaDevtoolsShell;
-  }
-}

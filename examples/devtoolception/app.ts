@@ -14,9 +14,14 @@
 
 import { startDemoApp } from "@katha-examples/demo-app";
 import { makeDevtools } from "@zaymonoid/katha/devtools";
+import type { KathaDevtools } from "@zaymonoid/katha/devtools-panel";
 import { mountQueryDevtools } from "@zaymonoid/katha/query-devtools";
 import "@zaymonoid/katha/devtools-panel";
-import { ensureDevtoolsShell, mountDevtoolsTab } from "@zaymonoid/katha/devtools-shell";
+import {
+  ensureDevtoolsShell,
+  type KathaDevtoolsShell,
+  mountDevtoolsTab,
+} from "@zaymonoid/katha/devtools-shell";
 
 const outer = makeDevtools();
 const outerPanel = makeDevtools();
@@ -24,8 +29,8 @@ const devtools = makeDevtools({ instrumentSelf: outer.instrument });
 
 const store = startDemoApp({ instrument: devtools.layer, title: "devtoolception" });
 
-const panel = (props: Partial<HTMLElementTagNameMap["katha-devtools"]>) =>
-  Object.assign(document.createElement("katha-devtools"), props);
+const panel = (props: Partial<KathaDevtools>) =>
+  Object.assign(document.createElement("katha-devtools") as KathaDevtools, props);
 
 // The normal frame, at the bottom, debugging the app. Its Store panel's UI
 // store is instrumented for the "Devtools panel" tab.
@@ -41,7 +46,7 @@ ensureDevtoolsShell().open = true;
 // A second frame, docked at the top, for the debuggers debugging the debugger.
 // No `data-katha-devtools-shell` attribute, so `mountDevtoolsTab` never finds
 // it; its own storage key, so the two frames keep their own prefs.
-const top = document.createElement("katha-devtools-shell");
+const top = document.createElement("katha-devtools-shell") as KathaDevtoolsShell;
 top.setAttribute("storage-key", "@zaymonoid/katha/devtoolception-shell");
 top.setAttribute("position", "top");
 top.setAttribute("button-position", "top-right");

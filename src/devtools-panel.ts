@@ -920,14 +920,8 @@ export interface StoreDevtoolsOptions {
  * creating the frame if no devtool has yet. Returns the unmount.
  */
 export const mountStoreDevtools = ({ devtools, store }: StoreDevtoolsOptions): (() => void) => {
-  const element = document.createElement("katha-devtools");
+  const element = document.createElement("katha-devtools") as KathaDevtools;
   element.devtools = devtools;
   element.store = store;
   return mountDevtoolsTab({ id: "katha-store", title: "Store", element, order: 0 });
 };
-
-declare global {
-  interface HTMLElementTagNameMap {
-    "katha-devtools": KathaDevtools;
-  }
-}

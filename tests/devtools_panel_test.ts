@@ -300,7 +300,9 @@ Deno.test({
       app.handle.put({ id: "dec" });
       yield* settle(() => devtools.handle.getState().steps.length === 2);
 
-      const el = document.createElement("katha-devtools");
+      const el = document.createElement(
+        "katha-devtools",
+      ) as import("../src/devtools-panel.ts").KathaDevtools;
       el.active = true;
       el.devtools = devtools.handle;
       el.store = app.handle;
