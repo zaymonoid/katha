@@ -23,6 +23,12 @@ export default async function Page({ params }: Props) {
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
       <DocsBody>
+        {page.slugs[0] === "guides" && (
+          <p className="guides-notice">
+            The guides are under active development. Expect conventions to change and quality to
+            improve.
+          </p>
+        )}
         <MDX components={getMDXComponents(page)} />
       </DocsBody>
     </DocsPage>

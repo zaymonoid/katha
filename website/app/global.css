@@ -77,6 +77,15 @@ h4 {
   font-family: var(--font-display);
 }
 
+.prose .guides-notice {
+  margin-block: 0 2rem;
+  padding: 0.5rem 0.875rem;
+  border-top: 2px solid var(--event);
+  background: color-mix(in srgb, var(--event) 8%, transparent);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
 .prose h2 {
   margin-top: 3rem;
   font-weight: 650;
