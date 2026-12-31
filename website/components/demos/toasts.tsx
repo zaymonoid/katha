@@ -10,9 +10,6 @@ const steps = {
   clear: dynamic(() => import("@/snippets/tutorial/clear/toast-list").then((m) => m.ToastList), {
     ssr: false,
   }),
-  every: dynamic(() => import("@/snippets/tutorial/every/toast-list").then((m) => m.ToastList), {
-    ssr: false,
-  }),
   hold: dynamic(() => import("@/components/demos/toast-list").then((m) => m.LiveToastList), {
     ssr: false,
   }),

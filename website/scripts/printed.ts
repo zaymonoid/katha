@@ -14,7 +14,7 @@ const tutorialSteps = {
   "state.ts": ["show", "hold"],
   "store.ts": ["show", "clear", "hold"],
   "combinators.ts": ["clear", "hold"],
-  "auto-dismiss.ts": ["clear", "every", "hold", "hold"],
+  "auto-dismiss.ts": ["clear", "hold", "hold"],
   "toast-list.tsx": ["show", "clear", "hold"],
   "toast.css": ["clear"],
 };

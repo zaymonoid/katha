@@ -40,7 +40,7 @@ A reducer returns `undefined` for an [action](/docs/concepts/actions) that chang
 
 ## Processes and time
 
-This test runs the [toast process](/docs/tutorial#one-timer-for-each-toast) from the second step of the tutorial. The second toast has a shorter duration, so the test also checks that each handler clears its own toast:
+This test runs the [toast process](/docs/tutorial#clear-each-toast-after-a-few-seconds) from the second step of the tutorial. The second toast has a shorter duration, so the test also checks that each handler clears its own toast:
 
 ```ts twoslash title="auto-dismiss.test.ts"
 // @filename: toast.ts

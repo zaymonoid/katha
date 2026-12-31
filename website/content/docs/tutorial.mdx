@@ -3,8 +3,6 @@ title: "Tutorial"
 description: "Build toast notifications that clear themselves after a few seconds, and stay while the pointer is over them."
 ---
 
-import { timers } from "./tutorial.demo";
-
 <ToastDemo step="hold" />
 
 Press Save a few times, then move the pointer over a toast.
@@ -275,7 +273,7 @@ import type { AppAction, AppState } from "./state.ts";
 export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<AppState, AppAction>();
 ```
 
-Each combinator runs a handler when an action arrives. They differ in what happens when the next action arrives before the handler ends. Start with `takeLatest`:
+Each combinator runs a handler when an action arrives. They differ in what happens when another action arrives while a handler is running. Every toast needs its own timer, so use [`takeEvery`](/docs/concepts/take-every), which lets every handler finish:
 
 ```ts twoslash title="auto-dismiss.ts"
 // @filename: toast.ts
@@ -290,9 +288,9 @@ export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<AppS
 // @filename: auto-dismiss.ts
 // ---cut---
 import { Effect } from "effect";
-import { takeLatest } from "./combinators.ts";
+import { takeEvery } from "./combinators.ts";
 
-export const autoDismiss = takeLatest(["toast/show"], (action, ctx, state) =>
+export const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
     yield* Effect.sleep(action.data.durationMs);
     yield* ctx.put({ id: "toast/clear", data: { id: state.toasts.lastId } });
@@ -473,48 +471,11 @@ customElements.define("toast-list", ToastList);
 </LitExample>
 </IntegrationTabs>
 
-Press Save once, and the toast clears when the bar runs out:
+Press Save a few times. Each toast clears when its bar runs out:
 
 <ToastDemo step="clear" />
 
 The timer sits beside the code you already had.
-
-But what if someone saves twice in three seconds? Press Save twice quickly. Both bars run out, and the first toast stays.
-
-## One timer for each toast
-
-`takeLatest` interrupts the handler that is still running when a new action arrives, so the second toast stopped the first toast's timer. [`takeEvery`](/docs/concepts/take-every) lets every handler finish:
-
-<Timeline demo={timers} />
-
-Toasts need `takeEvery`:
-
-```ts twoslash title="auto-dismiss.ts" {2,4}
-// @filename: toast.ts
-export * from "@/snippets/tutorial/every/toast";
-// @filename: state.ts
-export * from "@/snippets/tutorial/every/state";
-// @filename: combinators.ts
-import { combinators } from "@zaymonoid/katha";
-import type { AppAction, AppState } from "./state.ts";
-
-export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<AppState, AppAction>();
-// @filename: auto-dismiss.ts
-// ---cut---
-import { Effect } from "effect";
-import { takeEvery } from "./combinators.ts";
-
-export const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
-  Effect.gen(function* () {
-    yield* Effect.sleep(action.data.durationMs);
-    yield* ctx.put({ id: "toast/clear", data: { id: state.toasts.lastId } });
-  }),
-);
-```
-
-Press Save as quickly as you like:
-
-<ToastDemo step="every" />
 
 What if someone closes a toast before the timer ends? Nothing needs to change. The timer still ends and puts `toast/clear`, and the reducer finds no toast with that id.
 
