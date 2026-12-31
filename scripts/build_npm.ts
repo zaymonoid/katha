@@ -8,7 +8,7 @@ await build({
     { name: "./lit", path: "./src/lit.ts" },
     { name: "./react", path: "./src/react.ts" },
     { name: "./query", path: "./src/query.ts" },
-    { name: "./query-devtools", path: "./src/query-devtools.ts" },
+    { name: "./query-inspector", path: "./src/query-inspector.ts" },
     { name: "./devtools", path: "./src/devtools.ts" },
     { name: "./debugger", path: "./src/debugger.ts" },
     { name: "./devtools-shell", path: "./src/devtools-shell.ts" },

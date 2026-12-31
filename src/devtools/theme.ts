@@ -1,6 +1,6 @@
 /**
  * The look every katha devtool shares — the shell, the debugger, the
- * query devtools — so their tabs read as one tool. Each element adds these to
+ * query inspector — so their tabs read as one tool. Each element adds these to
  * its own `static styles`.
  *
  * @module

@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 
 /**
- * Render smoke tests for `<query-devtools>`: self-contained shadow DOM,
+ * Render smoke tests for `<katha-query-inspector>`: self-contained shadow DOM,
  * the refresh tick following `active`, invalidation.
  */
 
@@ -27,7 +27,7 @@ import {
 } from "../src/query.ts";
 import type { StoreHandle } from "../src/types.ts";
 
-const { QueryDevtools } = await import("../src/query-devtools.ts");
+const { KathaQueryInspector } = await import("../src/query-inspector.ts");
 
 // Lit and happy-dom manage their own timers; disable Deno's leak detection.
 const sanitize = { sanitizeResources: false, sanitizeOps: false };
@@ -61,9 +61,11 @@ const makeFakeStore = () => {
   return { handle, put };
 };
 
-const mount = async (setup: (el: InstanceType<typeof QueryDevtools>) => void = () => {}) => {
+const mount = async (setup: (el: InstanceType<typeof KathaQueryInspector>) => void = () => {}) => {
   const { handle, put } = makeFakeStore();
-  const el = document.createElement("query-devtools") as InstanceType<typeof QueryDevtools>;
+  const el = document.createElement("katha-query-inspector") as InstanceType<
+    typeof KathaQueryInspector
+  >;
   setup(el);
   el.store = handle;
   document.body.appendChild(el);
@@ -77,7 +79,7 @@ const mount = async (setup: (el: InstanceType<typeof QueryDevtools>) => void = (
 };
 
 Deno.test({
-  name: "<query-devtools> renders into its own shadow root and fills its container",
+  name: "<katha-query-inspector> renders into its own shadow root and fills its container",
   ...sanitize,
   fn: async () => {
     const { el, root } = await mount();
@@ -91,7 +93,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "<query-devtools> ticks relative times only while active",
+  name: "<katha-query-inspector> ticks relative times only while active",
   ...sanitize,
   fn: async () => {
     const { el } = await mount();
@@ -109,7 +111,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "<query-devtools> lists entries, shows the selected one and invalidates its query",
+  name: "<katha-query-inspector> lists entries, shows the selected one and invalidates its query",
   ...sanitize,
   fn: async () => {
     const { el, root, put, click } = await mount();

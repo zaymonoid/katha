@@ -9,7 +9,7 @@ import { startDemoApp } from "@katha-examples/demo-app";
 import { type KathaDebugger, mountDebugger } from "@zaymonoid/katha/debugger";
 import { makeDevtools } from "@zaymonoid/katha/devtools";
 import { ensureDevtoolsShell, type KathaDevtoolsShell } from "@zaymonoid/katha/devtools-shell";
-import { mountQueryDevtools } from "@zaymonoid/katha/query-devtools";
+import { mountQueryInspector } from "@zaymonoid/katha/query-inspector";
 
 /** Debugs `appDevtools`: everything in the bottom shell's Debugger tab. */
 const devtoolsForDevtools = makeDevtools();
@@ -24,7 +24,7 @@ const store = startDemoApp({ instrument: appDevtools.layer, title: "devtoolcepti
 const appShell = ensureDevtoolsShell();
 appShell.instrument = devtoolsForDevtoolsShell.instrument;
 mountDebugger({ devtools: appDevtools.handle, store });
-mountQueryDevtools({ store });
+mountQueryInspector({ store });
 appShell.open = true;
 
 const debuggerElement = (props: Partial<KathaDebugger>) =>

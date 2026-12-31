@@ -1,6 +1,6 @@
 /**
  * katha devtools demo — the shared demo app, instrumented with `makeDevtools`
- * and inspected with the debugger and the query devtools, two tabs of
+ * and inspected with the debugger and the query inspector, two tabs of
  * katha's shared devtools shell.
  */
 
@@ -18,18 +18,21 @@ const store = startDemoApp({ instrument: devtools?.layer, title: "devtools demo"
 
 if (devtools) {
   // Each tool mounts a tab into the one shared devtools shell; whichever
-  // loads first creates it, and either works alone: `?tools=store` or
+  // loads first creates it, and either works alone: `?tools=debugger` or
   // `?tools=query` mounts just one. Each is a chunk of its own, loaded only
   // when enabled.
-  const tools = new URLSearchParams(location.search).get("tools")?.split(",") ?? ["store", "query"];
+  const tools = new URLSearchParams(location.search).get("tools")?.split(",") ?? [
+    "debugger",
+    "query",
+  ];
   await Promise.all([
-    tools.includes("store") &&
+    tools.includes("debugger") &&
       import("@zaymonoid/katha/debugger").then(({ mountDebugger }) =>
         mountDebugger({ devtools: devtools.handle, store }),
       ),
     tools.includes("query") &&
-      import("@zaymonoid/katha/query-devtools").then(({ mountQueryDevtools }) =>
-        mountQueryDevtools({ store }),
+      import("@zaymonoid/katha/query-inspector").then(({ mountQueryInspector }) =>
+        mountQueryInspector({ store }),
       ),
   ]);
 }

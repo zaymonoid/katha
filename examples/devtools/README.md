@@ -3,9 +3,9 @@
 The shared demo app ([`../demo-app`](../demo-app)): a todo list, a fruit search
 and a favourites list, its store instrumented by `makeDevtools()`, with two devtools sharing one shell
 (`@zaymonoid/katha/devtools-shell`): the debugger (`mountDebugger`)
-and the query cache (`mountQueryDevtools`), each a tab. One trigger
+and the query cache (`mountQueryInspector`), each a tab. One trigger
 (bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
-to dock it at the top or bottom. Open `?tools=query` or `?tools=store` to load
+to dock it at the top or bottom. Open `?tools=query` or `?tools=debugger` to load
 only one: the shell then has a single tab.
 
 ![Both tools in the shared shell](../../docs/devtools-shell-both.png)
@@ -31,7 +31,7 @@ port). Things to try:
 - jump back to a loading or failed step: the store shows it, but nothing
   refetches. A fetch landing while you travel is recorded and shown when you
   go live. A star clicked while travelling is held until you go live;
-- open the Queries tab: every search text is an entry under
+- open the Query inspector tab: every search text is an entry under
   `fruitSearch`, favourites under `favourites`. Select one to see its data;
   Invalidate refetches it, and the debugger logs the `katha/query/…` actions;
 - add a todo (a three-deep saga chain: added → saved → notice → cleared),

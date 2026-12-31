@@ -62,7 +62,7 @@ Legend: ✓ has it · ~ partial or plugin-only · – no · **katha** is the cur
 | Custom serialisation                    | ✓ `serialize`             | –                   | ✓ `serialize`      | –           | n/a (all data)                            | –                                      | –                              | –                   | –                            | ✓ `onBackup`    | –            | –                                     |
 | Remote / out-of-process UI              | ✓ remotedev               | –                   | ✓ iframe / relay   | ✓           | –                                         | –                                      | ✓ (Redux DT bridge)            | ✓ ws to VS Code     | –                            | ✓               | ✓ VS Code ws | – (but see §2.8)                      |
 | Catch reducer errors                    | ✓ `shouldCatchErrors`     | ✓ `effectRejected`  | –                  | –           | n/a                                       | ✓ `error`                              | –                              | ✓ pause on defect   | ✓ error status               | ✓               | –            | –                                     |
-| Query / cache view                      | ✓ RTK Query monitor _(k)_ | –                   | –                  | –           | –                                         | –                                      | –                              | –                   | ✓                            | ✓ API calls     | ✓            | separate `query-devtools.ts`          |
+| Query / cache view                      | ✓ RTK Query monitor _(k)_ | –                   | –                  | –           | –                                         | –                                      | –                              | –                   | ✓                            | ✓ API calls     | ✓            | separate `query-inspector.ts`         |
 
 Sources behind the matrix:
 
@@ -263,7 +263,7 @@ far more than a flat action log. Example: "`todos/["all"]` loading 120 ms → su
 
 - Pure: `queryTimeline(h): Map<queryName, Map<key, Segment[]>>`, derived from `steps` (the actions'
   `data.query` / `data.key`) and `states`. It needs no new recording.
-- Add a timeline tab to the existing `query-devtools.ts`. Clicking a segment `jumped`s to the step.
+- Add a timeline tab to the existing `query-inspector.ts`. Clicking a segment `jumped`s to the step.
 - With §2.1, segments that ended by interruption ("response predates invalidation", per the table in
   `query.ts`) can be drawn as cancelled, not as missing.
 

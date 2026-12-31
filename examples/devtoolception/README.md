@@ -2,7 +2,7 @@
 
 The debugger, debugged by itself. The shared demo app
 ([`../demo-app`](../demo-app)) runs under a debugger as usual — the
-bottom shell, with its Debugger and Queries tabs. A second shell docked at the
+bottom shell, with its Debugger and Query inspector tabs. A second shell docked at the
 top debugs that one:
 
 - **Devtools for devtools** debugs the Debugger tab (its log, cursor, playback,

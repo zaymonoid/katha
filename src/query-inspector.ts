@@ -3,12 +3,12 @@
  * tab of the shared devtools shell (`@zaymonoid/katha/devtools-shell`):
  *
  * ```ts
- * import { mountQueryDevtools } from "@zaymonoid/katha/query-devtools";
+ * import { mountQueryInspector } from "@zaymonoid/katha/query-inspector";
  *
- * mountQueryDevtools({ store }); // a StoreHandle whose state has a `queries` slice
+ * mountQueryInspector({ store }); // a StoreHandle whose state has a `queries` slice
  * ```
  *
- * The `<query-devtools>` element is the tab's content and can also be placed
+ * The `<katha-query-inspector>` element is the tab's content and can also be placed
  * anywhere on its own: it fills its container.
  *
  * @module
@@ -149,14 +149,14 @@ function absoluteTime(ts: number | undefined): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Lit custom element (`<query-devtools>`) that renders an interactive view
+ * Lit custom element (`<katha-query-inspector>`) that renders an interactive view
  * for inspecting and invalidating cached queries at runtime.
  *
  * Self-contained: renders into its own shadow root with its own styles and
  * fills its container. Relative times tick while `active` is set — the
  * devtools shell sets it while the tab is on screen. CSS part: `root`.
  */
-export class QueryDevtools extends LitElement {
+export class KathaQueryInspector extends LitElement {
   // `static properties` with `declare`d fields rather than decorators, so the
   // module runs as bundled (decorators survive `deno bundle` / esbuild as-is)
   // and class fields don't shadow Lit's reactive accessors.
@@ -427,20 +427,26 @@ export class QueryDevtools extends LitElement {
   ];
 }
 
-if (!customElements.get("query-devtools")) customElements.define("query-devtools", QueryDevtools);
+if (!customElements.get("katha-query-inspector"))
+  customElements.define("katha-query-inspector", KathaQueryInspector);
 
-/** Options for {@linkcode mountQueryDevtools}. */
-export interface QueryDevtoolsOptions {
+/** Options for {@linkcode mountQueryInspector}. */
+export interface QueryInspectorOptions {
   /** The store handle whose state has a `queries` slice. */
   readonly store: Store;
 }
 
 /**
- * Mount the query cache as the "Queries" tab of the page's devtools shell,
+ * Mount the query cache as the "Query inspector" tab of the page's devtools shell,
  * creating the shell if no devtool has yet. Returns the unmount.
  */
-export const mountQueryDevtools = ({ store }: QueryDevtoolsOptions): (() => void) => {
-  const element = document.createElement("query-devtools") as QueryDevtools;
+export const mountQueryInspector = ({ store }: QueryInspectorOptions): (() => void) => {
+  const element = document.createElement("katha-query-inspector") as KathaQueryInspector;
   element.store = store;
-  return mountDevtoolsTab({ id: "katha-query", title: "Queries", element, order: 10 });
+  return mountDevtoolsTab({
+    id: "katha-query-inspector",
+    title: "Query inspector",
+    element,
+    order: 10,
+  });
 };

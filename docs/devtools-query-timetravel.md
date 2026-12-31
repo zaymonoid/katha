@@ -94,7 +94,7 @@ carried in the action. The reducer never reads the clock. So:
 `staleTime` is ever added, decide staleness in the reconciler against `Date.now()`, never in the
 reducer or the selectors.
 
-The one clock leak is `query-devtools.ts`. Its "updated N ago" is `Date.now() - dataUpdatedAt`, so a
+The one clock leak is `query-inspector.ts`. Its "updated N ago" is `Date.now() - dataUpdatedAt`, so a
 past state looks older than it was. **Recommend.** Measure against the viewed step's `at` while
 travelling. It's cosmetic.
 
@@ -392,7 +392,7 @@ turn it into a double fetch. Fix 1 makes it impossible rather than unlikely.
    going live, so mutations don't fire later, out of context.
 5. ✅ **Give reconciler puts a cause**, for the debugger's chains. Done with fetch and mutation handler
    runs (fix 4).
-6. **Measure "updated N ago" against the viewed step** in `query-devtools.ts`, and document that
+6. **Measure "updated N ago" against the viewed step** in `query-inspector.ts`, and document that
    staleness must stay out of the reducer if `staleTime` arrives.
 7. **Document serialisability**: query data and mutation variables must be JSON, or go through the
    Schema codec.

@@ -20,7 +20,7 @@ All notable changes to katha are recorded here. The format follows
 ### Changed
 
 - `dispatch` is a required member of `StoreHandle`, and katha's own code (`useMutation`, the query
-  devtools) calls it instead of `put`. If you write a handle by hand, such as a fake in a test, add
+  inspector) calls it instead of `put`. If you write a handle by hand, such as a fake in a test, add
   `dispatch` next to `put`, as the same function. One with only `put` no longer type-checks, and
   throws when katha dispatches through it. A handle that spreads a real one and replaces only `put`,
   such as a logging wrapper, still type-checks, but katha's own actions no longer go through it.
@@ -31,19 +31,22 @@ All notable changes to katha are recorded here. The format follows
   constants needs no change; code matching the strings, and saved devtools sessions or logs holding
   the old ids, do.
 
+- **Breaking:** the query devtools are the query inspector, one of the devtools the shell hosts
+  next to the debugger. `@zaymonoid/katha/query-devtools` is now `@zaymonoid/katha/query-inspector`,
+  `<query-devtools>` is `<katha-query-inspector>`, and `QueryDevtools` is `KathaQueryInspector`.
 - **Breaking:** the devtools share one shell. `@zaymonoid/katha/devtools-shell` adds
   `<katha-devtools-shell>`, a single trigger button and a docked, resizable set of tabs (Alt+Shift+D;
-  open state, tab, height and edge persist), and `mountDevtoolsTab`. `mountQueryDevtools({ store })`
+  open state, tab, height and edge persist), and `mountDevtoolsTab`. `mountQueryInspector({ store })`
   and `mountDebugger({ devtools, store })` mount each tool as a tab, creating the shell if
-  needed. `<query-devtools>` and `<katha-debugger>` are now content only: they lost their own
+  needed. `<katha-query-inspector>` and `<katha-debugger>` are now content only: they lost their own
   trigger buttons, `button-position` / `position` / `open` attributes, the
   `--query-devtools-height` property and the `trigger` part, and fill their container.
 
-- `<query-devtools>` styles itself: it renders into a shadow root with its own CSS instead of
+- `<katha-query-inspector>` styles itself: it renders into a shadow root with its own CSS instead of
   Tailwind classes in the light DOM, so it no longer needs the host page to load Tailwind (or scan
   katha's sources). It looks the same. If you styled or queried its internals from outside, use the
   new `root` CSS part and `el.shadowRoot`.
-- `<query-devtools>` works when bundled: it declares its reactive properties with `static
+- `<katha-query-inspector>` works when bundled: it declares its reactive properties with `static
   properties` instead of decorators, which `deno bundle` / esbuild left in the output as syntax
   browsers can't parse.
 
