@@ -16,16 +16,10 @@ const appDebugger = devtoolsEnabled
 const store = startDemoApp({ instrument: appDebugger?.layer, title: "devtools demo" });
 
 if (appDebugger) {
-  // Each devtool is a tab of the one shell. `?tools=debugger` or
-  // `?tools=query` mounts just one. A tab's view loads when it first opens.
-  const tools = new URLSearchParams(location.search).get("tools")?.split(",") ?? [
-    "debugger",
-    "query",
-  ];
   const [{ mountDevtool }, { makeQueryInspector }] = await Promise.all([
     import("@zaymonoid/katha/devtools-shell"),
     import("@zaymonoid/katha/query-inspector"),
   ]);
-  if (tools.includes("debugger")) mountDevtool(appDebugger);
-  if (tools.includes("query")) mountDevtool(makeQueryInspector({ store }));
+  mountDevtool(appDebugger);
+  mountDevtool(makeQueryInspector({ store }));
 }

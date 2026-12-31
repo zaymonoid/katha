@@ -5,8 +5,7 @@ and a favourites list, its store instrumented by `makeDebugger()`, with two devt
 (`@zaymonoid/katha/devtools-shell`), each mounted with `mountDevtool`: the
 debugger (`makeDebugger()`) and the query inspector (`makeQueryInspector({ store })`). One trigger
 (bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
-to dock it at the top or bottom. Open `?tools=query` or `?tools=debugger` to load
-only one: the shell then has a single tab.
+to dock it at the top or bottom.
 
 ![Both tools in the shared shell](../../docs/devtools-shell-both.png)
 
