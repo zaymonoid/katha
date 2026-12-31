@@ -55,7 +55,7 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
   switch (action.id) {
     case "toast/show": {
       const id = state.lastId + 1;
-      return { ...state, lastId: id, items: [...state.items, { ...action.data, id }] };
+      return { ...state, lastId: id, items: [{ ...action.data, id }, ...state.items] };
     }
     case "toast/clear":
       return { ...state, items: state.items.filter((toast) => toast.id !== action.data.id) };
@@ -134,6 +134,8 @@ Four parts turn the reducer into something a component can import:
 
 The [React](/docs/ui/react) and [Lit](/docs/ui/lit) integrations select a value from the state, and render the component again when the value changes.
 
+Components never see an Effect type: they read plain values and call `dispatch`, which returns nothing. What you write is idiomatic React or Lit:
+
 <IntegrationTabs>
 <ReactExample>
 
@@ -201,6 +203,7 @@ export * from "@/snippets/tutorial/show/store";
 // ---cut---
 import { fromStore } from "@zaymonoid/katha/lit";
 import { html, LitElement } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { store } from "./store.ts";
 
 export class ToastList extends LitElement {
@@ -215,7 +218,9 @@ export class ToastList extends LitElement {
         Save
       </button>
       <div role="log">
-        ${this.toasts.value.map(
+        ${repeat(
+          this.toasts.value,
+          (toast) => toast.id,
           (toast) => html`
             <p>
               ${toast.message} #${toast.id}
@@ -407,13 +412,14 @@ export function ToastList() {
 </ReactExample>
 <LitExample>
 
-```ts twoslash title="toast-list.ts" {2,6-20,42-45}
+```ts twoslash title="toast-list.ts" {2,7-21,45-48}
 // @filename: store.ts
 export * from "@/snippets/tutorial/clear/store";
 // @filename: toast-list.ts
 // ---cut---
 import { fromStore } from "@zaymonoid/katha/lit";
 import { css, html, LitElement } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { store } from "./store.ts";
 
 export class ToastList extends LitElement {
@@ -443,7 +449,9 @@ export class ToastList extends LitElement {
         Save
       </button>
       <div role="log">
-        ${this.toasts.value.map(
+        ${repeat(
+          this.toasts.value,
+          (toast) => toast.id,
           (toast) => html`
             <p>
               ${toast.message} #${toast.id}
@@ -517,7 +525,7 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
       return {
         ...state,
         lastId: id,
-        items: [...state.items, { ...action.data, id, held: false }],
+        items: [{ ...action.data, id, held: false }, ...state.items],
       };
     }
     case "toast/clear":
@@ -599,13 +607,14 @@ export function ToastList() {
 </ReactExample>
 <LitExample>
 
-```ts twoslash title="toast-list.ts" {34-37,47}
+```ts twoslash title="toast-list.ts" {37-40,50}
 // @filename: store.ts
 export * from "@/snippets/tutorial/hold/store";
 // @filename: toast-list.ts
 // ---cut---
 import { fromStore } from "@zaymonoid/katha/lit";
 import { css, html, LitElement } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { store } from "./store.ts";
 
 export class ToastList extends LitElement {
@@ -635,7 +644,9 @@ export class ToastList extends LitElement {
         Save
       </button>
       <div role="log">
-        ${this.toasts.value.map(
+        ${repeat(
+          this.toasts.value,
+          (toast) => toast.id,
           (toast) => html`
             <p
               @pointerenter=${() => store.dispatch({ id: "toast/hold", data: { id: toast.id } })}
@@ -710,9 +721,9 @@ Press Save a few times, then move the pointer over one toast:
 
 Look back at how the toasts grew. Each new requirement was mostly new code beside the old code, and what already worked kept working.
 
-katha unbraids view, state and process:
+**katha unbraids view, state and process:**
 
-- **Components** react to changing state and dispatch actions. That's all they need to care about.
+- **Components** react to changing state and dispatch actions. That's all they need to care about. No Effect types reach them, so they stay idiomatic React or Lit.
 - **Reducers** decide the next state.
 - **Processes** orchestrate what happens over time: the timers, the waiting, the cancelling.
 
@@ -753,7 +764,7 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
       return {
         ...state,
         lastId: id,
-        items: [...state.items, { ...action.data, id, held: false }],
+        items: [{ ...action.data, id, held: false }, ...state.items],
       };
     }
     case "toast/clear":

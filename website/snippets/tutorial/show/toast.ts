@@ -21,7 +21,7 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
   switch (action.id) {
     case "toast/show": {
       const id = state.lastId + 1;
-      return { ...state, lastId: id, items: [...state.items, { ...action.data, id }] };
+      return { ...state, lastId: id, items: [{ ...action.data, id }, ...state.items] };
     }
     case "toast/clear":
       return { ...state, items: state.items.filter((toast) => toast.id !== action.data.id) };

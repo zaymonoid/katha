@@ -27,7 +27,7 @@ export const toastReducer: Reducer<ToastState, ToastAction> = (state, action) =>
       return {
         ...state,
         lastId: id,
-        items: [...state.items, { ...action.data, id, held: false }],
+        items: [{ ...action.data, id, held: false }, ...state.items],
       };
     }
     case "toast/clear":
