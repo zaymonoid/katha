@@ -17,12 +17,14 @@
  * its state survives switching tabs and closing the panel. The frame sets the
  * `active` attribute on it while it is the tab on screen.
  *
- * Open state, active tab, height and edge persist in `localStorage`.
+ * Which tab is on screen is the frame's katha store ({@linkcode PanelState});
+ * open state, the tab last chosen, height and edge persist in `localStorage`.
  * Alt+Shift+D toggles the panel.
  *
  * @module
  */
 
+import { Effect, Fiber } from "effect";
 import {
   type CSSResultGroup,
   css,
@@ -33,7 +35,10 @@ import {
   type TemplateResult,
 } from "lit";
 import { devtoolsTokens } from "./devtools/theme.ts";
+import { makeStore, StoreInstrument } from "./makeStore.ts";
 import { PACKAGE_NAME } from "./package.ts";
+import { createStoreRef } from "./ref.ts";
+import type { StoreHandle } from "./types.ts";
 
 // ---------------------------------------------------------------------------
 // Pure helpers
@@ -49,6 +54,20 @@ export interface DevtoolsTab {
   /** Tabs are ordered by `order`, then `id` — never by load order. Default 0. */
   readonly order?: number;
 }
+
+/** The frame's store: which mounted tab is on screen. */
+export interface PanelState {
+  /** The chosen tab's id, mounted or not; `null` shows the first. */
+  readonly tab: string | null;
+}
+
+export type PanelAction = {
+  readonly id: "panel/tabSelected";
+  readonly data: { readonly id: string };
+};
+
+export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefined =>
+  s.tab === a.data.id ? undefined : { tab: a.data.id };
 
 /** Viewport edge the open panel docks to. */
 export type DockPosition = "bottom" | "top";
@@ -194,6 +213,15 @@ export class KathaDevtoolsShell extends LitElement {
     return this.getAttribute("storage-key") ?? STORAGE_KEY;
   }
 
+  /**
+   * Instrument for the frame's store, to debug it: another debugger's
+   * `instrument`. Set it before the frame first renders.
+   */
+  declare instrument: StoreInstrument | undefined;
+
+  private _panel: StoreHandle<PanelState, PanelAction> | undefined;
+  private _panelFiber: Fiber.Fiber<unknown> | undefined;
+
   declare private _tabs: readonly DevtoolsTab[];
   declare private _prefs: ShellPrefs;
 
@@ -213,11 +241,39 @@ export class KathaDevtoolsShell extends LitElement {
     };
     this._prefs = parsePrefs(readStorage(this._storageKey), defaults);
     window.addEventListener("keydown", this._onKey);
+    this._startPanel();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._onKey);
+    if (this._panelFiber) Effect.runFork(Fiber.interrupt(this._panelFiber));
+    this._panelFiber = undefined;
+  }
+
+  /** The store boots a microtask later, so `instrument` can be set on a frame just created. */
+  private _startPanel() {
+    const initialState: PanelState = { tab: this._prefs.tab };
+    const { ref, attach } = createStoreRef<PanelState, PanelAction>(initialState);
+    this._panel = ref;
+    ref.subscribe(() => this.requestUpdate());
+    queueMicrotask(() => {
+      if (this._panel !== ref || !this.isConnected) return;
+      this._panelFiber = Effect.runFork(
+        Effect.scoped(
+          Effect.gen(function* () {
+            attach(
+              yield* makeStore({ initialState, reduce: reducePanel, process: () => Effect.void }),
+            );
+            yield* Effect.never;
+          }),
+        ).pipe(Effect.provideService(StoreInstrument, this.instrument ?? ((config) => config))),
+      );
+    });
+  }
+
+  private get _active(): DevtoolsTab | undefined {
+    return activeTab(this._tabs, this._panel?.getState().tab ?? null);
   }
 
   /** Mount `tab`; mounting an id again replaces that tab. Returns the unmount. */
@@ -247,6 +303,7 @@ export class KathaDevtoolsShell extends LitElement {
 
   /** Show tab `id` (remembered even if it isn't mounted yet). */
   select(id: string): void {
+    this._panel?.dispatch({ id: "panel/tabSelected", data: { id } });
     this._setPrefs({ tab: id, open: true });
   }
 
@@ -282,7 +339,7 @@ export class KathaDevtoolsShell extends LitElement {
 
   /** Slot the active tab and flag it; the rest stay in the light DOM, unrendered. */
   protected willUpdate(): void {
-    const active = activeTab(this._tabs, this._prefs.tab);
+    const active = this._active;
     for (const t of this._tabs) {
       const on = t === active;
       if (on) t.element.setAttribute("slot", "active");
@@ -312,7 +369,7 @@ export class KathaDevtoolsShell extends LitElement {
 
   private _renderDock(position: DockPosition) {
     const tabs = orderTabs(this._tabs);
-    const active = activeTab(tabs, this._prefs.tab);
+    const active = this._active;
     const height = clampHeight(this._prefs.height, viewportHeight());
     const other = position === "bottom" ? "top" : "bottom";
     return html`<section part="dock" class="dock ${position}" style="height:${height}px">

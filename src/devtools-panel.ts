@@ -17,15 +17,21 @@
  * its own styles; it fills its container. Keyboard while `active` (the
  * frame sets it while the tab is on screen): ←/→ step, Esc back to live.
  *
- * The panel's UI state is a katha store of its own (`devtools/panel.ts`).
- * Playback belongs to the debugger store; the tab stops it when it goes off
- * screen or is unmounted.
+ * Everything it shows lives in the debugger's store. The tab stops playback
+ * when it goes off screen or is unmounted.
  *
  * @module
  */
 
-import { Effect, Fiber } from "effect";
-import { type CSSResultGroup, css, html, LitElement, nothing, type TemplateResult } from "lit";
+import {
+  type CSSResultGroup,
+  css,
+  html,
+  LitElement,
+  nothing,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import {
   type Change,
@@ -63,14 +69,10 @@ import {
   labelCounts,
   labelGroups,
   layoutRuns,
-  makePanelState,
-  type PanelAction,
-  type PanelState,
   parseAction,
   parseLogWidth,
   parseSession,
   previewValue,
-  reducePanel,
   revealScroll,
   roleIn,
   runDuration,
@@ -78,17 +80,15 @@ import {
   splitColumns,
   statusCounts,
   stepLabel,
-  type Tab,
   type TraceRow,
   timeWindow,
   traceTree,
 } from "./devtools/panel.ts";
 import { devtoolsControls, devtoolsTokens } from "./devtools/theme.ts";
+import { makeViewState, type Tab, type ViewState } from "./devtools/view.ts";
 import { mountDevtoolsTab } from "./devtools-shell.ts";
-import { makeStore, StoreInstrument } from "./makeStore.ts";
 import { PACKAGE_NAME } from "./package.ts";
-import { createStoreRef } from "./ref.ts";
-import type { Action, StoreHandle } from "./types.ts";
+import type { Action } from "./types.ts";
 
 type AnyStep = Step<unknown, Action>;
 
@@ -168,21 +168,11 @@ export class KathaDevtools extends LitElement {
   /** The app store's handle — enables the dispatch box. */
   declare store: DispatchTarget | undefined;
 
-  /**
-   * Instrument for the panel's own UI store: another debugger's `instrument`,
-   * to debug this panel. Read when the panel connects. Default: none.
-   */
-  declare instrument: StoreInstrument | undefined;
-
-  private _panel: StoreHandle<PanelState, PanelAction> | undefined;
-  private _panelFiber: Fiber.Fiber<unknown> | undefined;
-  private _panelState: PanelState = makePanelState();
-  private _unsubs: (() => void)[] = [];
+  private _unsubscribe: (() => void) | undefined;
   private _subscribedTo: DevtoolsHandle | undefined;
 
   connectedCallback(): void {
     super.connectedCallback();
-    if (!this._panel) this._startPanel(makePanelState(this.active, readLogWidth()));
     window.addEventListener("keydown", this._onKey);
   }
 
@@ -192,34 +182,21 @@ export class KathaDevtools extends LitElement {
     this._dbg({ id: "devtools/playStopped" });
     window.removeEventListener("keydown", this._onKey);
     this._unsubscribeDevtools();
-    this._stopPanel();
   }
 
-  protected willUpdate(): void {
-    if (this.active !== this._panelState.open) {
-      this._ui({ id: "panel/openSet", data: { open: this.active } });
-      // Out of sight, playback stops.
-      if (!this.active) this._dbg({ id: "devtools/playStopped" });
-    }
+  protected willUpdate(changed: PropertyValues<this>): void {
+    // Going out of sight stops playback.
+    if (changed.get("active") && !this.active) this._dbg({ id: "devtools/playStopped" });
     if (this.devtools !== this._subscribedTo) {
       this._unsubscribeDevtools();
       this._subscribedTo = this.devtools;
-      this._seenCursor = this.devtools?.getState().cursor;
-      const off = this.devtools?.subscribe((h) => {
-        // Whatever moves the cursor (playback, another tool), the inspector
-        // follows it: drop any pinned selection and reveal the step.
-        if (h.cursor !== this._seenCursor) {
-          this._seenCursor = h.cursor;
-          this._ui({ id: "panel/selected", data: { seq: null } });
-        }
-        this.requestUpdate();
-      });
-      if (off) this._unsubs.push(off);
+      this._unsubscribe = this.devtools?.subscribe(() => this.requestUpdate());
+      const width = readLogWidth();
+      if (width !== null && width !== this._view.logWidth) {
+        this._dbg({ id: "devtools/logWidthSet", data: { width } });
+      }
     }
   }
-
-  /** The debugger's cursor when last seen, to notice it moving. */
-  private _seenCursor: number | null | undefined;
 
   /** The step the log last showed as selected, to scroll only when it changes. */
   private _shownSeq: number | null | undefined;
@@ -233,7 +210,7 @@ export class KathaDevtools extends LitElement {
     const h = this.devtools?.getState();
     const rows = this.renderRoot.querySelector<HTMLElement>(".rows");
     if (!h || !rows) return;
-    const ui = this._panelState;
+    const ui = h.view;
     const shown = ui.selected ?? h.steps[viewedIndex(h)]?.seq ?? null;
     const changed = shown !== this._shownSeq;
     this._shownSeq = shown;
@@ -255,46 +232,9 @@ export class KathaDevtools extends LitElement {
     if (to !== undefined) rows.scrollTop = to;
   }
 
-  // -------------------------------------------------------------------------
-  // Panel store lifecycle — the effectful edge
-  // -------------------------------------------------------------------------
-
-  private _startPanel(initial: PanelState) {
-    const { ref, attach } = createStoreRef<PanelState, PanelAction>(initial);
-    this._panel = ref;
-    this._panelState = initial;
-    const instrument: StoreInstrument = this.instrument ?? ((config) => config);
-    this._panelFiber = Effect.runFork(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const store = yield* makeStore({
-            initialState: initial,
-            reduce: reducePanel,
-            process: () => Effect.void,
-          }).pipe(Effect.provideService(StoreInstrument, instrument));
-          attach(store);
-          yield* Effect.never;
-        }),
-      ),
-    );
-    this._panelUnsub = ref.subscribe((s) => {
-      this._panelState = s;
-      this.requestUpdate();
-    });
-  }
-
-  private _panelUnsub: (() => void) | undefined;
-
-  private _stopPanel() {
-    this._panelUnsub?.();
-    if (this._panelFiber) Effect.runFork(Fiber.interrupt(this._panelFiber));
-    this._panel = undefined;
-    this._panelFiber = undefined;
-  }
-
   private _unsubscribeDevtools() {
-    for (const off of this._unsubs) off();
-    this._unsubs = [];
+    this._unsubscribe?.();
+    this._unsubscribe = undefined;
     this._subscribedTo = undefined;
   }
 
@@ -302,23 +242,17 @@ export class KathaDevtools extends LitElement {
   // Intents
   // -------------------------------------------------------------------------
 
-  private _ui = (a: PanelAction) => this._panel?.dispatch(a);
   private _dbg = (a: DevtoolsAction<unknown, Action>) => this.devtools?.dispatch(a);
 
-  /**
-   * Move the debugger's cursor (which stops playback); the inspector follows
-   * it, even when the cursor doesn't move (Esc while live).
-   */
-  private _travel = (a: DevtoolsAction<unknown, Action>) => {
-    this._ui({ id: "panel/selected", data: { seq: null } });
-    this._dbg(a);
-  };
+  private get _view(): ViewState {
+    return this.devtools?.getState().view ?? makeViewState();
+  }
 
   private _onKey = (e: KeyboardEvent) => {
-    if (!this._panelState.open || !this.devtools || isTyping(e)) return;
-    if (e.key === "ArrowLeft") this._travel({ id: "devtools/stepped", data: { by: -1 } });
-    else if (e.key === "ArrowRight") this._travel({ id: "devtools/stepped", data: { by: 1 } });
-    else if (e.key === "Escape") this._travel({ id: "devtools/live" });
+    if (!this.active || !this.devtools || isTyping(e)) return;
+    if (e.key === "ArrowLeft") this._dbg({ id: "devtools/stepped", data: { by: -1 } });
+    else if (e.key === "ArrowRight") this._dbg({ id: "devtools/stepped", data: { by: 1 } });
+    else if (e.key === "Escape") this._dbg({ id: "devtools/live" });
     else return;
     e.preventDefault();
   };
@@ -332,16 +266,16 @@ export class KathaDevtools extends LitElement {
     const total = body.getBoundingClientRect().width;
     const startWidth = log.getBoundingClientRect().width;
     const startX = down.clientX;
-    const move = (e: PointerEvent) =>
-      this._ui({
-        id: "panel/logWidthSet",
-        data: { width: clampLogWidth(startWidth + e.clientX - startX, total) },
-      });
+    let width = this._view.logWidth;
+    const move = (e: PointerEvent) => {
+      width = clampLogWidth(startWidth + e.clientX - startX, total);
+      this._dbg({ id: "devtools/logWidthSet", data: { width } });
+    };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       this.toggleAttribute("resizing", false);
-      writeLogWidth(this._panelState.logWidth);
+      writeLogWidth(width);
     };
     this.toggleAttribute("resizing", true);
     window.addEventListener("pointermove", move);
@@ -350,7 +284,7 @@ export class KathaDevtools extends LitElement {
 
   /** Double-click the split: back to the default. */
   private _resetSplit = () => {
-    this._ui({ id: "panel/logWidthSet", data: { width: null } });
+    this._dbg({ id: "devtools/logWidthSet", data: { width: null } });
     writeLogWidth(null);
   };
 
@@ -369,16 +303,15 @@ export class KathaDevtools extends LitElement {
     input.value = "";
     if (!file) return;
     const parsed = parseSession<unknown, Action>(await file.text());
-    if (!parsed.ok) return this._ui({ id: "panel/errorSet", data: { error: parsed.error } });
-    this._ui({ id: "panel/errorSet", data: { error: null } });
-    this._ui({ id: "panel/selected", data: { seq: null } });
+    if (!parsed.ok) return this._dbg({ id: "devtools/errorSet", data: { error: parsed.error } });
+    this._dbg({ id: "devtools/errorSet", data: { error: null } });
     this._dbg({ id: "devtools/imported", data: parsed.value });
   }
 
   private _dispatch() {
-    const parsed = parseAction(this._panelState.dispatchText);
-    if (!parsed.ok) return this._ui({ id: "panel/errorSet", data: { error: parsed.error } });
-    this._ui({ id: "panel/errorSet", data: { error: null } });
+    const parsed = parseAction(this._view.dispatchText);
+    if (!parsed.ok) return this._dbg({ id: "devtools/errorSet", data: { error: parsed.error } });
+    this._dbg({ id: "devtools/errorSet", data: { error: null } });
     if (this.store) dispatchUnchecked(this.store, parsed.value);
   }
 
@@ -388,12 +321,13 @@ export class KathaDevtools extends LitElement {
 
   render(): TemplateResult {
     const h = this.devtools?.getState() as DevtoolsState<unknown, Action> | undefined;
-    return this._renderDock(this._panelState, h);
+    return this._renderDock(h);
   }
 
-  private _renderDock(ui: PanelState, h: DevtoolsState<unknown, Action> | undefined) {
+  private _renderDock(h: DevtoolsState<unknown, Action> | undefined) {
     if (!h)
       return html`<section class="dock"><div class="empty">Set <code>devtools</code> to <code>makeDevtools().handle</code>.</div></section>`;
+    const ui = h.view;
     const viewed = viewedIndex(h);
     const selectedSeq = ui.selected ?? h.steps[viewed]?.seq ?? null;
     const selectedIndex = selectedSeq === null ? -1 : indexOfSeq(h, selectedSeq);
@@ -402,7 +336,7 @@ export class KathaDevtools extends LitElement {
       <section class="dock" part="dock">
         ${this._renderToolbar(h)} ${this._renderSlider(h, viewed)}
         ${this._renderLanes(h, selectedSeq)}
-        ${ui.error ? html`<div class="error" @click=${() => this._ui({ id: "panel/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
+        ${ui.error ? html`<div class="error" @click=${() => this._dbg({ id: "devtools/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
         <div class="body" style="grid-template-columns:${splitColumns(ui.logWidth)}">
           <div class="log">
             ${this._renderLog(ui, h, selectedSeq, viewed, chain)}
@@ -444,7 +378,7 @@ export class KathaDevtools extends LitElement {
         ${
           travelling
             ? html`<span class="badge travel">⏪ travelling at #${h.cursor}</span>
-              <button class="primary" title="Back to live (Esc)" @click=${() => this._travel({ id: "devtools/live" })}>Go live</button>`
+              <button class="primary" title="Back to live (Esc)" @click=${() => this._dbg({ id: "devtools/live" })}>Go live</button>`
             : html`<span class="badge live">● live</span>`
         }
       </header>
@@ -457,16 +391,16 @@ export class KathaDevtools extends LitElement {
     const atEnd = viewed >= n - 1;
     return html`
       <div class="slider">
-        <button title="First step" ?disabled=${n === 0 || atStart} @click=${() => this._travel({ id: "devtools/jumped", data: { seq: h.steps[0].seq } })}>⏮</button>
-        <button title="Step back (←)" ?disabled=${n === 0 || atStart} @click=${() => this._travel({ id: "devtools/stepped", data: { by: -1 } })}>◀</button>
+        <button title="First step" ?disabled=${n === 0 || atStart} @click=${() => this._dbg({ id: "devtools/jumped", data: { seq: h.steps[0].seq } })}>⏮</button>
+        <button title="Step back (←)" ?disabled=${n === 0 || atStart} @click=${() => this._dbg({ id: "devtools/stepped", data: { by: -1 } })}>◀</button>
         <button
           class="play ${h.playing ? "on" : ""}"
           title=${h.playing ? "Pause playback" : "Play from the start"}
           ?disabled=${n < 2}
           @click=${() => this._dbg({ id: h.playing ? "devtools/playStopped" : "devtools/playStarted" })}
         >${h.playing ? "❚❚" : "▶"}</button>
-        <button title="Step forward (→)" ?disabled=${n === 0 || atEnd} @click=${() => this._travel({ id: "devtools/stepped", data: { by: 1 } })}>▶︎|</button>
-        <button title="Live (Esc)" ?disabled=${!isTravelling(h)} @click=${() => this._travel({ id: "devtools/live" })}>⏭</button>
+        <button title="Step forward (→)" ?disabled=${n === 0 || atEnd} @click=${() => this._dbg({ id: "devtools/stepped", data: { by: 1 } })}>▶︎|</button>
+        <button title="Live (Esc)" ?disabled=${!isTravelling(h)} @click=${() => this._dbg({ id: "devtools/live" })}>⏭</button>
         <div class="track">
           <input
             type="range"
@@ -476,8 +410,7 @@ export class KathaDevtools extends LitElement {
             ?disabled=${n === 0}
             @input=${(e: Event) => {
               const i = Number((e.target as HTMLInputElement).value);
-              if (h.steps[i])
-                this._travel({ id: "devtools/jumped", data: { seq: h.steps[i].seq } });
+              if (h.steps[i]) this._dbg({ id: "devtools/jumped", data: { seq: h.steps[i].seq } });
             }}
           />
           <div class="ticks">
@@ -499,7 +432,7 @@ export class KathaDevtools extends LitElement {
   }
 
   private _renderLog(
-    ui: PanelState,
+    ui: ViewState,
     h: DevtoolsState<unknown, Action>,
     selectedSeq: number | null,
     viewed: number,
@@ -522,7 +455,7 @@ export class KathaDevtools extends LitElement {
           type="search"
           placeholder="Filter actions…"
           .value=${ui.filter}
-          @input=${(e: Event) => this._ui({ id: "panel/filterSet", data: { text: (e.target as HTMLInputElement).value } })}
+          @input=${(e: Event) => this._dbg({ id: "devtools/filterSet", data: { text: (e.target as HTMLInputElement).value } })}
         />
         <div class="chips">
           ${groups.map((g) => {
@@ -532,7 +465,7 @@ export class KathaDevtools extends LitElement {
             return html`<button
               class="chip group ${off ? "off" : ""}"
               title=${`${off ? "Show" : "Hide"} ${g.labels.join(", ")}`}
-              @click=${() => this._ui({ id: "panel/labelToggled", data: { label: pattern } })}
+              @click=${() => this._dbg({ id: "devtools/labelToggled", data: { label: pattern } })}
             >${pattern} <span class="dim">${count}</span></button>`;
           })}
           ${counts.map(({ label, count }) => {
@@ -542,7 +475,7 @@ export class KathaDevtools extends LitElement {
               class="chip ${own || byGroup ? "off" : ""}"
               ?disabled=${byGroup}
               title=${byGroup ? `Hidden by a group` : own ? `Show ${label}` : `Hide ${label}`}
-              @click=${() => this._ui({ id: "panel/labelToggled", data: { label } })}
+              @click=${() => this._dbg({ id: "devtools/labelToggled", data: { label } })}
             >${label} <span class="dim">${count}</span></button>`;
           })}
         </div>
@@ -577,7 +510,7 @@ export class KathaDevtools extends LitElement {
       <li
         class="row ${role} ${s.kind} ${isCursor ? "cursor" : ""}"
         data-seq=${s.seq}
-        @click=${() => this._ui({ id: "panel/selected", data: { seq: s.seq, fromLog: true } })}
+        @click=${() => this._dbg({ id: "devtools/selected", data: { seq: s.seq, fromLog: true } })}
       >
         <span class="seq">#${s.seq}</span>
         <span class="label">${stepLabel(s)}</span>
@@ -593,7 +526,7 @@ export class KathaDevtools extends LitElement {
                 title="Caused by #${s.cause} — select it"
                 @click=${(e: Event) => {
                   e.stopPropagation();
-                  this._ui({ id: "panel/selected", data: { seq: s.cause ?? null } });
+                  this._dbg({ id: "devtools/selected", data: { seq: s.cause ?? null } });
                 }}
               >← #${s.cause}</a>`
             : nothing
@@ -611,7 +544,7 @@ export class KathaDevtools extends LitElement {
     `;
   }
 
-  private _renderDispatch(ui: PanelState) {
+  private _renderDispatch(ui: ViewState) {
     const disabled = !this.store;
     return html`
       <form
@@ -627,14 +560,14 @@ export class KathaDevtools extends LitElement {
           title=${disabled ? "Set the panel's `store` property to dispatch" : "Action JSON to put into the app store"}
           ?disabled=${disabled}
           .value=${ui.dispatchText}
-          @input=${(e: Event) => this._ui({ id: "panel/dispatchTextSet", data: { text: (e.target as HTMLInputElement).value } })}
+          @input=${(e: Event) => this._dbg({ id: "devtools/dispatchTextSet", data: { text: (e.target as HTMLInputElement).value } })}
         />
         <button type="submit" class="primary" ?disabled=${disabled}>Dispatch</button>
       </form>
     `;
   }
 
-  private _renderInspector(ui: PanelState, h: DevtoolsState<unknown, Action>, index: number) {
+  private _renderInspector(ui: ViewState, h: DevtoolsState<unknown, Action>, index: number) {
     const step = h.steps[index] as AnyStep;
     return html`
       <div class="insp-head">
@@ -647,7 +580,7 @@ export class KathaDevtools extends LitElement {
       <nav class="tabs">
         ${TABS.map(
           (t) =>
-            html`<button class="tab ${ui.tab === t.id ? "active" : ""}" @click=${() => this._ui({ id: "panel/tabSet", data: { tab: t.id } })}>${t.label}</button>`,
+            html`<button class="tab ${ui.tab === t.id ? "active" : ""}" @click=${() => this._dbg({ id: "devtools/tabSet", data: { tab: t.id } })}>${t.label}</button>`,
         )}
       </nav>
       <div class="tab-body">${this._renderTab(ui, h, index, step)}</div>
@@ -655,7 +588,7 @@ export class KathaDevtools extends LitElement {
   }
 
   private _renderTab(
-    ui: PanelState,
+    ui: ViewState,
     h: DevtoolsState<unknown, Action>,
     index: number,
     step: AnyStep,
@@ -684,7 +617,7 @@ export class KathaDevtools extends LitElement {
 
   private _renderTree(value: unknown, toggled: ReadonlySet<string>, autoDepth: number) {
     return renderJsonTree(value, toggled, autoDepth, (key) =>
-      this._ui({ id: "panel/nodeToggled", data: { key } }),
+      this._dbg({ id: "devtools/nodeToggled", data: { key } }),
     );
   }
 
@@ -711,7 +644,7 @@ export class KathaDevtools extends LitElement {
         (r) => html`<div
           class="trace-row ${r.role}"
           style="padding-left:${r.depth * 18 + 6}px"
-          @click=${() => this._ui({ id: "panel/selected", data: { seq: r.seq } })}
+          @click=${() => this._dbg({ id: "devtools/selected", data: { seq: r.seq } })}
         >
           ${r.depth > 0 ? html`<span class="dim">└─</span>` : nothing}
           <span class="seq">#${r.seq}</span>
@@ -760,7 +693,7 @@ export class KathaDevtools extends LitElement {
       class="bar ${r.status} ${r.triggerSeq === selectedSeq ? "sel" : ""}"
       style="left:${b.left * 100}%;width:max(3px, ${b.width * 100}%);top:${b.lane * 7 + 1}px"
       title=${label}
-      @click=${() => r.triggerSeq !== undefined && this._travel({ id: "devtools/jumped", data: { seq: r.triggerSeq } })}
+      @click=${() => r.triggerSeq !== undefined && this._dbg({ id: "devtools/jumped", data: { seq: r.triggerSeq } })}
     ></span>`;
   }
 

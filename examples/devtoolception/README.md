@@ -2,17 +2,15 @@
 
 The store debugger, debugged by itself. The shared demo app
 ([`../demo-app`](../demo-app)) runs under a store debugger as usual — the
-bottom frame, with its Store and Queries tabs — and two more debuggers debug
-that one, in a second frame docked at the top:
+bottom frame, with its Store and Queries tabs. A second frame docked at the
+top debugs that one:
 
-- **Devtools** records the debugger's own store (its log, cursor and
-  playback): `makeDevtools({ instrumentSelf: outer.instrument })`;
-- **Devtools panel** records the Store tab's UI store (selection, filter,
-  open tab): the panel's `instrument` property.
+- **Devtools for devtools** debugs the Store tab (its log, cursor, playback,
+  selection, filters): `makeDevtools({ instrumentSelf: devtoolsForDevtools.instrument })`;
+- **Devtools for devtools panel** debugs the frame, whose one piece of state is
+  the tab it shows: `ensureDevtoolsShell().instrument`.
 
-The app feeds the inner debugger; the inner feeds the outer ones.
-
-![Devtoolception: the outer frame at the top, the normal one at the bottom](../../docs/devtoolception.png)
+![Devtoolception: the debugger's debuggers at the top, the app's at the bottom](../../docs/devtoolception.png)
 
 ```sh
 cd examples/devtoolception
@@ -22,16 +20,16 @@ deno task build   # just the bundle
 
 Then open http://localhost:8000. Things to try:
 
-- use the app, then select an earlier step in the top Devtools tab: the
-  bottom Store tab rewinds (fewer steps, an older cursor) while the app stays
-  put. Esc or Live there, and it catches up;
+- use the app, then select an earlier step in the top Devtools for devtools
+  tab: the bottom Store tab rewinds (fewer steps, an older cursor) while the
+  app stays put. Esc or Live there, and it catches up;
 - play the top frame (▶): the bottom Store log rebuilds step by step;
 - play the bottom frame: the top log records `devtools/playStarted`,
   `playStepped`… `playStopped`;
-- click around the bottom Store tab and watch the Devtools panel tab record
-  its UI actions.
+- switch the bottom frame between Store and Queries, then scrub the top
+  Devtools for devtools panel tab: the bottom frame switches back and forth.
 
-While the top frame travels, the inner debugger's processes are held like any
+While the top frame travels, `appDevtools`' processes are held like any
 app's: its playback keeps running on the live view, its steps recorded but
 not shown, so going live lands where playback got to.
 

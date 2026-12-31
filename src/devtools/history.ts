@@ -16,6 +16,7 @@ import { Cause } from "effect";
 import type { Reducer } from "../reducer.ts";
 import type { HandlerEvent, HandlerKind, HandlerOutcome } from "../trace.ts";
 import type { Action } from "../types.ts";
+import { makeViewState, reduceView, type ViewAction, type ViewState } from "./view.ts";
 
 // ---------------------------------------------------------------------------
 // State
@@ -100,6 +101,8 @@ export interface DevtoolsState<S, A extends Action> {
   readonly playing: boolean;
   /** Ms between playback steps. */
   readonly speed: number;
+  /** What the Store tab shows of all this. Not part of a session. */
+  readonly view: ViewState;
 }
 
 /** Fastest playback step, in ms. */
@@ -119,6 +122,7 @@ export const makeDevtoolsState = <S, A extends Action>(
   handlers: {},
   playing: false,
   speed: 400,
+  view: makeViewState(),
 });
 
 // ---------------------------------------------------------------------------
@@ -166,7 +170,8 @@ export type DevtoolsAction<S, A extends Action> =
   | {
       readonly id: "devtools/handler";
       readonly data: { readonly event: HandlerEvent; readonly at: number };
-    };
+    }
+  | ViewAction;
 
 // ---------------------------------------------------------------------------
 // Selectors
@@ -398,6 +403,12 @@ const withRestored = <S, A extends Action>(
 const stopped = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> =>
   h.playing ? { ...h, playing: false } : h;
 
+/** Drop a pinned selection: the inspector follows the cursor, and the log reveals it. */
+const following = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> =>
+  h.view.selected === null && h.view.reveal
+    ? h
+    : { ...h, view: { ...h.view, selected: null, reveal: true } };
+
 /** The cursor at `index`: `null` (live) at the last step. */
 const cursorAt = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): number | null =>
   index === h.steps.length - 1 ? null : h.steps[index].seq;
@@ -454,22 +465,24 @@ export const makeDevtoolsReducer =
       case "devtools/jumped": {
         const index = indexOfSeq(h, action.data.seq);
         if (index < 0) return undefined;
-        return { ...stopped(h), cursor: cursorAt(h, index) };
+        return { ...following(stopped(h)), cursor: cursorAt(h, index) };
       }
       case "devtools/stepped": {
         if (h.steps.length === 0) return undefined;
         const index = Math.min(h.steps.length - 1, Math.max(0, viewedIndex(h) + action.data.by));
-        return { ...stopped(h), cursor: cursorAt(h, index) };
+        return { ...following(stopped(h)), cursor: cursorAt(h, index) };
       }
-      case "devtools/live":
-        return h.cursor === null && !h.playing ? undefined : { ...stopped(h), cursor: null };
+      case "devtools/live": {
+        const next = following(stopped(h));
+        return next === h && h.cursor === null ? undefined : { ...next, cursor: null };
+      }
       case "devtools/playStarted":
         // Nothing to play back with fewer than two steps.
         if (h.playing || h.steps.length < 2) return undefined;
-        return { ...h, playing: true, cursor: h.cursor ?? h.steps[0].seq };
+        return { ...following(h), playing: true, cursor: h.cursor ?? h.steps[0].seq };
       case "devtools/playStepped":
         if (!h.playing || h.cursor === null) return undefined;
-        return { ...h, cursor: cursorAt(h, viewedIndex(h) + 1) };
+        return { ...following(h), cursor: cursorAt(h, viewedIndex(h) + 1) };
       case "devtools/playStopped":
         return h.playing ? stopped(h) : undefined;
       case "devtools/speedSet": {
@@ -479,11 +492,11 @@ export const makeDevtoolsReducer =
       case "devtools/committed":
         return withRestored(
           restore,
-          { ...stopped(h), base: visibleState(h), steps: [], states: [], cursor: null },
+          { ...following(stopped(h)), base: visibleState(h), steps: [], states: [], cursor: null },
           h.steps[viewedIndex(h)]?.at ?? 0,
         );
       case "devtools/reverted":
-        return { ...stopped(h), steps: [], states: [], cursor: null };
+        return { ...following(stopped(h)), steps: [], states: [], cursor: null };
       case "devtools/recordingSet":
         return h.recording === action.data.recording
           ? undefined
@@ -494,12 +507,16 @@ export const makeDevtoolsReducer =
         const states = foldStates(reduce, base, steps);
         return withRestored(
           restore,
-          { ...stopped(h), base, steps, states, cursor: null, nextSeq },
+          { ...following(stopped(h)), base, steps, states, cursor: null, nextSeq },
           steps.at(-1)?.at ?? 0,
         );
       }
       case "devtools/handler":
         return reduceHandler(h, action.data.event, action.data.at);
+      default: {
+        const view = reduceView(h.view, action);
+        return view && { ...h, view };
+      }
     }
   };
 

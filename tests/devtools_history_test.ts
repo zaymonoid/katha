@@ -238,3 +238,26 @@ Deno.test("an action the store held folds onto live history even when recorded l
   });
   assertEquals(visibleState(next), { count: 3 });
 });
+
+Deno.test("moving the cursor, by hand or playback, drops a pinned selection", () => {
+  const h = live(fresh(), { id: "inc" }, { id: "inc" }, { id: "inc" });
+  const pin: DA = { id: "devtools/selected", data: { seq: 2, fromLog: true } };
+  const moves: DA[] = [
+    { id: "devtools/jumped", data: { seq: 1 } },
+    { id: "devtools/stepped", data: { by: -1 } },
+    // Live already: the cursor stays put, the selection still goes.
+    { id: "devtools/live" },
+    { id: "devtools/playStarted" },
+    { id: "devtools/committed" },
+    { id: "devtools/reverted" },
+  ];
+  for (const move of moves) {
+    const { selected, reveal } = run(h, pin, move).view;
+    assertEquals([move.id, selected, reveal], [move.id, null, true]);
+  }
+  const played = run(h, { id: "devtools/playStarted" }, pin, { id: "devtools/playStepped" });
+  assertEquals(played.view.selected, null);
+  // Recording doesn't move the cursor, so it keeps the selection.
+  assertEquals(live(run(h, pin), { id: "inc" }).view.selected, 2);
+  assertEquals(step(h, { id: "devtools/live" }), undefined);
+});

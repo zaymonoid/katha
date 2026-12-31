@@ -10,8 +10,8 @@ All notable changes to katha are recorded here. The format follows
 
 - Devtoolception: debug the store debugger with another one. `makeDevtools({ instrumentSelf })`
   instruments the debugger's own store with another debugger's `instrument` (default: none, as
-  before), and `<katha-devtools>` takes an `instrument` property for its panel's UI store.
-  `<katha-devtools-shell>` reads an optional `storage-key` attribute, so a second frame keeps its
+  before), and `<katha-devtools-shell>` takes an `instrument` property for its own store, which
+  holds the tab on screen. `<katha-devtools-shell>` reads an optional `storage-key` attribute, so a second frame keeps its
   own prefs. See the new `examples/devtoolception`, which shares the demo app
   (`examples/demo-app`) with `examples/devtools`.
 - `dispatch` on `StoreHandle`, and so on the ref from `createStoreRef`. It is the new name for the

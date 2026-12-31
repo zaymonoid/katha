@@ -26,15 +26,11 @@ import {
   labelCounts,
   labelGroups,
   layoutRuns,
-  makePanelState,
-  type PanelAction,
-  type PanelState,
   parseAction,
   parseLogWidth,
   parseSession,
   pathKey,
   previewValue,
-  reducePanel,
   revealScroll,
   roleIn,
   runDuration,
@@ -45,6 +41,12 @@ import {
   timeWindow,
   traceTree,
 } from "../src/devtools/panel.ts";
+import {
+  makeViewState,
+  reduceView,
+  type ViewAction,
+  type ViewState,
+} from "../src/devtools/view.ts";
 import type { DevtoolsAction, DevtoolsState, HandlerRun } from "../src/devtools.ts";
 import { makeDevtools, makeDevtoolsReducer, makeDevtoolsState } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
@@ -218,37 +220,33 @@ Deno.test("parseAction and parseSession validate shape", () => {
   assertEquals(parseSession('{"version":2,"steps":[]}').ok, false);
 });
 
-Deno.test("reducePanel", () => {
-  const go = (s: PanelState, ...as: PanelAction[]) =>
-    as.reduce((acc, a) => reducePanel(acc, a) ?? acc, s);
+Deno.test("reduceView", () => {
+  const go = (s: ViewState, ...as: ViewAction[]) =>
+    as.reduce((acc, a) => reduceView(acc, a) ?? acc, s);
   const s = go(
-    makePanelState(),
-    { id: "panel/openSet", data: { open: true } },
-    { id: "panel/selected", data: { seq: 3 } },
-    { id: "panel/nodeToggled", data: { key: "a" } },
-    { id: "panel/labelToggled", data: { label: "inc" } },
-    { id: "panel/labelToggled", data: { label: "dec" } },
-    { id: "panel/labelToggled", data: { label: "inc" } },
+    makeViewState(),
+    { id: "devtools/selected", data: { seq: 3 } },
+    { id: "devtools/nodeToggled", data: { key: "a" } },
+    { id: "devtools/labelToggled", data: { label: "inc" } },
+    { id: "devtools/labelToggled", data: { label: "dec" } },
+    { id: "devtools/labelToggled", data: { label: "inc" } },
   );
-  assertEquals([s.open, s.selected, s.toggled, s.hidden], [true, 3, ["a"], ["dec"]]);
+  assertEquals([s.selected, s.toggled, s.hidden], [3, ["a"], ["dec"]]);
   // A tab switch resets tree toggles.
-  const t = go(s, { id: "panel/tabSet", data: { tab: "state" } });
+  const t = go(s, { id: "devtools/tabSet", data: { tab: "state" } });
   assertEquals([t.tab, t.toggled], ["state", []]);
-  // Setting the same open state is a no-op.
-  assertEquals(go(t, { id: "panel/openSet", data: { open: false } }).open, false);
-  assertEquals(reducePanel(t, { id: "panel/openSet", data: { open: true } }), undefined);
 });
 
-Deno.test("reducePanel: picking a row in the log keeps the log's scroll, anything else reveals", () => {
-  const s = makePanelState();
+Deno.test("reduceView: picking a row in the log keeps the log's scroll, anything else reveals", () => {
+  const s = makeViewState();
   assertEquals(s.reveal, true);
-  const picked = reducePanel(s, { id: "panel/selected", data: { seq: 2, fromLog: true } });
+  const picked = reduceView(s, { id: "devtools/selected", data: { seq: 2, fromLog: true } });
   assertEquals([picked?.selected, picked?.reveal], [2, false]);
   // Same step, picked elsewhere (a cause link, the trace): now reveal it.
-  const elsewhere = reducePanel(picked as PanelState, { id: "panel/selected", data: { seq: 2 } });
+  const elsewhere = reduceView(picked as ViewState, { id: "devtools/selected", data: { seq: 2 } });
   assertEquals([elsewhere?.selected, elsewhere?.reveal], [2, true]);
   // Moving the cursor (selection back to following) reveals.
-  const travel = reducePanel(picked as PanelState, { id: "panel/selected", data: { seq: null } });
+  const travel = reduceView(picked as ViewState, { id: "devtools/selected", data: { seq: null } });
   assertEquals([travel?.selected, travel?.reveal], [null, true]);
 });
 
@@ -279,11 +277,13 @@ Deno.test("the log/inspector split: clamping, columns, stored width", () => {
   assertEquals(parseLogWidth("480"), 480);
   for (const raw of [null, "", "abc", "-5", "0", "Infinity"])
     assertEquals(parseLogWidth(raw), null);
-  // Starts from the stored width; setting the same width is a no-op.
-  const s = makePanelState(false, 480);
-  assertEquals(s.logWidth, 480);
-  assertEquals(reducePanel(s, { id: "panel/logWidthSet", data: { width: 480 } }), undefined);
-  assertEquals(reducePanel(s, { id: "panel/logWidthSet", data: { width: null } })?.logWidth, null);
+  // Setting the same width is a no-op.
+  const s = { ...makeViewState(), logWidth: 480 };
+  assertEquals(reduceView(s, { id: "devtools/logWidthSet", data: { width: 480 } }), undefined);
+  assertEquals(
+    reduceView(s, { id: "devtools/logWidthSet", data: { width: null } })?.logWidth,
+    null,
+  );
 });
 
 Deno.test({
@@ -328,6 +328,54 @@ Deno.test({
       yield* settle(playing);
       el.remove();
       yield* settle(() => !playing());
+    }).pipe(Effect.scoped, Effect.runPromise),
+});
+
+Deno.test({
+  name: "<katha-devtools> rewinds whole when its debugger is debugged",
+  ...sanitize,
+  fn: () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => import("../src/devtools-panel.ts"));
+      const devtoolsForDevtools = makeDevtools();
+      const appDevtools = makeDevtools({ instrumentSelf: devtoolsForDevtools.instrument });
+      const app = yield* makeStore(
+        appDevtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
+      );
+      app.handle.dispatch({ id: "inc" });
+      yield* settle(() => appDevtools.handle.getState().steps.length === 1);
+      const el = document.createElement(
+        "katha-devtools",
+      ) as import("../src/devtools-panel.ts").KathaDevtools;
+      el.active = true;
+      el.devtools = appDevtools.handle;
+      document.body.appendChild(el);
+
+      const root = el.shadowRoot as ShadowRoot;
+      const history = () => devtoolsForDevtools.handle.getState().steps;
+      const tab = () => root.querySelector(".tab.active")?.textContent;
+      const pick = (label: string) =>
+        [...root.querySelectorAll<HTMLElement>(".tab")]
+          .find((b) => b.textContent === label)
+          ?.click();
+      yield* settle(() => tab() === "Action");
+      pick("State");
+      yield* settle(() => tab() === "State");
+      app.handle.dispatch({ id: "inc" });
+      yield* settle(() => root.querySelectorAll(".row").length === 2);
+      pick("Diff");
+      yield* settle(() => tab() === "Diff" && history().length === 4);
+
+      const back = () =>
+        devtoolsForDevtools.handle.dispatch({ id: "devtools/stepped", data: { by: -1 } });
+      back();
+      yield* settle(() => tab() === "State" && root.querySelectorAll(".row").length === 2);
+      back();
+      yield* settle(() => tab() === "State" && root.querySelectorAll(".row").length === 1);
+      // Any feedback loop would show itself as recorded steps.
+      yield* Effect.sleep(50);
+      assertEquals(history().length, 4);
+      el.remove();
     }).pipe(Effect.scoped, Effect.runPromise),
 });
 

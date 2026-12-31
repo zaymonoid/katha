@@ -1,11 +1,9 @@
 /**
- * The debugger panel's model — pure helpers and the panel's own UI store.
+ * What the Store tab shows, computed from the debugger's state.
  *
  * `<katha-devtools>` (see `devtools-panel.ts`) only renders and forwards
- * events. What it shows is computed here: the filtered log, causal chains, the
- * trace tree, flattened state trees, labels. Its UI state (selection, filter,
- * tab, expanded nodes, drafts) is a katha store. Playback is the debugger's
- * own (`history.ts`).
+ * events. This module is pure helpers: the filtered log, causal chains, the
+ * trace tree, flattened state trees, labels.
  *
  * @module
  */
@@ -438,10 +436,6 @@ export const parseSession = <S, A extends Action>(text: string): Parsed<Session<
 };
 
 // ---------------------------------------------------------------------------
-// Playback
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // The log/inspector split
 // ---------------------------------------------------------------------------
 
@@ -473,90 +467,4 @@ export const splitColumns = (logWidth: number | null): string =>
 export const parseLogWidth = (raw: string | null): number | null => {
   const n = raw === null ? Number.NaN : Number(raw);
   return Number.isFinite(n) && n > 0 ? n : null;
-};
-
-// ---------------------------------------------------------------------------
-// The panel's own store
-// ---------------------------------------------------------------------------
-
-export type Tab = "action" | "state" | "diff" | "trace";
-
-export interface PanelState {
-  /** On screen: the devtools frame shows this tab. */
-  readonly open: boolean;
-  /** Step being inspected; `null` follows the debugger's cursor. */
-  readonly selected: number | null;
-  /**
-   * Whether the log scrolls the inspected step into view when it changes.
-   * Off after picking a row in the log itself, so the list doesn't jump.
-   */
-  readonly reveal: boolean;
-  readonly filter: string;
-  /** Labels hidden from the log, and `prefix/*` patterns hiding whole groups. */
-  readonly hidden: readonly string[];
-  readonly tab: Tab;
-  /** Tree nodes toggled away from their default, by `pathKey`. */
-  readonly toggled: readonly string[];
-  readonly dispatchText: string;
-  readonly error: string | null;
-  /** The log column's dragged width in px; `null` is the default split. */
-  readonly logWidth: number | null;
-}
-
-export const makePanelState = (open = false, logWidth: number | null = null): PanelState => ({
-  open,
-  selected: null,
-  reveal: true,
-  filter: "",
-  hidden: [],
-  tab: "action",
-  toggled: [],
-  dispatchText: '{ "id": "" }',
-  error: null,
-  logWidth,
-});
-
-export type PanelAction =
-  | { readonly id: "panel/openSet"; readonly data: { readonly open: boolean } }
-  | {
-      readonly id: "panel/selected";
-      /** `fromLog`: picked from the log's own rows, so the log keeps its scroll. */
-      readonly data: { readonly seq: number | null; readonly fromLog?: boolean };
-    }
-  | { readonly id: "panel/filterSet"; readonly data: { readonly text: string } }
-  | { readonly id: "panel/labelToggled"; readonly data: { readonly label: string } }
-  | { readonly id: "panel/tabSet"; readonly data: { readonly tab: Tab } }
-  | { readonly id: "panel/nodeToggled"; readonly data: { readonly key: string } }
-  | { readonly id: "panel/dispatchTextSet"; readonly data: { readonly text: string } }
-  | { readonly id: "panel/errorSet"; readonly data: { readonly error: string | null } }
-  | { readonly id: "panel/logWidthSet"; readonly data: { readonly width: number | null } };
-
-const toggle = <T>(xs: readonly T[], x: T): T[] =>
-  xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x];
-
-export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefined => {
-  switch (a.id) {
-    case "panel/openSet":
-      return s.open === a.data.open ? undefined : { ...s, open: a.data.open };
-    case "panel/selected": {
-      const reveal = !a.data.fromLog;
-      return s.selected === a.data.seq && s.reveal === reveal
-        ? undefined
-        : { ...s, selected: a.data.seq, reveal };
-    }
-    case "panel/filterSet":
-      return { ...s, filter: a.data.text };
-    case "panel/labelToggled":
-      return { ...s, hidden: toggle(s.hidden, a.data.label) };
-    case "panel/tabSet":
-      return { ...s, tab: a.data.tab, toggled: [] };
-    case "panel/nodeToggled":
-      return { ...s, toggled: toggle(s.toggled, a.data.key) };
-    case "panel/dispatchTextSet":
-      return { ...s, dispatchText: a.data.text };
-    case "panel/errorSet":
-      return { ...s, error: a.data.error };
-    case "panel/logWidthSet":
-      return s.logWidth === a.data.width ? undefined : { ...s, logWidth: a.data.width };
-  }
 };

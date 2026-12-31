@@ -22,6 +22,7 @@ import { Effect } from "effect";
 import { makeDevtools } from "../src/devtools.ts";
 import { initialQueriesState, type QueriesAction, type QueriesState } from "../src/query.ts";
 import type { StoreHandle } from "../src/types.ts";
+import { settle } from "./test-helpers.ts";
 
 const shellModule = await import("../src/devtools-shell.ts");
 const {
@@ -203,6 +204,38 @@ Deno.test({
 });
 
 Deno.test({
+  name: "the frame's store holds the tab on screen: debugging it rewinds the switch",
+  ...sanitize,
+  fn: fresh(() =>
+    Effect.gen(function* () {
+      const devtoolsForDevtoolsPanel = makeDevtools();
+      const { handle, instrument } = devtoolsForDevtoolsPanel;
+      const shell = ensureDevtoolsShell();
+      shell.instrument = instrument;
+      const [s, q] = [tab("s", 0), tab("q", 10)];
+      mountDevtoolsTab(s);
+      mountDevtoolsTab(q);
+      shell.select("q");
+      yield* settle(() => q.element.hasAttribute("active"));
+      shell.select("s");
+      yield* settle(() => s.element.hasAttribute("active"));
+      yield* settle(() => handle.getState().steps.length === 2);
+      assertEquals(handle.getState().states, [{ tab: "q" }, { tab: "s" }]);
+
+      handle.dispatch({ id: "devtools/stepped", data: { by: -1 } });
+      yield* settle(() => q.element.hasAttribute("active"));
+      const stored = () => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}").tab;
+      assertEquals(stored(), "s", "travelling isn't a choice: it doesn't persist");
+      // Closing is not the store's business, so it adds no step.
+      shell.open = false;
+      yield* Effect.promise(() => settled(shell));
+      yield* Effect.sleep(50);
+      assertEquals(handle.getState().steps.length, 2);
+    }).pipe(Effect.runPromise),
+  ),
+});
+
+Deno.test({
   name: "one tool alone: a single tab, a trigger that opens it, prefs that persist",
   ...sanitize,
   fn: fresh(async () => {
@@ -330,8 +363,7 @@ Deno.test({
         assert(store?.active && !query?.active, "the store tab shows first");
 
         (root.querySelectorAll(".tab")[1] as HTMLElement).click();
-        yield* Effect.promise(() => settled(shell));
-        assert(query?.active && !store?.active);
+        yield* settle(() => query?.active === true && !store?.active);
         for (const off of offs) off();
       }
     }).pipe(Effect.runPromise),

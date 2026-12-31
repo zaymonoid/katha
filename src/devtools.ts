@@ -50,6 +50,7 @@ export type {
   DispatchTarget,
 } from "./devtools/instrument.ts";
 export { makeDevtools, OVERRIDE } from "./devtools/instrument.ts";
+export type { Tab, ViewAction, ViewState } from "./devtools/view.ts";
 export type {
   HandlerEvent,
   HandlerKind,
