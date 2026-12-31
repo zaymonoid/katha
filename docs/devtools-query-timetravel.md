@@ -1,6 +1,6 @@
 # Time travel × katha/query
 
-What happens to the query cache, the reconciler and mutations when the store debugger travels, skips,
+What happens to the query cache, the reconciler and mutations when the debugger travels, skips,
 commits and imports, and what should happen. Every behaviour below is pinned by a test in
 [`tests/devtools_query_test.ts`](../tests/devtools_query_test.ts). Tests named `currently: …` pin
 behaviour we believe is wrong and haven't fixed.
@@ -75,9 +75,9 @@ The UI keeps running while you travel, so its puts reach the store.
 asked once live. For mutations it is wrong. The click looks swallowed, and a real side effect fires
 later, out of the context the user clicked in.
 
-**Recommend.** Treat the app as frozen while travelling, as Elm does. The panel should show "N actions
+**Recommend.** Treat the app as frozen while travelling, as Elm does. The debugger should show "N actions
 held", and going live should offer _release_ or _discard_. A cheaper step is to make the app's own
-inputs visibly inert, e.g. a travelling overlay over the app the panel can draw.
+inputs visibly inert, e.g. a travelling overlay over the app the debugger can draw.
 
 ## 4. Staleness and timestamps
 
@@ -196,7 +196,7 @@ Effect-typed data (`Option`, `DateTime`, …) at the Schema codec from research 
   reads the store (`ctx.select()`); while travelling it reads the held state. Rule: _instrumentation
   must not weaken a process's read-your-writes_. **Fixed** (fix 1).
 - **Reconciler puts carry no cause.** The refetch after a `mutation/success` is unlinked in the
-  panel, because the reconciler reacts to a state change, not under a trigger. Running `reconcile`
+  debugger, because the reconciler reacts to a state change, not under a trigger. Running `reconcile`
   under the triggering transition's action (it could subscribe to `ctx.transitions` instead of
   `ctx.state`) would link `invalidate → started → success` chains. **Fixed** (fix 4), without
   changing what drives the reconciler.
@@ -272,7 +272,7 @@ reconciler makes. It returns the same state when nothing is in progress. `makeRe
 to the `queries` slice.
 
 In the debugger, `makeDevtoolsReducer(reduce, restore)` appends a `set` step labelled `restored` after an
-import or commit when `restore` changes the live state. It is not folded in silently: the panel shows
+import or commit when `restore` changes the live state. It is not folded in silently: the debugger shows
 what was taken back, and skipping the step shows the state as imported. The step is added in the same
 reduction as the import, so no process ever sees the unrestored state.
 
@@ -326,12 +326,12 @@ would see a synthetic override action on `ctx.transitions` (loggers, `take`, cus
 also look like an action caused the refetch.
 
 **Handler runs.** `HandlerKind` gains `query` and `mutation`, and run events an optional `label`
-(`query:key`, the mutation's name), which the panel shows next to the kind and in the timeline bar's
+(`query:key`, the mutation's name), which the debugger shows next to the kind and in the timeline bar's
 title (`runName`).
 
 - A **fetch** is a `query` run from fork to end: `completed`, `failed` (its `error` was put), or
   `interrupted` (the reconciler interrupted it, or it interrupted itself). Its trigger is the cause, or
-  the fetch's own `started` when there is none, so it lands on that step in the panel.
+  the fetch's own `started` when there is none, so it lands on that step in the debugger.
 - A **mutation run** is a `mutation` run triggered by its `run` action: `completed`, `failed` (the run
   failed and `error` was put), or `interrupted`. A `leading` mutation's trigger dropped while busy is
   a `dropped` run.
@@ -390,7 +390,7 @@ turn it into a double fetch. Fix 1 makes it impossible rather than unlikely.
    stranded intents and pending mutations, which (2) can't.
 4. **Freeze or flag app input while travelling.** Show held actions and offer release or discard on
    going live, so mutations don't fire later, out of context.
-5. ✅ **Give reconciler puts a cause**, for the panel's chains. Done with fetch and mutation handler
+5. ✅ **Give reconciler puts a cause**, for the debugger's chains. Done with fetch and mutation handler
    runs (fix 4).
 6. **Measure "updated N ago" against the viewed step** in `query-devtools.ts`, and document that
    staleness must stay out of the reducer if `staleTime` arrives.

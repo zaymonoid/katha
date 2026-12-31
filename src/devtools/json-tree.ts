@@ -7,7 +7,7 @@
 
 import { type CSSResult, css, html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { flattenTree, type TreeRow } from "./panel.ts";
+import { flattenTree, type TreeRow } from "./debugger-ui.ts";
 
 const renderRow = (r: TreeRow, onToggle: (key: string) => void): TemplateResult =>
   html`<div class="node" style="padding-left:${r.depth * 14 + 4}px">

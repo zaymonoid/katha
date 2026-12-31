@@ -1,11 +1,11 @@
 /**
- * Store debugger for katha — time travel, state diffs, causality tracing and
+ * The devtools model for katha — time travel, state diffs, causality tracing and
  * session export, built on a katha store of its own.
  *
  * ```ts
  * const devtools = makeDevtools();
  * const store = yield* makeStore(devtools.instrument({ initialState, reduce, process }));
- * panel.devtools = devtools.handle;
+ * mountDebugger({ devtools: devtools.handle }); // from @zaymonoid/katha/debugger
  * ```
  *
  * @module

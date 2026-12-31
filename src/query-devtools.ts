@@ -1,6 +1,6 @@
 /**
- * Developer tools panel for inspecting the katha query cache, mounted as a
- * tab of the shared devtools frame (`@zaymonoid/katha/devtools-shell`):
+ * Developer tools for inspecting the katha query cache, mounted as a
+ * tab of the shared devtools shell (`@zaymonoid/katha/devtools-shell`):
  *
  * ```ts
  * import { mountQueryDevtools } from "@zaymonoid/katha/query-devtools";
@@ -149,12 +149,12 @@ function absoluteTime(ts: number | undefined): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Lit custom element (`<query-devtools>`) that renders an interactive panel
+ * Lit custom element (`<query-devtools>`) that renders an interactive view
  * for inspecting and invalidating cached queries at runtime.
  *
  * Self-contained: renders into its own shadow root with its own styles and
  * fills its container. Relative times tick while `active` is set — the
- * devtools frame sets it while the tab is on screen. CSS part: `panel`.
+ * devtools shell sets it while the tab is on screen. CSS part: `root`.
  */
 export class QueryDevtools extends LitElement {
   // `static properties` with `declare`d fields rather than decorators, so the
@@ -172,7 +172,7 @@ export class QueryDevtools extends LitElement {
   /** The store handle whose state has a `queries` slice. */
   declare store: Store | undefined;
 
-  /** On screen: relative times tick. Set by the devtools frame. */
+  /** On screen: relative times tick. Set by the devtools shell. */
   declare active: boolean;
 
   declare private _selected: Selection | null;
@@ -269,15 +269,15 @@ export class QueryDevtools extends LitElement {
   }
 
   render(): TemplateResult {
-    return this._renderPanel();
+    return this._renderCache();
   }
 
-  private _renderPanel() {
+  private _renderCache() {
     const groups = groupQueries(this._cache);
     const selectedEntry = this._selected ? entryAt(this._cache, this._selected) : undefined;
 
     return html`
-      <div part="panel" class="panel">
+      <div part="root" class="root">
         <div class="toolbar">
           <span class="heading">Query cache</span>
           <span class="count dim">${count(allEntries(this._cache).length, "entry", "entries")} · ${count(groups.length, "query", "queries")}</span>
@@ -383,7 +383,7 @@ export class QueryDevtools extends LitElement {
     jsonTreeStyles,
     css`
       :host { display: block; height: 100%; }
-      .panel { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
+      .root { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
 
       .toolbar {
         display: flex; align-items: center; gap: 8px; padding: 5px 10px; min-height: 34px;
@@ -436,8 +436,8 @@ export interface QueryDevtoolsOptions {
 }
 
 /**
- * Mount the query cache as the "Queries" tab of the page's devtools frame,
- * creating the frame if no devtool has yet. Returns the unmount.
+ * Mount the query cache as the "Queries" tab of the page's devtools shell,
+ * creating the shell if no devtool has yet. Returns the unmount.
  */
 export const mountQueryDevtools = ({ store }: QueryDevtoolsOptions): (() => void) => {
   const element = document.createElement("query-devtools") as QueryDevtools;

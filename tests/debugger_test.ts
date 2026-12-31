@@ -40,7 +40,7 @@ import {
   stepLabel,
   timeWindow,
   traceTree,
-} from "../src/devtools/panel.ts";
+} from "../src/devtools/debugger-ui.ts";
 import {
   makeViewState,
   reduceView,
@@ -287,11 +287,11 @@ Deno.test("the log/inspector split: clamping, columns, stored width", () => {
 });
 
 Deno.test({
-  name: "<katha-devtools> renders the log and inspector",
+  name: "<katha-debugger> renders the log and inspector",
   ...sanitize,
   fn: () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() => import("../src/devtools-panel.ts"));
+      yield* Effect.promise(() => import("../src/debugger.ts"));
       const devtools = makeDevtools();
       const app = yield* makeStore(
         devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
@@ -301,8 +301,8 @@ Deno.test({
       yield* settle(() => devtools.handle.getState().steps.length === 2);
 
       const el = document.createElement(
-        "katha-devtools",
-      ) as import("../src/devtools-panel.ts").KathaDevtools;
+        "katha-debugger",
+      ) as import("../src/debugger.ts").KathaDebugger;
       el.active = true;
       el.devtools = devtools.handle;
       el.store = app.handle;
@@ -332,11 +332,11 @@ Deno.test({
 });
 
 Deno.test({
-  name: "<katha-devtools> rewinds whole when its debugger is debugged",
+  name: "<katha-debugger> rewinds whole when its debugger is debugged",
   ...sanitize,
   fn: () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() => import("../src/devtools-panel.ts"));
+      yield* Effect.promise(() => import("../src/debugger.ts"));
       const devtoolsForDevtools = makeDevtools();
       const appDevtools = makeDevtools({ instrumentSelf: devtoolsForDevtools.instrument });
       const app = yield* makeStore(
@@ -345,8 +345,8 @@ Deno.test({
       app.handle.dispatch({ id: "inc" });
       yield* settle(() => appDevtools.handle.getState().steps.length === 1);
       const el = document.createElement(
-        "katha-devtools",
-      ) as import("../src/devtools-panel.ts").KathaDevtools;
+        "katha-debugger",
+      ) as import("../src/debugger.ts").KathaDebugger;
       el.active = true;
       el.devtools = appDevtools.handle;
       document.body.appendChild(el);

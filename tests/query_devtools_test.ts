@@ -83,7 +83,7 @@ Deno.test({
     const { el, root } = await mount();
     assertEquals(el.childElementCount, 0, "nothing in the light DOM");
     assert(root.adoptedStyleSheets.length > 0 || root.querySelector("style"), "own styles");
-    assert(root.querySelector(".panel"), "the panel renders without a trigger");
+    assert(root.querySelector(".root"), "it renders without a trigger");
     assertEquals(root.querySelector(".trigger"), null);
     assertEquals(root.querySelector(".toolbar .count")?.textContent, "2 entries · 1 query");
     el.remove();

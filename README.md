@@ -882,11 +882,11 @@ const { mountQueryDevtools } = await import("@zaymonoid/katha/query-devtools");
 mountQueryDevtools({ store });
 ```
 
-Mounts a "Queries" tab in katha's shared devtools frame (`@zaymonoid/katha/devtools-shell`): one trigger button and one docked, resizable panel that every katha devtool mounts a tab into, so the query devtools and the store debugger (`mountStoreDevtools` from `@zaymonoid/katha/devtools-panel`) share it. Whichever mounts first creates the frame; with one tool there is one tab. Alt+Shift+D toggles it; open state, tab, height and edge persist in `localStorage`. To set defaults, place the frame yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
+Mounts a "Queries" tab in katha's devtools shell (`@zaymonoid/katha/devtools-shell`): a trigger button and a docked, resizable set of tabs that every katha devtool mounts into, so the query devtools and the debugger (`mountDebugger` from `@zaymonoid/katha/debugger`) share it. Whichever mounts first creates the shell; with one tool there is one tab. Alt+Shift+D toggles it; open state, tab, height and edge persist in `localStorage`. To set defaults, place the shell yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
 
-The tab renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls. It is a Lit web component with its own styles (shadow DOM), so `<query-devtools .store=${store}>` also works on its own anywhere on a page: it fills its container.
+The tab shows all cached queries, their status, timestamps, and manual invalidation controls. It is a Lit web component with its own styles (shadow DOM), so `<query-devtools .store=${store}>` also works on its own anywhere on a page: it fills its container.
 
-![Query devtools in the shared frame](docs/devtools-shell-query-only.png)
+![Query devtools in the devtools shell](docs/devtools-shell-query-only.png)
 
 ---
 

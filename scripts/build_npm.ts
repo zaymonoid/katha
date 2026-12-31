@@ -10,7 +10,7 @@ await build({
     { name: "./query", path: "./src/query.ts" },
     { name: "./query-devtools", path: "./src/query-devtools.ts" },
     { name: "./devtools", path: "./src/devtools.ts" },
-    { name: "./devtools-panel", path: "./src/devtools-panel.ts" },
+    { name: "./debugger", path: "./src/debugger.ts" },
     { name: "./devtools-shell", path: "./src/devtools-shell.ts" },
   ],
   outDir: "./npm",

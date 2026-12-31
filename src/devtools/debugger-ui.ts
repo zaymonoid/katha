@@ -1,7 +1,7 @@
 /**
- * What the Store tab shows, computed from the debugger's state.
+ * What the Debugger tab shows, computed from the debugger's state.
  *
- * `<katha-devtools>` (see `devtools-panel.ts`) only renders and forwards
+ * `<katha-debugger>` (see `debugger.ts`) only renders and forwards
  * events. This module is pure helpers: the filtered log, causal chains, the
  * trace tree, flattened state trees, labels.
  *
@@ -454,7 +454,7 @@ export const clampLogWidth = (width: number, total: number): number =>
 
 /**
  * The body grid's columns: the log at its dragged width (or 44% when never
- * dragged), then the inspector. The log re-clamps as the panel narrows, and
+ * dragged), then the inspector. The log re-clamps as the debugger narrows, and
  * the inspector's track has a 0 minimum so wide content scrolls inside it
  * rather than pushing the split.
  */

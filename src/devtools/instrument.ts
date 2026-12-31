@@ -74,7 +74,7 @@ export interface DevtoolsOptions {
 }
 
 /**
- * The debugger store's handle. Its consumers — the panel, the extension
+ * The debugger store's handle. Its consumers — the debugger, the extension
  * bridge — treat the app's states and actions as opaque data, so it is not
  * typed by the app's own.
  */
@@ -84,7 +84,7 @@ export type DevtoolsHandle = StoreHandle<
 >;
 
 /**
- * Any app store's handle, for putting actions the user typed in (the panel's
+ * Any app store's handle, for putting actions the user typed in (the debugger's
  * dispatch box, the extension's dispatcher). Those are unchecked JSON, so it
  * only needs to accept one; every `StoreHandle<S, A>` fits.
  */
@@ -96,7 +96,7 @@ export const dispatchUnchecked = (target: DispatchTarget, action: Action): void 
 
 export interface Devtools {
   /**
-   * The debugger's store handle — hand it to a panel or bridge. Usable before
+   * The debugger's store handle — hand it to the debugger. Usable before
    * the instrumented store boots: puts buffer until then.
    */
   readonly handle: DevtoolsHandle;

@@ -1,6 +1,6 @@
 /**
- * The shared devtools frame: one trigger button and one docked, resizable
- * panel with a tab per devtool. Each devtool mounts its own element as a tab:
+ * The devtools shell: a trigger button and a docked, resizable set of tabs,
+ * one per devtool. Each devtool mounts its own element as a tab:
  *
  * ```ts
  * import { mountDevtoolsTab } from "@zaymonoid/katha/devtools-shell";
@@ -8,18 +8,18 @@
  * const unmount = mountDevtoolsTab({ id: "mine", title: "Mine", element: myElement });
  * ```
  *
- * The first mount creates the frame (`<katha-devtools-shell data-katha-devtools-shell>`
+ * The first mount creates the shell (`<katha-devtools-shell data-katha-devtools-shell>`
  * on `document.body`); later mounts, from any devtool and in any order, find
  * it by that data attribute. An app may place the element itself to set
  * defaults: `<katha-devtools-shell data-katha-devtools-shell open position="top" button-position="bottom-left">`.
  *
- * A tab's element is moved into the frame and kept there while mounted, so
- * its state survives switching tabs and closing the panel. The frame sets the
+ * A tab's element is moved into the shell and kept there while mounted, so
+ * its state survives switching tabs and closing the shell. The shell sets the
  * `active` attribute on it while it is the tab on screen.
  *
- * Which tab is on screen is the frame's katha store ({@linkcode PanelState});
+ * Which tab is on screen is the shell's katha store ({@linkcode ShellState});
  * open state, the tab last chosen, height and edge persist in `localStorage`.
- * Alt+Shift+D toggles the panel.
+ * Alt+Shift+D toggles the shell.
  *
  * @module
  */
@@ -49,33 +49,33 @@ export interface DevtoolsTab {
   /** Stable id: the persisted active tab refers to it. */
   readonly id: string;
   readonly title: string;
-  /** The tab's content. It fills the panel's body. */
+  /** The tab's content. It fills the shell's body. */
   readonly element: HTMLElement;
   /** Tabs are ordered by `order`, then `id` — never by load order. Default 0. */
   readonly order?: number;
 }
 
-/** The frame's store: which mounted tab is on screen. */
-export interface PanelState {
+/** The shell's store: which mounted tab is on screen. */
+export interface ShellState {
   /** The chosen tab's id, mounted or not; `null` shows the first. */
   readonly tab: string | null;
 }
 
-export type PanelAction = {
-  readonly id: "panel/tabSelected";
+export type ShellAction = {
+  readonly id: "shell/tabSelected";
   readonly data: { readonly id: string };
 };
 
-export const reducePanel = (s: PanelState, a: PanelAction): PanelState | undefined =>
+export const reduceShell = (s: ShellState, a: ShellAction): ShellState | undefined =>
   s.tab === a.data.id ? undefined : { tab: a.data.id };
 
-/** Viewport edge the open panel docks to. */
+/** Viewport edge the open shell docks to. */
 export type DockPosition = "bottom" | "top";
 
 /** Corner of the viewport the trigger sits in. */
 export type ButtonPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
 
-/** What the frame remembers across reloads. */
+/** What the shell remembers across reloads. */
 export interface ShellPrefs {
   readonly open: boolean;
   /** The tab the user last chose; kept even while that tab isn't mounted. */
@@ -91,7 +91,7 @@ export const DEFAULT_PREFS: ShellPrefs = {
   position: "bottom",
 };
 
-/** The data attribute the frame is found by. */
+/** The data attribute the shell is found by. */
 export const SHELL_ATTRIBUTE = "data-katha-devtools-shell";
 
 const STORAGE_KEY = `${PACKAGE_NAME}/devtools-shell`;
@@ -171,7 +171,7 @@ const writeStorage = (key: string, prefs: ShellPrefs) => {
 };
 
 /**
- * The page's devtools frame: the element marked with `data-katha-devtools-shell`,
+ * The page's devtools shell: the element marked with `data-katha-devtools-shell`,
  * or a new one appended to `document.body`. Idempotent.
  */
 export const ensureDevtoolsShell = (): KathaDevtoolsShell => {
@@ -184,7 +184,7 @@ export const ensureDevtoolsShell = (): KathaDevtoolsShell => {
   return shell;
 };
 
-/** Mount `tab` in the page's devtools frame, creating the frame if needed. Returns the unmount. */
+/** Mount `tab` in the page's devtools shell, creating the shell if needed. Returns the unmount. */
 export const mountDevtoolsTab = (tab: DevtoolsTab): (() => void) =>
   ensureDevtoolsShell().mount(tab);
 
@@ -193,10 +193,10 @@ export const mountDevtoolsTab = (tab: DevtoolsTab): (() => void) =>
 // ---------------------------------------------------------------------------
 
 /**
- * `<katha-devtools-shell>`: the shared frame. Prefer {@linkcode mountDevtoolsTab};
+ * `<katha-devtools-shell>`: the shared shell. Prefer {@linkcode mountDevtoolsTab};
  * the attributes `open`, `position` and `button-position` are defaults that
  * persisted prefs override. `storage-key` sets where those prefs persist, so a
- * second frame keeps its own.
+ * second shell keeps its own.
  */
 export class KathaDevtoolsShell extends LitElement {
   static properties: PropertyDeclarations = {
@@ -208,19 +208,19 @@ export class KathaDevtoolsShell extends LitElement {
   /** Corner of the viewport the trigger sits in. Default `bottom-right`. */
   declare buttonPosition: string | null;
 
-  /** Where prefs persist: the `storage-key` attribute (for a second frame), else the default. */
+  /** Where prefs persist: the `storage-key` attribute (for a second shell), else the default. */
   private get _storageKey(): string {
     return this.getAttribute("storage-key") ?? STORAGE_KEY;
   }
 
   /**
-   * Instrument for the frame's store, to debug it: another debugger's
-   * `instrument`. Set it before the frame first renders.
+   * Instrument for the shell's store, to debug it: another debugger's
+   * `instrument`. Set it before the shell first renders.
    */
   declare instrument: StoreInstrument | undefined;
 
-  private _panel: StoreHandle<PanelState, PanelAction> | undefined;
-  private _panelFiber: Fiber.Fiber<unknown> | undefined;
+  private _store: StoreHandle<ShellState, ShellAction> | undefined;
+  private _storeFiber: Fiber.Fiber<unknown> | undefined;
 
   declare private _tabs: readonly DevtoolsTab[];
   declare private _prefs: ShellPrefs;
@@ -241,29 +241,29 @@ export class KathaDevtoolsShell extends LitElement {
     };
     this._prefs = parsePrefs(readStorage(this._storageKey), defaults);
     window.addEventListener("keydown", this._onKey);
-    this._startPanel();
+    this._startStore();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._onKey);
-    if (this._panelFiber) Effect.runFork(Fiber.interrupt(this._panelFiber));
-    this._panelFiber = undefined;
+    if (this._storeFiber) Effect.runFork(Fiber.interrupt(this._storeFiber));
+    this._storeFiber = undefined;
   }
 
-  /** The store boots a microtask later, so `instrument` can be set on a frame just created. */
-  private _startPanel() {
-    const initialState: PanelState = { tab: this._prefs.tab };
-    const { ref, attach } = createStoreRef<PanelState, PanelAction>(initialState);
-    this._panel = ref;
+  /** The store boots a microtask later, so `instrument` can be set on a shell just created. */
+  private _startStore() {
+    const initialState: ShellState = { tab: this._prefs.tab };
+    const { ref, attach } = createStoreRef<ShellState, ShellAction>(initialState);
+    this._store = ref;
     ref.subscribe(() => this.requestUpdate());
     queueMicrotask(() => {
-      if (this._panel !== ref || !this.isConnected) return;
-      this._panelFiber = Effect.runFork(
+      if (this._store !== ref || !this.isConnected) return;
+      this._storeFiber = Effect.runFork(
         Effect.scoped(
           Effect.gen(function* () {
             attach(
-              yield* makeStore({ initialState, reduce: reducePanel, process: () => Effect.void }),
+              yield* makeStore({ initialState, reduce: reduceShell, process: () => Effect.void }),
             );
             yield* Effect.never;
           }),
@@ -273,7 +273,7 @@ export class KathaDevtoolsShell extends LitElement {
   }
 
   private get _active(): DevtoolsTab | undefined {
-    return activeTab(this._tabs, this._panel?.getState().tab ?? null);
+    return activeTab(this._tabs, this._store?.getState().tab ?? null);
   }
 
   /** Mount `tab`; mounting an id again replaces that tab. Returns the unmount. */
@@ -303,7 +303,7 @@ export class KathaDevtoolsShell extends LitElement {
 
   /** Show tab `id` (remembered even if it isn't mounted yet). */
   select(id: string): void {
-    this._panel?.dispatch({ id: "panel/tabSelected", data: { id } });
+    this._store?.dispatch({ id: "shell/tabSelected", data: { id } });
     this._setPrefs({ tab: id, open: true });
   }
 
@@ -318,7 +318,7 @@ export class KathaDevtoolsShell extends LitElement {
     this.open = !this.open;
   };
 
-  /** Drag the panel's inner edge to resize it. */
+  /** Drag the shell's inner edge to resize it. */
   private _startResize = (down: PointerEvent) => {
     down.preventDefault();
     const top = this._prefs.position === "top";

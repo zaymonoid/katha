@@ -16,7 +16,7 @@
     "./query": "./src/query.ts",
     "./query-devtools": "./src/query-devtools.ts",
     "./devtools": "./src/devtools.ts",
-    "./devtools-panel": "./src/devtools-panel.ts",
+    "./debugger": "./src/debugger.ts",
     "./devtools-shell": "./src/devtools-shell.ts"
   },
   "publish": {

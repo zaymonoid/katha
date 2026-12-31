@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 
 /**
- * The shared devtools frame: pure helpers, idempotent bootstrap, tabs
+ * The shared devtools shell: pure helpers, idempotent bootstrap, tabs
  * mounted in either order or alone, persisted prefs, and both real tools.
  */
 
@@ -38,7 +38,7 @@ const {
 } = shellModule;
 type DevtoolsTab = import("../src/devtools-shell.ts").DevtoolsTab;
 type Shell = import("../src/devtools-shell.ts").KathaDevtoolsShell;
-type StoreTab = import("../src/devtools-panel.ts").KathaDevtools;
+type StoreTab = import("../src/debugger.ts").KathaDebugger;
 type QueryTab = import("../src/query-devtools.ts").QueryDevtools;
 
 // Lit and happy-dom manage their own timers; disable Deno's leak detection.
@@ -57,7 +57,7 @@ const removeShells = () => {
   for (const el of document.querySelectorAll(`[${SHELL_ATTRIBUTE}]`)) el.remove();
 };
 
-/** Run `fn` on a clean page: no frame, no stored prefs. */
+/** Run `fn` on a clean page: no shell, no stored prefs. */
 const fresh = (fn: () => Promise<void>) => async () => {
   removeShells();
   window.localStorage.clear();
@@ -123,7 +123,7 @@ Deno.test("clampHeight and isToggleKey", () => {
 // ---------------------------------------------------------------------------
 
 Deno.test({
-  name: "ensureDevtoolsShell creates one frame and finds it after",
+  name: "ensureDevtoolsShell creates one shell and finds it after",
   ...sanitize,
   fn: fresh(async () => {
     const a = ensureDevtoolsShell();
@@ -137,7 +137,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "a frame the app placed is found by its data attribute; its attributes are defaults",
+  name: "a shell the app placed is found by its data attribute; its attributes are defaults",
   ...sanitize,
   fn: fresh(async () => {
     document.body.insertAdjacentHTML(
@@ -204,12 +204,12 @@ Deno.test({
 });
 
 Deno.test({
-  name: "the frame's store holds the tab on screen: debugging it rewinds the switch",
+  name: "the shell's store holds the tab on screen: debugging it rewinds the switch",
   ...sanitize,
   fn: fresh(() =>
     Effect.gen(function* () {
-      const devtoolsForDevtoolsPanel = makeDevtools();
-      const { handle, instrument } = devtoolsForDevtoolsPanel;
+      const devtoolsForDevtoolsShell = makeDevtools();
+      const { handle, instrument } = devtoolsForDevtoolsShell;
       const shell = ensureDevtoolsShell();
       shell.instrument = instrument;
       const [s, q] = [tab("s", 0), tab("q", 10)];
@@ -254,7 +254,7 @@ Deno.test({
     assertEquals(
       root.querySelector(".bar .title")?.textContent,
       "katha devtools",
-      "the frame's wordmark",
+      "the shell's wordmark",
     );
     assert(only.element.hasAttribute("active"));
     assertEquals(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}").open, true);
@@ -275,7 +275,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "Alt+Shift+D toggles the frame; unmounting the last tab hides it",
+  name: "Alt+Shift+D toggles the shell; unmounting the last tab hides it",
   ...sanitize,
   fn: fresh(async () => {
     const t = tab("a");
@@ -296,7 +296,7 @@ Deno.test({
 
     off();
     off(); // idempotent
-    assertEquals(t.element.parentNode, null, "the element leaves the frame");
+    assertEquals(t.element.parentNode, null, "the element leaves the shell");
     const root = await settled(shell);
     assertEquals(root.querySelector(".trigger"), null);
     press();
@@ -305,7 +305,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "a second copy of katha finds the same frame",
+  name: "a second copy of katha finds the same shell",
   ...sanitize,
   fn: fresh(async () => {
     // A computed specifier: loaded at run time as a module of its own, and
@@ -328,7 +328,7 @@ Deno.test({
 // The real tools
 // ---------------------------------------------------------------------------
 
-const { mountStoreDevtools } = await import("../src/devtools-panel.ts");
+const { mountDebugger } = await import("../src/debugger.ts");
 const { mountQueryDevtools } = await import("../src/query-devtools.ts");
 
 const queryStore: StoreHandle<{ queries: QueriesState }, QueriesAction> = {
@@ -339,7 +339,7 @@ const queryStore: StoreHandle<{ queries: QueriesState }, QueriesAction> = {
 };
 
 Deno.test({
-  name: "the store debugger and query devtools share one frame, in either load order",
+  name: "the debugger and query devtools share one shell, in either load order",
   ...sanitize,
   fn: fresh(() =>
     Effect.gen(function* () {
@@ -348,17 +348,17 @@ Deno.test({
         removeShells();
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ open: true }));
         const mounts = [
-          () => mountStoreDevtools({ devtools: devtools.handle }),
+          () => mountDebugger({ devtools: devtools.handle }),
           () => mountQueryDevtools({ store: queryStore }),
         ];
         const offs = (order === 0 ? mounts : [...mounts].reverse()).map((m) => m());
         const shell = ensureDevtoolsShell();
         const root = yield* Effect.promise(() => settled(shell));
-        assertEquals(shell.tabIds, ["katha-store", "katha-query"]);
-        assertEquals(tabTitles(root), ["Store", "Queries"]);
-        const content = shell.querySelector("katha-devtools")?.shadowRoot?.textContent ?? "";
-        assert(!content.includes("katha devtools"), "the wordmark shows once, in the frame");
-        const store = shell.querySelector<StoreTab>("katha-devtools");
+        assertEquals(shell.tabIds, ["katha-debugger", "katha-query"]);
+        assertEquals(tabTitles(root), ["Debugger", "Queries"]);
+        const content = shell.querySelector("katha-debugger")?.shadowRoot?.textContent ?? "";
+        assert(!content.includes("katha devtools"), "the wordmark shows once, in the shell");
+        const store = shell.querySelector<StoreTab>("katha-debugger");
         const query = shell.querySelector<QueryTab>("query-devtools");
         assert(store?.active && !query?.active, "the store tab shows first");
 
@@ -378,7 +378,7 @@ Deno.test({
     assertEquals(ensureDevtoolsShell().tabIds, ["katha-query"]);
     off();
     const devtools = makeDevtools();
-    mountStoreDevtools({ devtools: devtools.handle });
-    assertEquals(ensureDevtoolsShell().tabIds, ["katha-store"]);
+    mountDebugger({ devtools: devtools.handle });
+    assertEquals(ensureDevtoolsShell().tabIds, ["katha-debugger"]);
   }),
 });

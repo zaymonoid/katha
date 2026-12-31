@@ -1,14 +1,14 @@
 # katha devtools demo
 
 The shared demo app ([`../demo-app`](../demo-app)): a todo list, a fruit search
-and a favourites list, its store instrumented by `makeDevtools()`, with two devtools sharing one frame
-(`@zaymonoid/katha/devtools-shell`): the store debugger (`mountStoreDevtools`)
+and a favourites list, its store instrumented by `makeDevtools()`, with two devtools sharing one shell
+(`@zaymonoid/katha/devtools-shell`): the debugger (`mountDebugger`)
 and the query cache (`mountQueryDevtools`), each a tab. One trigger
 (bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
 to dock it at the top or bottom. Open `?tools=query` or `?tools=store` to load
-only one: the frame then has a single tab.
+only one: the shell then has a single tab.
 
-![Both tools in the shared frame](../../docs/devtools-shell-both.png)
+![Both tools in the shared shell](../../docs/devtools-shell-both.png)
 
 The search and favourites use `katha/query`: the search is a query
 keyed by its text (every text is fetched once and cached), favourites are a
@@ -59,4 +59,4 @@ devtools wiring, handing the app its store layer and mounting the tools.
 
 Set `devtoolsEnabled` in `app.ts` to `false` to run the
 same app without devtools: they are created and attached only when enabled,
-and both tools (and the frame they share) are separate chunks, loaded only then.
+and both tools (and the shell they share) are separate chunks, loaded only then.

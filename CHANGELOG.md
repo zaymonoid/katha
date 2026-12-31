@@ -8,10 +8,10 @@ All notable changes to katha are recorded here. The format follows
 
 ### Added
 
-- Devtoolception: debug the store debugger with another one. `makeDevtools({ instrumentSelf })`
+- Devtoolception: debug the debugger with another one. `makeDevtools({ instrumentSelf })`
   instruments the debugger's own store with another debugger's `instrument` (default: none, as
   before), and `<katha-devtools-shell>` takes an `instrument` property for its own store, which
-  holds the tab on screen. `<katha-devtools-shell>` reads an optional `storage-key` attribute, so a second frame keeps its
+  holds the tab on screen. `<katha-devtools-shell>` reads an optional `storage-key` attribute, so a second shell keeps its
   own prefs. See the new `examples/devtoolception`, which shares the demo app
   (`examples/demo-app`) with `examples/devtools`.
 - `dispatch` on `StoreHandle`, and so on the ref from `createStoreRef`. It is the new name for the
@@ -31,18 +31,18 @@ All notable changes to katha are recorded here. The format follows
   constants needs no change; code matching the strings, and saved devtools sessions or logs holding
   the old ids, do.
 
-- **Breaking:** the devtools share one frame. `@zaymonoid/katha/devtools-shell` adds
-  `<katha-devtools-shell>`, a single trigger and docked, resizable, tabbed panel (Alt+Shift+D;
+- **Breaking:** the devtools share one shell. `@zaymonoid/katha/devtools-shell` adds
+  `<katha-devtools-shell>`, a single trigger button and a docked, resizable set of tabs (Alt+Shift+D;
   open state, tab, height and edge persist), and `mountDevtoolsTab`. `mountQueryDevtools({ store })`
-  and `mountStoreDevtools({ devtools, store })` mount each tool as a tab, creating the frame if
-  needed. `<query-devtools>` and `<katha-devtools>` are now content only: they lost their own
+  and `mountDebugger({ devtools, store })` mount each tool as a tab, creating the shell if
+  needed. `<query-devtools>` and `<katha-debugger>` are now content only: they lost their own
   trigger buttons, `button-position` / `position` / `open` attributes, the
   `--query-devtools-height` property and the `trigger` part, and fill their container.
 
 - `<query-devtools>` styles itself: it renders into a shadow root with its own CSS instead of
   Tailwind classes in the light DOM, so it no longer needs the host page to load Tailwind (or scan
   katha's sources). It looks the same. If you styled or queried its internals from outside, use the
-  new `panel` CSS part and `el.shadowRoot`.
+  new `root` CSS part and `el.shadowRoot`.
 - `<query-devtools>` works when bundled: it declares its reactive properties with `static
   properties` instead of decorators, which `deno bundle` / esbuild left in the output as syntax
   browsers can't parse.

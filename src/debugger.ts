@@ -1,21 +1,21 @@
 /**
- * `<katha-devtools>` — the store debugger for a store instrumented with
+ * `<katha-debugger>` — the debugger for a store instrumented with
  * `makeDevtools` from `@zaymonoid/katha/devtools`, mounted as a tab of the
- * shared devtools frame (`@zaymonoid/katha/devtools-shell`):
+ * shared devtools shell (`@zaymonoid/katha/devtools-shell`):
  *
  * ```ts
- * import { mountStoreDevtools } from "@zaymonoid/katha/devtools-panel";
+ * import { mountDebugger } from "@zaymonoid/katha/debugger";
  *
  * const devtools = makeDevtools();
  * // makeStore(devtools.instrument({ initialState, reduce, process })) …
- * mountStoreDevtools({ devtools: devtools.handle, store: appStoreHandle }); // store: optional, enables dispatch
+ * mountDebugger({ devtools: devtools.handle, store: appStoreHandle }); // store: optional, enables dispatch
  * ```
  *
  * Action log with causal chains, inspector (action, state, diff, trace),
  * time-travel slider with playback, commit / revert, session
  * export and import, and dispatch. Self-contained: shadow DOM,
  * its own styles; it fills its container. Keyboard while `active` (the
- * frame sets it while the tab is on screen): ←/→ step, Esc back to live.
+ * shell sets it while the tab is on screen): ←/→ step, Esc back to live.
  *
  * Everything it shows lives in the debugger's store. The tab stops playback
  * when it goes off screen or is unmounted.
@@ -33,29 +33,6 @@ import {
   type TemplateResult,
 } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import {
-  type Change,
-  type DevtoolsAction,
-  type DevtoolsState,
-  diffAt,
-  formatPath,
-  type HandlerRun,
-  handlerRuns,
-  handlersOf,
-  indexOfSeq,
-  isTravelling,
-  runError,
-  type Step,
-  stateAtIndex,
-  toSession,
-  viewedIndex,
-} from "./devtools/history.ts";
-import {
-  type DevtoolsHandle,
-  type DispatchTarget,
-  dispatchUnchecked,
-} from "./devtools/instrument.ts";
-import { jsonTreeStyles, renderJsonTree } from "./devtools/json-tree.ts";
 import {
   type ChainRole,
   chainOf,
@@ -83,7 +60,30 @@ import {
   type TraceRow,
   timeWindow,
   traceTree,
-} from "./devtools/panel.ts";
+} from "./devtools/debugger-ui.ts";
+import {
+  type Change,
+  type DevtoolsAction,
+  type DevtoolsState,
+  diffAt,
+  formatPath,
+  type HandlerRun,
+  handlerRuns,
+  handlersOf,
+  indexOfSeq,
+  isTravelling,
+  runError,
+  type Step,
+  stateAtIndex,
+  toSession,
+  viewedIndex,
+} from "./devtools/history.ts";
+import {
+  type DevtoolsHandle,
+  type DispatchTarget,
+  dispatchUnchecked,
+} from "./devtools/instrument.ts";
+import { jsonTreeStyles, renderJsonTree } from "./devtools/json-tree.ts";
 import { devtoolsControls, devtoolsTokens } from "./devtools/theme.ts";
 import { makeViewState, type Tab, type ViewState } from "./devtools/view.ts";
 import { mountDevtoolsTab } from "./devtools-shell.ts";
@@ -110,7 +110,7 @@ const STATUS_GLYPH: Record<(typeof STATUS_ORDER)[number], string> = {
   dropped: "↷",
 };
 
-const LOG_WIDTH_KEY = `${PACKAGE_NAME}/devtools-panel/log-width`;
+const LOG_WIDTH_KEY = `${PACKAGE_NAME}/debugger/log-width`;
 
 const readLogWidth = (): number | null => {
   try {
@@ -142,19 +142,19 @@ const isTyping = (e: Event): boolean =>
     );
 
 /**
- * Lit custom element (`<katha-devtools>`): the store debugger. Set
+ * Lit custom element (`<katha-debugger>`): the debugger. Set
  * `devtools` to `makeDevtools().handle`, and optionally `store` to the app
- * store's handle so actions can be dispatched from the panel. Prefer
- * {@linkcode mountStoreDevtools}, which mounts it in the devtools frame.
+ * store's handle so actions can be dispatched from the debugger. Prefer
+ * {@linkcode mountDebugger}, which mounts it in the devtools shell.
  */
-export class KathaDevtools extends LitElement {
+export class KathaDebugger extends LitElement {
   static properties = {
     devtools: { attribute: false },
     store: { attribute: false },
     active: { type: Boolean },
   };
 
-  /** On screen: keys work, and playback stops when it turns off. Set by the devtools frame. */
+  /** On screen: keys work, and playback stops when it turns off. Set by the devtools shell. */
   declare active: boolean;
 
   constructor() {
@@ -557,7 +557,7 @@ export class KathaDevtools extends LitElement {
         <input
           class="mono"
           placeholder='{ "id": "todos/added", "data": "…" }'
-          title=${disabled ? "Set the panel's `store` property to dispatch" : "Action JSON to put into the app store"}
+          title=${disabled ? "Set the debugger's `store` property to dispatch" : "Action JSON to put into the app store"}
           ?disabled=${disabled}
           .value=${ui.dispatchText}
           @input=${(e: Event) => this._dbg({ id: "devtools/dispatchTextSet", data: { text: (e.target as HTMLInputElement).value } })}
@@ -838,10 +838,10 @@ export class KathaDevtools extends LitElement {
   ];
 }
 
-if (!customElements.get("katha-devtools")) customElements.define("katha-devtools", KathaDevtools);
+if (!customElements.get("katha-debugger")) customElements.define("katha-debugger", KathaDebugger);
 
-/** Options for {@linkcode mountStoreDevtools}. */
-export interface StoreDevtoolsOptions {
+/** Options for {@linkcode mountDebugger}. */
+export interface DebuggerOptions {
   /** The debugger handle from `makeDevtools()`. */
   readonly devtools: DevtoolsHandle;
   /** The app store's handle — enables the dispatch box. */
@@ -849,12 +849,12 @@ export interface StoreDevtoolsOptions {
 }
 
 /**
- * Mount the store debugger as the "Store" tab of the page's devtools frame,
- * creating the frame if no devtool has yet. Returns the unmount.
+ * Mount the debugger as the "Debugger" tab of the page's devtools shell,
+ * creating the shell if no devtool has yet. Returns the unmount.
  */
-export const mountStoreDevtools = ({ devtools, store }: StoreDevtoolsOptions): (() => void) => {
-  const element = document.createElement("katha-devtools") as KathaDevtools;
+export const mountDebugger = ({ devtools, store }: DebuggerOptions): (() => void) => {
+  const element = document.createElement("katha-debugger") as KathaDebugger;
   element.devtools = devtools;
   element.store = store;
-  return mountDevtoolsTab({ id: "katha-store", title: "Store", element, order: 0 });
+  return mountDevtoolsTab({ id: "katha-debugger", title: "Debugger", element, order: 0 });
 };

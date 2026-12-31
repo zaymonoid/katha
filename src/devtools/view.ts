@@ -1,5 +1,5 @@
 /**
- * What the Store tab shows of the debugger's history: selection, filters, the
+ * What the Debugger tab shows of the debugger's history: selection, filters, the
  * inspector's tab. Part of the debugger's one store (`DevtoolsState.view`),
  * not of a session.
  *

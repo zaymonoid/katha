@@ -1,5 +1,5 @@
 /**
- * Debugger history — the pure model behind katha's store debugger.
+ * Debugger history — the pure model behind katha's debugger.
  *
  * The debugger is itself a katha store: this module is its state, its actions
  * and its reducer. Everything here is pure; `instrument.ts` wires it to the
@@ -101,7 +101,7 @@ export interface DevtoolsState<S, A extends Action> {
   readonly playing: boolean;
   /** Ms between playback steps. */
   readonly speed: number;
-  /** What the Store tab shows of all this. Not part of a session. */
+  /** What the Debugger tab shows of all this. Not part of a session. */
   readonly view: ViewState;
 }
 
@@ -380,7 +380,7 @@ const reduceHandler = <S, A extends Action>(
 /**
  * After an import or a commit, append a `"restored"` step when the store's
  * `restore` changes the state the store goes live on. Recorded as a step, not
- * folded in silently, so the panel shows what was reset and why — and
+ * folded in silently, so the debugger shows what was reset and why — and
  * stepping back one shows the state as it was.
  */
 const withRestored = <S, A extends Action>(

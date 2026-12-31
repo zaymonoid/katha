@@ -1,5 +1,5 @@
 /**
- * The look every katha devtool shares — the frame, the store debugger, the
+ * The look every katha devtool shares — the shell, the debugger, the
  * query devtools — so their tabs read as one tool. Each element adds these to
  * its own `static styles`.
  *
