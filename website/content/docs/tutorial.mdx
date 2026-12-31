@@ -749,9 +749,13 @@ Press Save a few times, then move the pointer over one toast:
 
 Look back at how the toasts grew. Each new requirement was mostly new code beside the old code, and what already worked kept working.
 
-This is what katha gives you. Components say what happened, reducers decide the next state, and processes decide what happens over time. These parts meet only through actions, so they compose: you can add a behavior without taking apart the ones you have.
+katha unbraids view, state and process:
 
-A whole app grows the same way: a new feature is a new slice and a new process. See [Structuring an app](/docs/guides/structuring-an-app).
+- **Components** react to changing state and dispatch actions. That's all they need to care about.
+- **Reducers** decide the next state.
+- **Processes** orchestrate what happens over time: the timers, the waiting, the cancelling.
+
+Each strand can grow without tangling the others. A whole app grows the same way: a new feature is a new slice and a new process. See [Structuring an app](/docs/guides/structuring-an-app).
 
 ## All the files
 
