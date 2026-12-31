@@ -80,6 +80,11 @@ export const printedFiles: readonly PrintedFile[] = [
     snippet: "snippets/structure/store/store.ts",
   },
   {
+    page: "content/docs/guides/structuring-an-app.mdx",
+    title: "boot.ts",
+    snippet: "snippets/structure/boot.ts",
+  },
+  {
     page: "content/docs/guides/services.mdx",
     title: "api-client.ts",
     snippet: "snippets/services/api-client.ts",

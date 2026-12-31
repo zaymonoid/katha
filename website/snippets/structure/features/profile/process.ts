@@ -3,6 +3,7 @@ import { MutationActionId } from "@zaymonoid/katha/query";
 import { Effect } from "effect";
 import { takeEvery } from "../../store/combinators.ts";
 import type { AppAction, AppState } from "../../store/state.ts";
+import type { ProfileApi } from "./api.ts";
 import { updateUser } from "./mutations.ts";
 import { userQuery } from "./queries.ts";
 
@@ -12,7 +13,7 @@ const confirmSave = takeEvery([MutationActionId.success], (action, ctx) =>
     : Effect.void,
 );
 
-export const profileProcess: Process<AppState, AppAction> = (ctx) =>
+export const profileProcess: Process<AppState, AppAction, ProfileApi> = (ctx) =>
   Effect.gen(function* () {
     yield* userQuery.process(ctx);
     yield* updateUser.process(ctx);

@@ -111,6 +111,8 @@ To start again, create a new store and a new [store ref](/docs/concepts/store-re
 
 During development, a bundler runs the store module again when you edit the module or a process that the module imports. The new module creates a new store, and the state starts again from `initialState`. The old store continues to run its processes until you dispose the old runtime.
 
+If the entry file imports the module that starts the store, as in [Structuring an app](/docs/guides/structuring-an-app#starting-the-app), Vite reloads the page instead, and you need no extra code.
+
 Vite passes `import.meta.hot.data` from one version of a module to the next. Keep the runtime there, and dispose the previous one. Add this code at the end of `store.ts`:
 
 ```ts twoslash title="store.ts"

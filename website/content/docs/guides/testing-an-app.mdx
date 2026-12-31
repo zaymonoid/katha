@@ -1,0 +1,102 @@
+---
+title: "Testing an app"
+description: "Test a whole application without a browser: dispatch actions, check the state, and replace only the server."
+---
+
+The [store](/docs/concepts/store) contains the application's behaviour, so most features can be tested without rendering a component. Start the real store with a fake server, put the [actions](/docs/concepts/actions) that the user interface would dispatch, and check the state.
+
+These tests use the application from [Structuring an app](/docs/guides/structuring-an-app), where `AppStoreLive` contains every [reducer](/docs/concepts/reducers), [process](/docs/concepts/processes) and [query](/docs/query), and still needs a `ProfileApi`. `waitFor` is the helper from [Waiting for a result](/docs/guides/testing#waiting-for-a-result).
+
+```ts twoslash title="profile.test.ts"
+// @filename: features/profile/api.ts
+export * from "@/snippets/structure/features/profile/api";
+// @filename: features/profile/mutations.ts
+export * from "@/snippets/structure/features/profile/mutations";
+// @filename: features/profile/queries.ts
+export * from "@/snippets/structure/features/profile/queries";
+// @filename: store/store.ts
+export * from "@/snippets/structure/store/store";
+// @filename: wait-for.ts
+export * from "@/snippets/wait-for";
+// @filename: profile.test.ts
+// ---cut---
+import { Effect, Layer, Logger } from "effect";
+import { expect, test } from "vitest";
+import { ApiError, ProfileApi, type User } from "./features/profile/api.ts";
+import { updateUser } from "./features/profile/mutations.ts";
+import { userQuery } from "./features/profile/queries.ts";
+import { AppStore, AppStoreLive } from "./store/store.ts";
+import { waitFor } from "./wait-for.ts";
+
+// --- Setup -------------------------------------------------------------------
+
+const notFaked = Effect.fail(new ApiError({ message: "not faked in this test" }));
+
+const appWith = (api: Partial<(typeof ProfileApi)["Service"]>) =>
+  AppStoreLive.pipe(
+    Layer.provide(
+      Layer.succeed(ProfileApi, {
+        fetchUser: () => notFaked,
+        saveUser: () => notFaked,
+        ...api,
+      }),
+    ),
+    Layer.provideMerge(Logger.layer([])),
+  );
+
+const ada: User = { id: "u1", name: "Ada" };
+
+const signIn = Effect.gen(function* () {
+  const store = yield* AppStore;
+  yield* store.put({ id: "session/started", data: { userId: ada.id } });
+  yield* waitFor(store, (state) => userQuery.select(state)?.data !== undefined);
+  return store;
+});
+
+// --- Tests -------------------------------------------------------------------
+
+test("saving the profile shows a toast", () => {
+  const saved: User[] = [];
+  const app = appWith({
+    fetchUser: () => Effect.succeed(ada),
+    saveUser: (user) => Effect.sync(() => void saved.push(user)),
+  });
+
+  return Effect.gen(function* () {
+    const store = yield* signIn;
+    yield* store.put(updateUser.makeAction({ ...ada, name: "Grace" }));
+
+    const { toasts } = yield* waitFor(store, (state) => state.toasts.toasts.length > 0);
+    expect(toasts.toasts[0].message).toBe("Profile saved");
+    expect(saved).toEqual([{ id: "u1", name: "Grace" }]);
+  }).pipe(Effect.provide(app), Effect.runPromise);
+});
+
+test("a failed save shows no toast", () => {
+  const app = appWith({ fetchUser: () => Effect.succeed(ada) });
+
+  return Effect.gen(function* () {
+    const store = yield* signIn;
+    yield* store.put(updateUser.makeAction({ ...ada, name: "Grace" }));
+
+    const state = yield* waitFor(store, (s) => updateUser.select(s).status === "error");
+    expect(state.toasts.toasts).toEqual([]);
+  }).pipe(Effect.provide(app), Effect.runPromise);
+});
+```
+
+- **Replace only the server.** The test then covers the root process too, so a feature that you forgot to start fails its test.
+- **Make every fake request fail by default.** Each test then states which requests it expects to succeed.
+- **Wait for a state, not a length of time.** Test delays, such as the toast's three seconds, [in the process alone](/docs/guides/testing#processes-and-time), where the test controls the clock.
+- **Build a new layer for each test**, as `appWith` does, so that no state is shared.
+
+`Logger.layer([])` hides the error that katha logs for the failed save.
+
+## What to test where
+
+| What | How |
+| --- | --- |
+| A calculation in a reducer | [Call the reducer](/docs/guides/testing#reducers) |
+| Timing and cancellation in one process | [Run the process in a small store](/docs/guides/testing#processes-and-time) |
+| A feature, from the action to the result | Run the whole application, as on this page |
+| What a component shows | Render the component with a [test store](/docs/guides/testing#code-that-uses-the-handle) |
