@@ -297,6 +297,7 @@ const { mountStoreDevtools } = await import("../src/devtools-panel.ts");
 const { mountQueryDevtools } = await import("../src/query-devtools.ts");
 
 const queryStore: StoreHandle<{ queries: QueriesState }, QueriesAction> = {
+  dispatch: () => {},
   put: () => {},
   subscribe: () => () => {},
   getState: () => ({ queries: initialQueriesState }),

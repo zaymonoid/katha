@@ -44,7 +44,11 @@ import {
   toSession,
   viewedIndex,
 } from "./devtools/history.ts";
-import { type DevtoolsHandle, type DispatchTarget, putUnchecked } from "./devtools/instrument.ts";
+import {
+  type DevtoolsHandle,
+  type DispatchTarget,
+  dispatchUnchecked,
+} from "./devtools/instrument.ts";
 import { jsonTreeStyles, renderJsonTree } from "./devtools/json-tree.ts";
 import {
   type ChainRole,
@@ -298,8 +302,8 @@ export class KathaDevtools extends LitElement {
   // Intents
   // -------------------------------------------------------------------------
 
-  private _ui = (a: PanelAction) => this._panel?.put(a);
-  private _dbg = (a: DevtoolsAction<unknown, Action>) => this.devtools?.put(a);
+  private _ui = (a: PanelAction) => this._panel?.dispatch(a);
+  private _dbg = (a: DevtoolsAction<unknown, Action>) => this.devtools?.dispatch(a);
 
   /**
    * Move the debugger's cursor (which stops playback); the inspector follows
@@ -375,7 +379,7 @@ export class KathaDevtools extends LitElement {
     const parsed = parseAction(this._panelState.dispatchText);
     if (!parsed.ok) return this._ui({ id: "panel/errorSet", data: { error: parsed.error } });
     this._ui({ id: "panel/errorSet", data: { error: null } });
-    if (this.store) putUnchecked(this.store, parsed.value);
+    if (this.store) dispatchUnchecked(this.store, parsed.value);
   }
 
   // -------------------------------------------------------------------------

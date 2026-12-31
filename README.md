@@ -36,71 +36,214 @@ katha is compatible with [Effect 4](https://github.com/Effect-TS/effect).
 
 ## Quick start
 
+[Conway's Game of Life](https://en.wikipedia.org/wiki/Conway%27s_Game_of_Life), which a user can play, pause, step, draw on and speed up while the game runs.
+
+`life.ts`, the store:
+
 ```ts
-import { combinators, createStoreRef, makeStore } from "@zaymonoid/katha";
-import type { Process, Store } from "@zaymonoid/katha";
-import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { combinators, combineReducers, createStoreRef, makeStore } from "@zaymonoid/katha";
+import type { ActionsOf, Process, Reducer, StateOf, Store } from "@zaymonoid/katha";
+import { Context, Effect, Layer, ManagedRuntime, Schedule } from "effect";
+import { type Board, type Cell, glider, nextBoard, setCell } from "./board.ts";
 
-// 1. Define your state and actions
-type State = { query: string; results: string[] };
-type Action = { id: "search"; data: string } | { id: "results"; data: string[] };
+// --- State and actions -------------------------------------------------------
 
-// 2. Bind combinators to your types once
-const { takeLatest } = combinators<State, Action>();
+type LifeState = { board: Board; playing: boolean; stepMs: number };
+type LifeAction =
+  | { id: "life/toggle" }
+  | { id: "life/step" }
+  | { id: "life/setCell"; data: Cell }
+  | { id: "life/setStepMs"; data: number };
 
-// 3. Write a reducer
-const rootReducer = (state: State, action: Action) => {
+const initialLifeState: LifeState = { board: glider, playing: false, stepMs: 50 };
+
+// --- Reducer -----------------------------------------------------------------
+
+const lifeReducer: Reducer<LifeState, LifeAction> = (state, action) => {
   switch (action.id) {
-    case "search":
-      return { ...state, query: action.data };
-    case "results":
-      return { ...state, results: action.data };
+    case "life/toggle":
+      return { ...state, playing: !state.playing };
+    case "life/step":
+      return { ...state, board: nextBoard(state.board) };
+    case "life/setCell":
+      return { ...state, board: setCell(state.board, action.data) };
+    case "life/setStepMs":
+      return { ...state, stepMs: action.data };
     default:
       return undefined; // no change
   }
 };
 
-// 4. Write processes — long-running Effects that coordinate side effects
-const search = takeLatest(["search"], (action, ctx) =>
+// --- Slices ------------------------------------------------------------------
+
+// Each feature has its own slice, so a new feature leaves the existing code as it is.
+const reduce = combineReducers({ life: lifeReducer });
+
+type State = StateOf<typeof reduce>;
+type Action = ActionsOf<typeof reduce>;
+
+const initialState: State = { life: initialLifeState };
+
+// --- Processes ---------------------------------------------------------------
+
+// Usually defined once per store and imported by each feature, so that every handler is typed.
+export const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Action>();
+
+const ticker = takeLatest(["life/toggle", "life/setStepMs"], (_action, ctx, { life }) =>
   Effect.gen(function* () {
-    const results = yield* fetchResults(action.data);
-    yield* ctx.put({ id: "results", data: results });
+    if (!life.playing) return;
+    yield* Effect.schedule(ctx.put({ id: "life/step" }), Schedule.spaced(life.stepMs));
   }),
 );
 
 const rootProcess: Process<State, Action> = (ctx) =>
   Effect.gen(function* () {
-    yield* search(ctx);
-    // add more processes here
+    yield* ticker(ctx);
+    // start more processes here
   });
 
-// 5. Define the store as a service
+// --- Store -------------------------------------------------------------------
+
 class AppStore extends Context.Service<AppStore, Store<State, Action>>()("AppStore") {}
 
 const AppStoreLive = Layer.effect(
   AppStore,
-  makeStore({
-    initialState: { query: "", results: [] } as State,
-    reduce: rootReducer,
-    process: rootProcess,
-  }),
+  makeStore({ initialState, reduce, process: rootProcess }),
 );
 
-// 6. Create a store ref and boot with ManagedRuntime
-const { ref: store, attach } = createStoreRef<State, Action>({
-  query: "",
-  results: [],
-});
+// --- Store ref ---------------------------------------------------------------
+
+export const { ref: store, attach } = createStoreRef<State, Action>(initialState);
 
 const runtime = ManagedRuntime.make(AppStoreLive);
-runtime.runPromise(AppStore).then(attach);
-
-// Use the ref anywhere — actions buffer until the store boots and attaches
-store.subscribe((s) => console.log(s.results));
-store.put({ id: "search", data: "effect-ts" });
+runtime
+  .runPromise(AppStore)
+  .then(attach)
+  .catch((error) => console.error("Store failed to start", error));
 ```
 
-`takeLatest` automatically cancels the previous in-flight search when a new one arrives. No manual abort controllers, no race conditions.
+`GameOfLife.tsx`, a React component that renders the store:
+
+```tsx
+import { useSelector } from "@zaymonoid/katha/react";
+import { cellsOf } from "./board.ts";
+import { store } from "./life.ts";
+
+export function GameOfLife() {
+  const board = useSelector(store, (state) => state.life.board);
+  const playing = useSelector(store, (state) => state.life.playing);
+  const stepMs = useSelector(store, (state) => state.life.stepMs);
+
+  return (
+    <section>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${board[0].length}, 1fr)`,
+          maxWidth: "24rem",
+        }}
+      >
+        {cellsOf(board).map(({ x, y, alive }) => (
+          <button
+            key={`${x},${y}`}
+            type="button"
+            aria-label={`Column ${x + 1}, row ${y + 1}`}
+            aria-pressed={alive}
+            style={{
+              aspectRatio: 1,
+              padding: 0,
+              background: alive ? "currentColor" : "transparent",
+            }}
+            onClick={() => store.dispatch({ id: "life/setCell", data: { x, y, alive: !alive } })}
+          />
+        ))}
+      </div>
+
+      <button
+        type="button"
+        aria-label={playing ? "Pause" : "Play"}
+        onClick={() => store.dispatch({ id: "life/toggle" })}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d={playing ? "M3 2h4v12H3zM9 2h4v12H9z" : "M4 2l10 6-10 6z"} />
+        </svg>
+      </button>
+      <button type="button" onClick={() => store.dispatch({ id: "life/step" })}>
+        Step
+      </button>
+      <label>
+        Time per step{" "}
+        <input
+          type="range"
+          min={10}
+          max={500}
+          step={10}
+          value={stepMs}
+          onChange={(event) =>
+            store.dispatch({ id: "life/setStepMs", data: event.target.valueAsNumber })
+          }
+        />{" "}
+        <output>{stepMs} ms</output>
+      </label>
+    </section>
+  );
+}
+```
+
+<details>
+<summary><code>board.ts</code>, the rules as pure functions</summary>
+
+```ts
+export type Board = readonly string[];
+export type Position = { readonly x: number; readonly y: number };
+export type Cell = Position & { readonly alive: boolean };
+
+const shape = ["·█·", "··█", "███"];
+
+/** A glider, a shape that moves across the board, on 24 by 16 cells. */
+export const glider: Board = Array.from({ length: 16 }, (_, y) => (shape[y] ?? "").padEnd(24, "·"));
+
+export const cellsOf = (board: Board): readonly Cell[] =>
+  board.flatMap((row, y) => [...row].map((cell, x) => ({ x, y, alive: cell === "█" })));
+
+const mapCells = (board: Board, change: (alive: boolean, at: Position) => boolean): Board =>
+  board.map((row, y) =>
+    [...row].map((cell, x) => (change(cell === "█", { x, y }) ? "█" : "·")).join(""),
+  );
+
+const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ dx, dy })));
+
+/** The edges of the board join, so a cell on the left edge has neighbours on the right edge. */
+const countNeighbours = (board: Board, { x, y }: Position): number =>
+  around.filter(({ dx, dy }) => {
+    if (dx === 0 && dy === 0) return false;
+    const row = board[(y + dy + board.length) % board.length];
+    return row[(x + dx + row.length) % row.length] === "█";
+  }).length;
+
+/** Three neighbours bring a cell to life. A living cell stays alive with two or three. */
+export const nextBoard = (board: Board): Board =>
+  mapCells(board, (alive, at) => {
+    const count = countNeighbours(board, at);
+    return count === 3 || (alive && count === 2);
+  });
+
+export const setCell = (board: Board, cell: Cell): Board =>
+  mapCells(board, (alive, at) => (at.x === cell.x && at.y === cell.y ? cell.alive : alive));
+```
+
+</details>
+
+Use the ref anywhere — actions buffer until the store boots and attaches:
+
+```ts
+store.subscribe(({ life }) => console.log(life.board.join("\n")));
+
+store.dispatch({ id: "life/toggle" });
+store.dispatch({ id: "life/setStepMs", data: 200 });
+```
+
+`ticker` repeats `life/step` on a schedule. When `life/toggle` or `life/setStepMs` arrives, `takeLatest` interrupts that schedule and runs the handler again with the new state, so there is no timer to clear and never a second schedule. Drawing a cell needs no coordination: the store reduces one action at a time, and the next step includes the new cell.
 
 ---
 
@@ -110,7 +253,7 @@ store.put({ id: "search", data: "effect-ts" });
 
 `makeStore` returns an Effect that creates a store scoped to the runtime. The store has two faces:
 
-**Processes** receive a `StoreContext` — the Effect-side API for reading state and dispatching actions:
+**Processes** receive a `StoreContext` — the Effect-side API for reading state and sending actions:
 
 ```ts
 ctx.put(action); // Effect<void> — reduce and publish
@@ -122,10 +265,12 @@ ctx.transitions; // PubSub<{ action, state }> — every action, with the state i
 **Consuming code** interacts with a `StoreHandle` — a plain JS interface with no Effect types. You get one from `createStoreRef`:
 
 ```ts
-store.put(action); // void — dispatch an action
+store.dispatch(action); // void — dispatch an action
 store.getState(); // S — read current state
 store.subscribe(fn); // () => void — subscribe to state changes
 ```
+
+A process puts, and everything else dispatches. `yield* ctx.put(action)` finishes after the reducer has run; `store.dispatch(action)` adds the action to a queue and returns immediately.
 
 For rendering, prefer the [UI integrations](#integration) (`fromStore` for Lit, `useSelector` for React) — they add deep equality checks and framework-native reactivity on top of the raw `StoreHandle`.
 
@@ -135,16 +280,17 @@ Effect boots asynchronously, but your app needs a store reference at import time
 
 ```ts
 import { createStoreRef } from "@zaymonoid/katha";
+import { ManagedRuntime } from "effect";
 
 const { ref, attach } = createStoreRef<State, Action>(initialState);
 
 // Use ref immediately (actions buffer until attach)
-ref.put({ id: "early-action" });
+ref.dispatch({ id: "early-action" });
 ref.subscribe((s) => render(s));
 
-// Later, when the Effect runtime is ready:
-const store = yield* makeStore(config);
-attach(store); // flushes buffered actions, replays subscribers
+// Later, when the Effect runtime is ready (AppStore is your store's service):
+const runtime = ManagedRuntime.make(AppStoreLive);
+runtime.runPromise(AppStore).then(attach); // replays subscribers, flushes buffered actions
 ```
 
 ### Reducers
@@ -154,26 +300,24 @@ Reducers are pure functions that take the current state and an action and return
 ```ts
 import type { Reducer } from "@zaymonoid/katha";
 
-type Toast = { id: string; message: string; duration: number };
+type Toast = { id: number; message: string; durationMs: number };
 
-const makeToast = (message: string, duration = 3000): Toast => ({
-  id: ulid(),
-  message,
-  duration,
-});
-
-type ToastAction = { id: "toast/show"; data: Toast } | { id: "toast/clear"; data: { id: string } };
+type ToastAction =
+  { id: "toast/show"; data: Omit<Toast, "id"> } | { id: "toast/clear"; data: { id: number } };
 
 interface ToastState {
+  readonly lastId: number;
   readonly toasts: readonly Toast[];
 }
 
-const initialToastState: ToastState = { toasts: [] };
+const initialToastState: ToastState = { lastId: 0, toasts: [] };
 
 const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
   switch (action.id) {
-    case "toast/show":
-      return { ...state, toasts: [...state.toasts, action.data] };
+    case "toast/show": {
+      const id = state.lastId + 1;
+      return { lastId: id, toasts: [...state.toasts, { ...action.data, id }] };
+    }
     case "toast/clear":
       return { ...state, toasts: state.toasts.filter((t) => t.id !== action.data.id) };
     default:
@@ -182,11 +326,18 @@ const toastReducer: Reducer<ToastState, ToastAction> = (state, action) => {
 };
 ```
 
-Notice that `Toast` arrives fully formed — the `id` is generated _before_ it reaches the reducer. Reducers must be pure and deterministic, so side-effects like ID generation belong in a helper like `makeToast` above:
+The reducer numbers each toast from `lastId`, a counter in the state, so the same state and action always produce the same id. A value that comes from neither, such as the current time, would make the reducer impure. Compute such a value before you dispatch, and put it in the action:
 
 ```ts
+type MessageAction = { id: "message/send"; data: { text: string; sentAt: number } };
+
+const makeMessage = (text: string, sentAt: number): MessageAction => ({
+  id: "message/send",
+  data: { text, sentAt },
+});
+
 // at the call site
-store.put({ id: "toast/show", data: makeToast("Saved!") });
+store.dispatch(makeMessage("Hello", Date.now()));
 ```
 
 This keeps reducers trivially testable — the same input always produces the same output.
@@ -216,15 +367,15 @@ The toast reducer can show and clear toasts — but what if we want them to auto
 A process is a long-running Effect that reacts to actions and state changes. It runs for the lifetime of the store and is automatically cleaned up when the store scope closes. Here's the other half of our toast system:
 
 ```ts
-const toastProcess = takeEvery(["toast/show"], (action, ctx) =>
+const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
   Effect.gen(function* () {
-    yield* Effect.sleep(Duration.millis(action.data.duration));
-    yield* ctx.put({ id: "toast/clear", data: { id: action.data.id } });
+    yield* Effect.sleep(action.data.durationMs);
+    yield* ctx.put({ id: "toast/clear", data: { id: state.toasts.lastId } });
   }),
 );
 ```
 
-`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The process uses `ctx.put` to dispatch a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
+`takeEvery` forks a new fiber for each `toast/show` action, so multiple toasts dismiss independently on their own timers. The handler's `state` parameter is the state right after its own action, so `state.toasts.lastId` is the id of the toast that action added. `ctx.select()` returns the state now, and after the sleep that may include newer toasts. The process uses `ctx.put` to send a `toast/clear` action back through the reducer — processes and reducers coordinate through the same action stream.
 
 Each process receives a `StoreContext`:
 
@@ -235,7 +386,7 @@ Each process receives a `StoreContext`:
 | `ctx.state`       | `SubscriptionRef<S>`       | Reactive state (`SubscriptionRef.changes`)                      |
 | `ctx.transitions` | `PubSub<Transition<S, A>>` | Event stream: each action with the state its reduction produced |
 
-`ctx.transitions` is the store's single event stream — every put action is published to it once, in reducer order, paired with the state that action's own reduction produced. The combinators subscribe to it; to listen by hand, subscribe and take `.action`:
+`ctx.transitions` is the store's single event stream — every action is published to it once, in reducer order, paired with the state that action's own reduction produced. The combinators subscribe to it; to listen by hand, subscribe and take `.action`:
 
 ```ts
 const sub = yield* PubSub.subscribe(ctx.transitions);
@@ -251,7 +402,7 @@ Processes compose by yielding sub-processes. Each `yield*` sets up listeners and
 ```ts
 const rootProcess: Process<AppState, AppAction> = (ctx) =>
   Effect.gen(function* () {
-    yield* toastProcess(ctx);
+    yield* autoDismiss(ctx);
     yield* otherAppProcessA(ctx);
     yield* otherAppProcessB(ctx);
   });
@@ -285,10 +436,10 @@ import type { Process } from "@zaymonoid/katha";
 const { takeLatest, takeEvery, debounce } = combinators<State, Action>();
 
 // Define handlers as standalone values
-const search = takeLatest(["search"], (action, ctx) =>
+const search = takeLatest(["search/run"], (action, ctx) =>
   Effect.gen(function* () {
     const results = yield* fetchResults(action.data);
-    yield* ctx.put({ id: "results", data: results });
+    yield* ctx.put({ id: "search/succeeded", data: results });
   }),
 );
 
@@ -304,7 +455,7 @@ const autoSave = debounce("500 millis", ["editor/change"], (action, ctx) =>
 );
 
 // Handlers also get the state their trigger's own reduction produced —
-// `ctx.select()` may already reflect actions put since
+// `ctx.select()` may already reflect later actions
 const trackOpen = takeEvery(["panel/open"], (action, ctx, state) =>
   Effect.log(`opened ${action.data} with ${state.openPanels.length} panels open`),
 );
@@ -349,6 +500,7 @@ Reactive controller for [Lit](https://lit.dev) components. Selectors are compare
 
 ```ts
 import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement } from "lit";
 
 class MyComponent extends LitElement {
   private count = fromStore(this, store, (s) => s.count);
@@ -357,7 +509,7 @@ class MyComponent extends LitElement {
   render() {
     return html`
       <p>Count: ${this.count.value}, Active: ${this.active.value.length}</p>
-      <button @click=${() => store.put({ id: "increment" })}>+1</button>
+      <button @click=${() => store.dispatch({ id: "counter/increment" })}>+1</button>
     `;
   }
 }
@@ -385,7 +537,7 @@ function MyComponent() {
       <p>
         Count: {count}, Active: {active.length}
       </p>
-      <button onClick={() => store.put({ id: "increment" })}>+1</button>
+      <button onClick={() => store.dispatch({ id: "counter/increment" })}>+1</button>
     </div>
   );
 }
@@ -434,7 +586,7 @@ The query process reconciles derived entries against what's already cached or in
 | absent | no        | Fork a new fetch                                             |
 | absent | yes       | Interrupt and refetch (hard-invalidated mid-flight)          |
 
-Invalidation comes in two flavours, both built by the definition's own `makeInvalidateAction` — a plain action constructor, dispatched with `store.put` or `ctx.put`. A **hard** invalidate (`store.put(userQuery.makeInvalidateAction())`) deletes matching entries — the next reconciliation refetches from a loading state. A **soft** invalidate (`userQuery.makeInvalidateAction({ soft: true })`) marks entries stale instead: cached data stays visible while the refetch happens in the background, so nothing flashes. Pass `key` to invalidate the single `cache[name][key]` entry instead of every key of the query. From a process, `yield* ctx.put(userQuery.makeInvalidateAction({ soft: true }))`. [Mutations](#mutations) use soft, keyed invalidation automatically. Built-in TTL support is coming soon.
+Invalidation comes in two flavours, both built by the definition's own `makeInvalidateAction` — a plain action constructor, sent with `store.dispatch`, or `ctx.put` in a process. A **hard** invalidate (`store.dispatch(userQuery.makeInvalidateAction())`) deletes matching entries — the next reconciliation refetches from a loading state. A **soft** invalidate (`userQuery.makeInvalidateAction({ soft: true })`) marks entries stale instead: cached data stays visible while the refetch happens in the background, so nothing flashes. Pass `key` to invalidate the single `cache[name][key]` entry instead of every key of the query. From a process, `yield* ctx.put(userQuery.makeInvalidateAction({ soft: true }))`. [Mutations](#mutations) use soft, keyed invalidation automatically. Built-in TTL support is coming soon.
 
 ### Defining queries
 
@@ -469,6 +621,12 @@ const reduce = combineReducers({
   // ...other slices
 });
 
+// The slice must be named `queries`; start it from initialQueriesState
+const initialState: AppState = {
+  queries: initialQueriesState,
+  // ...other slices
+};
+
 // Register query processes alongside your other processes
 const rootProcess: Process<AppState, AppAction> = (ctx) =>
   Effect.gen(function* () {
@@ -477,7 +635,7 @@ const rootProcess: Process<AppState, AppAction> = (ctx) =>
   });
 
 // Read cached data from the UI
-const cached = userQuery.select(store.handle.getState());
+const cached = userQuery.select(store.getState());
 ```
 
 ### Using services
@@ -553,11 +711,11 @@ A few details:
 
 Mutations are the write side of the data layer. `defineMutation` builds one from the same primitives as queries — the queries reducer plus a process — and the definition hands back everything a caller needs:
 
-| Member                        | Purpose                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `updateUser.makeAction(vars)` | Build the trigger action for one run (plain data). Dispatch it with `store.put` / `ctx.put`. |
-| `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.            |
-| `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                          |
+| Member                        | Purpose                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `updateUser.makeAction(vars)` | Build the trigger action for one run (plain data). Send it with `store.dispatch`, or `ctx.put` in a process. |
+| `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.                            |
+| `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                                          |
 
 Mutation state lives in the same `queries` slice and the trigger is a queries action (`katha/query/mutation/run`, carrying the mutation name), so there is no new reducer or action type to add.
 
@@ -622,13 +780,14 @@ A mutation that overlays several queries at once can pass a list of targets (bui
 ```ts
 import { onQuery, onQueryKey } from "@zaymonoid/katha/query";
 
-const complexMutation = defineMutation("complexMutation", {
-  run: (vars: Vars) => api.complex(vars),
+// With no `query` to infer from, pass the name, variables and app state types
+const complexMutation = defineMutation<"complexMutation", Vars, AppState>("complexMutation", {
+  run: (vars) => api.complex(vars),
   optimistic: [
-    onQuery(userQuery, (data, vars: Vars) => ({ ...data, name: vars.name })),
+    onQuery(userQuery, (data, vars) => ({ ...data, name: vars.name })),
     onQueryKey(
       categoryTxQuery,
-      (vars: Vars) => vars.category,
+      (vars) => vars.category,
       (data, vars) => [...data, vars.tx],
     ),
   ],
@@ -643,7 +802,7 @@ const complexMutation = defineMutation("complexMutation", {
 import { store } from "./store.ts"; // your app's StoreHandle
 import { updateUser } from "./mutations.ts";
 
-store.put(updateUser.makeAction({ id: "u1", name: "Ada" }));
+store.dispatch(updateUser.makeAction({ id: "u1", name: "Ada" }));
 
 const save = updateUser.select(store.getState()); // { status: "idle" } | pending | success | error
 if (save.status === "error") console.warn(save.error, save.variables);
@@ -653,6 +812,7 @@ In a Lit component, `fromStore` keeps the lifecycle reactive:
 
 ```ts
 import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement, nothing } from "lit";
 import { store } from "./store.ts";
 import { updateUser } from "./mutations.ts";
 
@@ -664,7 +824,7 @@ class SaveButton extends LitElement {
     return html`
       <button
         ?disabled=${save.status === "pending"}
-        @click=${() => store.put(updateUser.makeAction({ id: "u1", name: "Ada" }))}
+        @click=${() => store.dispatch(updateUser.makeAction({ id: "u1", name: "Ada" }))}
       >
         Save
       </button>
@@ -693,7 +853,7 @@ See the [React integration](#react) for the full hook.
 
 #### Triggering a mutation from a process
 
-The same constructor works from a process — dispatch it with `ctx.put`. A process can turn an app action into a mutation run, and because every id the data layer dispatches is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/query/mutation/started`, then `katha/query/mutation/success` — which carries the soft invalidations — or `katha/query/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
+The same constructor works from a process — send it with `ctx.put`. A process can turn an app action into a mutation run, and because every id the data layer uses is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/query/mutation/started`, then `katha/query/mutation/success` — which carries the soft invalidations — or `katha/query/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
 
 ```ts
 import { MutationActionId } from "@zaymonoid/katha/query";
@@ -708,7 +868,7 @@ const submitProfile = takeEvery(["profile/submit"], (action, ctx) =>
 // React to this mutation's outcome
 const notifySaved = takeEvery([MutationActionId.success], (action, ctx) =>
   action.data.name === updateUser.name
-    ? ctx.put({ id: "toast/show", data: makeToast("Saved!") })
+    ? ctx.put({ id: "toast/show", data: { message: "Saved!", durationMs: 3000 } })
     : Effect.void,
 );
 ```
@@ -719,12 +879,12 @@ The whole lifecycle is visible in the action history, and none of the `katha/` i
 
 ```ts
 const { mountQueryDevtools } = await import("@zaymonoid/katha/query-devtools");
-mountQueryDevtools({ store: store.handle });
+mountQueryDevtools({ store });
 ```
 
 Mounts a "Queries" tab in katha's shared devtools frame (`@zaymonoid/katha/devtools-shell`): one trigger button and one docked, resizable panel that every katha devtool mounts a tab into, so the query devtools and the store debugger (`mountStoreDevtools` from `@zaymonoid/katha/devtools-panel`) share it. Whichever mounts first creates the frame; with one tool there is one tab. Alt+Shift+D toggles it; open state, tab, height and edge persist in `localStorage`. To set defaults, place the frame yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
 
-The tab renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls. It is a Lit web component with its own styles (shadow DOM), so `<query-devtools .store=${store.handle}>` also works on its own anywhere on a page: it fills its container.
+The tab renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls. It is a Lit web component with its own styles (shadow DOM), so `<query-devtools .store=${store}>` also works on its own anywhere on a page: it fills its container.
 
 ![Query devtools in the shared frame](docs/devtools-shell-query-only.png)
 

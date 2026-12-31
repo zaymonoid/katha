@@ -93,14 +93,14 @@ export const writeOf = (step: string): PairWrite | undefined => {
 
 export const keyOf = (step: string): PairKey => (step.endsWith("A") ? "a" : "b");
 
-/** Put through the handle and wait until the broadcast state reflects it. */
-export const putAndSettle = (
-  handle: { put: (w: PairWrite) => void; getState: () => Pair },
+/** Dispatch through the handle and wait until the broadcast state reflects it. */
+export const dispatchAndSettle = (
+  handle: { dispatch: (w: PairWrite) => void; getState: () => Pair },
   w: PairWrite,
 ) =>
   Effect.promise(async () => {
     const before = handle.getState();
-    handle.put(w);
+    handle.dispatch(w);
     for (let i = 0; i < 200 && handle.getState() === before; i++) {
       await new Promise((r) => setTimeout(r, 0));
     }
@@ -116,7 +116,7 @@ export const putAndSettle = (
  */
 const Receiver = Schema.Literals(["closure", "method"]);
 export const HandleShape = Schema.Struct({
-  put: Receiver,
+  dispatch: Receiver,
   subscribe: Receiver,
   getState: Receiver,
 });
@@ -124,8 +124,11 @@ export type HandleShape = typeof HandleShape.Type;
 
 class MethodHandle<S, A extends Action> implements StoreHandle<S, A> {
   constructor(private readonly inner: StoreHandle<S, A>) {}
+  dispatch(action: A): void {
+    this.inner.dispatch(action);
+  }
   put(action: A): void {
-    this.inner.put(action);
+    this.dispatch(action);
   }
   subscribe(fn: (state: S) => void): () => void {
     return this.inner.subscribe(fn);
@@ -142,7 +145,7 @@ export const shapeHandle = <S, A extends Action>(
 ): StoreHandle<S, A> => {
   const handle = new MethodHandle(inner);
   const closures: Partial<StoreHandle<S, A>> = {
-    ...(shape.put === "closure" && { put: (a: A) => inner.put(a) }),
+    ...(shape.dispatch === "closure" && { dispatch: (a: A) => inner.dispatch(a) }),
     ...(shape.subscribe === "closure" && {
       subscribe: (fn: (s: S) => void) => inner.subscribe(fn),
     }),

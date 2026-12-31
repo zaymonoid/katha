@@ -88,11 +88,11 @@ export type DevtoolsHandle = StoreHandle<
  * dispatch box, the extension's dispatcher). Those are unchecked JSON, so it
  * only needs to accept one; every `StoreHandle<S, A>` fits.
  */
-export type DispatchTarget = { readonly put: (action: never) => void };
+export type DispatchTarget = { readonly dispatch: (action: never) => void };
 
-/** Put an untyped action into an app store: the caller vouches for its shape. */
-export const putUnchecked = (target: DispatchTarget, action: Action): void =>
-  (target.put as (action: Action) => void)(action);
+/** Dispatch an untyped action into an app store: the caller vouches for its shape. */
+export const dispatchUnchecked = (target: DispatchTarget, action: Action): void =>
+  (target.dispatch as (action: Action) => void)(action);
 
 export interface Devtools {
   /**
@@ -171,7 +171,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     let shownByDebugger: unknown;
     const tracer: HandlerTracer = {
       nextId: () => ++lastHandlerId,
-      emit: (event) => ref.put({ id: "devtools/handler", data: { event, at: now() } }),
+      emit: (event) => ref.dispatch({ id: "devtools/handler", data: { event, at: now() } }),
       causeOf: (state) =>
         typeof state === "object" && state !== null && state !== shownByDebugger
           ? causes.get(state)

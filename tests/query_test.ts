@@ -458,7 +458,7 @@ Deno.test("process: reactive refetch on state change", () =>
     assertEquals(fetchCount, 0);
 
     // Select a month → triggers fetch
-    store.handle.put({ id: "select-month", data: "2026-1" });
+    store.handle.dispatch({ id: "select-month", data: "2026-1" });
     yield* settle(() => fetchCount === 1);
     assertEquals(fetchCount, 1);
 
@@ -498,7 +498,7 @@ Deno.test("process: skip when key is already in cache", () =>
 
     // Dispatch an unrelated action — shouldn't trigger a new fetch
     // since the key is already in cache
-    store.handle.put({ id: "select-month", data: "2026-1" }); // same month
+    store.handle.dispatch({ id: "select-month", data: "2026-1" }); // same month
     yield* Effect.sleep("50 millis");
     assertEquals(fetchCount, 1);
   }).pipe(Effect.scoped, Effect.runPromise));
@@ -537,10 +537,10 @@ Deno.test("process: multi-key derive fetches all entries", () =>
 
     yield* letProcessSubscribe;
 
-    store.handle.put({ id: "add-category", data: "food" });
+    store.handle.dispatch({ id: "add-category", data: "food" });
     yield* settle(() => fetchedKeys.includes("food"));
 
-    store.handle.put({ id: "add-category", data: "transport" });
+    store.handle.dispatch({ id: "add-category", data: "transport" });
     yield* settle(() => fetchedKeys.includes("transport"));
 
     assertEquals(fetchedKeys.sort(), ["food", "transport"]);
@@ -602,7 +602,7 @@ Deno.test("process: empty array derive transitions to populated", () =>
     assertEquals(fetchedKeys.length, 0);
 
     // Add first category → fetches it
-    store.handle.put({ id: "add-category", data: "food" });
+    store.handle.dispatch({ id: "add-category", data: "food" });
     yield* settle(() => fetchedKeys.length === 1);
     assertEquals(fetchedKeys, ["food"]);
 
@@ -641,7 +641,7 @@ Deno.test("process: invalidation causes refetch", () =>
     yield* settle(() => fetchCount === 1);
 
     // Invalidate — should trigger refetch
-    store.handle.put(q.makeInvalidateAction());
+    store.handle.dispatch(q.makeInvalidateAction());
     yield* settle(() => fetchCount === 2);
     assertEquals(fetchCount, 2);
   }).pipe(Effect.scoped, Effect.runPromise));
@@ -687,7 +687,7 @@ Deno.test("process: SWR keeps data during refetch", () =>
     assertEquals(store.handle.getState().queries.cache.swr?.["2026-1"]?.data, { total: 1 });
 
     // Invalidate to trigger refetch
-    store.handle.put(q.makeInvalidateAction());
+    store.handle.dispatch(q.makeInvalidateAction());
 
     // Wait for second fetch to start
     yield* settle(() => fetchCount === 2);
@@ -738,7 +738,7 @@ Deno.test("process: invalidation interrupts in-flight fetch and refetches", () =
     assertEquals(fetchCount, 1);
 
     // Invalidate while first fetch is in-flight
-    store.handle.put(q.makeInvalidateAction());
+    store.handle.dispatch(q.makeInvalidateAction());
 
     // A second fetch should start — the first was interrupted
     yield* settle(() => fetchCount === 2);
@@ -785,9 +785,9 @@ Deno.test("process: a hard invalidate of a key no longer derived does not let it
     yield* settle(() => fetchCount === 1);
 
     // Navigate away: the reconciler no longer watches 2026-1, but its fetch is still out.
-    store.handle.put({ id: "select-month", data: "2026-2" });
+    store.handle.dispatch({ id: "select-month", data: "2026-2" });
     yield* settle(() => fetchCount === 2);
-    store.handle.put(q.makeInvalidateAction({ key: "2026-1" }));
+    store.handle.dispatch(q.makeInvalidateAction({ key: "2026-1" }));
     yield* settle(() => store.handle.getState().queries.cache.undrived?.["2026-1"] === undefined);
 
     // The pre-invalidation response lands: it must not be served as fresh.
@@ -796,7 +796,7 @@ Deno.test("process: a hard invalidate of a key no longer derived does not let it
     assertEquals(store.handle.getState().queries.cache.undrived?.["2026-1"]?.isStale, true);
 
     // Coming back refetches instead of showing the discarded data.
-    store.handle.put({ id: "select-month", data: "2026-1" });
+    store.handle.dispatch({ id: "select-month", data: "2026-1" });
     yield* settle(() => fetchCount === 3);
     resolveRefs[2]();
     yield* settle(
@@ -844,7 +844,7 @@ Deno.test("process: fetch error dispatches katha/query/error and cleans up infli
     assertEquals(entry?.isFetching, false);
 
     // Invalidate — should be able to refetch (inflight was cleaned up)
-    store.handle.put(q.makeInvalidateAction());
+    store.handle.dispatch(q.makeInvalidateAction());
     yield* settle(() => fetchCount === 2);
     yield* settle(
       () => store.handle.getState().queries.cache.erroring?.["2026-1"]?.status === "success",
@@ -885,7 +885,7 @@ Deno.test("process: multi-key invalidation interrupts all in-flight fetches", ()
     yield* settle(() => fetchCounts.food >= 1 && fetchCounts.transport >= 1);
 
     // Invalidate all — both in-flight fetches should be interrupted and refetched
-    store.handle.put(q.makeInvalidateAction());
+    store.handle.dispatch(q.makeInvalidateAction());
 
     // Each key gets at least one post-invalidation fetch (may be >2 total due
     // to cascading reconciles — see review note on stale currentInflight snapshot)
@@ -949,7 +949,7 @@ Deno.test("process: soft invalidation refetches in background, data never leaves
       () => store.handle.getState().queries.cache.softbg?.["2026-1"]?.data !== undefined,
     );
 
-    store.handle.put(q.makeInvalidateAction({ soft: true }));
+    store.handle.dispatch(q.makeInvalidateAction({ soft: true }));
     yield* settle(() => fetchCount >= 2 && resolveRef.current !== null);
 
     // Mid-refetch: stale data still served, background fetch flagged
@@ -1000,11 +1000,11 @@ Deno.test("process: soft invalidation mid-refetch interrupts and reforks", () =>
       () => store.handle.getState().queries.cache.softint?.["2026-1"]?.data !== undefined,
     );
 
-    store.handle.put(q.makeInvalidateAction({ soft: true }));
+    store.handle.dispatch(q.makeInvalidateAction({ soft: true }));
     yield* settle(() => fetchCount >= 2);
 
     // Second soft invalidate while the refetch is in flight — interrupt + refork
-    store.handle.put(q.makeInvalidateAction({ soft: true }));
+    store.handle.dispatch(q.makeInvalidateAction({ soft: true }));
     yield* settle(() => fetchCount >= 3);
 
     // Data retained across both refetch generations
@@ -1073,7 +1073,7 @@ Deno.test("process: soft invalidation on error entry refetches", () =>
       () => store.handle.getState().queries.cache.softerr?.["2026-1"]?.status === "error",
     );
 
-    store.handle.put(q.makeInvalidateAction({ soft: true }));
+    store.handle.dispatch(q.makeInvalidateAction({ soft: true }));
     yield* settle(
       () => store.handle.getState().queries.cache.softerr?.["2026-1"]?.status === "success",
     );

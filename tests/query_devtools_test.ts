@@ -53,6 +53,7 @@ const makeFakeStore = () => {
     },
   };
   const handle: StoreHandle<QState, QueriesAction> = {
+    dispatch: (a) => put.push(a),
     put: (a) => put.push(a),
     subscribe: () => () => {},
     getState: () => state,

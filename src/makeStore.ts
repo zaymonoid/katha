@@ -38,6 +38,34 @@ export const StoreInstrument: Context.Reference<StoreInstrument> =
     defaultValue: () => (config) => config,
   });
 
+/**
+ * Call every listener with `state`, returning whatever the throwing ones threw;
+ * a throw never skips the rest.
+ *
+ * Plain JS on purpose: this is the hottest loop in the store (listeners x
+ * puts), and an Effect per listener cost over 10x the call itself. The pass
+ * therefore never yields: many hundreds of slow listeners block the thread
+ * until all have run. If that shows up in practice, yield on a time budget — at
+ * the cost of some listeners seeing a new state before others.
+ *
+ * Iterates a snapshot: a listener subscribed mid-pass already got the state
+ * from handle.subscribe, and live Set iteration would call it again. The
+ * membership check, made as each listener is reached, skips one unsubscribed
+ * mid-pass.
+ */
+const notify = <S>(listeners: ReadonlySet<(state: S) => void>, state: S): unknown[] => {
+  const thrown: unknown[] = [];
+  for (const fn of [...listeners]) {
+    if (!listeners.has(fn)) continue;
+    try {
+      fn(state);
+    } catch (e) {
+      thrown.push(e);
+    }
+  }
+  return thrown;
+};
+
 export function makeStore<S, A extends Action, R>(
   config: StoreConfig<S, A, R>,
 ): Effect.Effect<Store<S, A>, never, R | Scope.Scope> {
@@ -88,18 +116,11 @@ export function makeStore<S, A extends Action, R>(
         Stream.runForEach((s) =>
           Effect.suspend(() => {
             current = s;
-            // Isolate each listener: a throw is logged and must neither skip
-            // the others nor end this fiber, or the handle would silently
-            // stop updating.
-            // Iterate a snapshot: a listener subscribed mid-pass already got
-            // `s` from handle.subscribe, and live Set iteration would call it
-            // again. The membership check, made as each listener is reached,
-            // skips one unsubscribed mid-pass.
-            return Effect.forEach(
-              [...listeners],
-              (fn) => (listeners.has(fn) ? isolateListener(Effect.sync(() => fn(s))) : Effect.void),
-              { discard: true },
-            );
+            // A throwing listener is logged and must not end this fiber, or
+            // the handle would silently stop updating.
+            return Effect.forEach(notify(listeners, s), (e) => isolateListener(Effect.die(e)), {
+              discard: true,
+            });
           }),
         ),
       ),
@@ -109,13 +130,13 @@ export function makeStore<S, A extends Action, R>(
     // Fork the single root process. Start it immediately, and before the
     // command loop, so its synchronous setup (PubSub subscriptions from
     // takeEvery & co, mutation listeners) runs to its first suspension before
-    // makeStore returns — otherwise an early handle.put (e.g. createStoreRef's
+    // makeStore returns — otherwise an early handle.dispatch (e.g. createStoreRef's
     // flush on attach) is reduced and published with no saga listening.
     // This is the startup contract documented on `Process`: subscribe before
     // awaiting anything async. Setup long enough to hit the scheduler's op
     // budget (MaxOpsBeforeYield) yields, and a subscription made in a forked
     // child runs later still, but both are queued ahead of the command loop's
-    // first run — scheduler FIFO covers handle.put. It does not cover an
+    // first run — scheduler FIFO covers handle.dispatch. It does not cover an
     // Effect-side store.put right after makeStore: that reduces and publishes
     // in the caller's fiber, so only the root's initial synchronous slice is
     // guaranteed to have subscribed.
@@ -135,15 +156,18 @@ export function makeStore<S, A extends Action, R>(
       ),
     );
 
+    const dispatch = (action: A): void => {
+      if (!Queue.offerUnsafe(commandQueue, action)) {
+        throw new Error(
+          `Store command queue is full (${COMMAND_QUEUE_CAPACITY} pending actions) — this is probably a bug. ` +
+            "Are you dispatching in a tight loop?",
+        );
+      }
+    };
+
     const handle: StoreHandle<S, A> = {
-      put: (action: A) => {
-        if (!Queue.offerUnsafe(commandQueue, action)) {
-          throw new Error(
-            `Store command queue is full (${COMMAND_QUEUE_CAPACITY} pending actions) — this is probably a bug. ` +
-              "Are you dispatching in a tight loop?",
-          );
-        }
-      },
+      dispatch,
+      put: dispatch,
       subscribe: (fn: (state: S) => void): (() => void) => {
         const alreadySubscribed = listeners.has(fn);
         listeners.add(fn);

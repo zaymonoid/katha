@@ -299,7 +299,7 @@ const makeDemoApp = (store: StoreHandle<State, Action>, title: string) =>
       const input = (e.target as HTMLFormElement).elements.namedItem("text") as HTMLInputElement;
       const text = input.value.trim();
       if (!text) return;
-      store.put({ id: "todos/added", data: { text } });
+      store.dispatch({ id: "todos/added", data: { text } });
       input.value = "";
     }
 
@@ -322,12 +322,12 @@ const makeDemoApp = (store: StoreHandle<State, Action>, title: string) =>
                   <input
                     type="checkbox"
                     .checked=${t.done}
-                    @change=${() => store.put({ id: "todos/toggled", data: { id: t.id } })}
+                    @change=${() => store.dispatch({ id: "todos/toggled", data: { id: t.id } })}
                   />
                   ${t.text}
                 </label>
                 <span class="saved">${t.saved ? "saved" : "saving…"}</span>
-                <button class="x" @click=${() => store.put({ id: "todos/removed", data: { id: t.id } })}>×</button>
+                <button class="x" @click=${() => store.dispatch({ id: "todos/removed", data: { id: t.id } })}>×</button>
               </li>`,
             )}
           </ul>
@@ -356,13 +356,16 @@ const makeDemoApp = (store: StoreHandle<State, Action>, title: string) =>
         placeholder="Search fruit…"
         .value=${s.search}
         @input=${(e: Event) =>
-          store.put({ id: "search/changed", data: { text: (e.target as HTMLInputElement).value } })}
+          store.dispatch({
+            id: "search/changed",
+            data: { text: (e.target as HTMLInputElement).value },
+          })}
       />
       <div class="status ${entry?.status ?? ""}">
         “${s.search}” — ${status}${entry?.error ? `: ${entry.error}` : ""}
         ${
           entry?.status === "error"
-            ? html`<button class="link" @click=${() => store.put(fruitSearch.makeInvalidateAction({ key: s.search }))}>Retry</button>`
+            ? html`<button class="link" @click=${() => store.dispatch(fruitSearch.makeInvalidateAction({ key: s.search }))}>Retry</button>`
             : ""
         }
       </div>
@@ -372,7 +375,7 @@ const makeDemoApp = (store: StoreHandle<State, Action>, title: string) =>
             <button
               class="star"
               title="Toggle favourite"
-              @click=${() => store.put(toggleFavourite.makeAction(fruit))}
+              @click=${() => store.dispatch(toggleFavourite.makeAction(fruit))}
             >${favs.includes(fruit) ? "★" : "☆"}</button>${fruit}
           </li>`,
         )}
@@ -398,14 +401,14 @@ const makeDemoApp = (store: StoreHandle<State, Action>, title: string) =>
       <h2>Favourites <small>(optimistic mutation — berries fail)</small></h2>
       <div class="status">
         ${status}${run.status === "error" ? html` — <span class="error">${run.error}</span>` : ""}
-        <button class="link" @click=${() => store.put(favourites.makeInvalidateAction({ soft: true }))}>
+        <button class="link" @click=${() => store.dispatch(favourites.makeInvalidateAction({ soft: true }))}>
           Refetch
         </button>
       </div>
       <ul class="results">
         ${(entry?.data ?? []).map(
           (fruit) => html`<li>
-            <button class="star" title="Unfavourite" @click=${() => store.put(toggleFavourite.makeAction(fruit))}>★</button>${fruit}
+            <button class="star" title="Unfavourite" @click=${() => store.dispatch(toggleFavourite.makeAction(fruit))}>★</button>${fruit}
           </li>`,
         )}
       </ul>
