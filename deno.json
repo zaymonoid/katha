@@ -15,7 +15,6 @@
     "./react": "./src/react.ts",
     "./query": "./src/query.ts",
     "./query-inspector": "./src/query-inspector.ts",
-    "./devtools": "./src/devtools.ts",
     "./debugger": "./src/debugger.ts",
     "./devtools-shell": "./src/devtools-shell.ts"
   },

@@ -10,7 +10,7 @@
 
 import type { Action } from "../types.ts";
 import {
-  type DevtoolsState,
+  type DebuggerState,
   type HandlerRun,
   type HandlerStatus,
   indexOfSeq,
@@ -129,7 +129,7 @@ export const filterSteps = <S, A extends Action>(
 };
 
 /** `seq`'s causes, nearest first — the action that put it, what put that, … */
-export const ancestorsOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): number[] => {
+export const ancestorsOf = <S, A extends Action>(h: DebuggerState<S, A>, seq: number): number[] => {
   const bySeq = new Map(h.steps.map((s) => [s.seq, s]));
   const out: number[] = [];
   let step = bySeq.get(seq);
@@ -146,7 +146,7 @@ export interface Chain {
   readonly effects: readonly number[];
 }
 
-export const chainOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): Chain => {
+export const chainOf = <S, A extends Action>(h: DebuggerState<S, A>, seq: number): Chain => {
   const effects: number[] = [];
   const frontier = [seq];
   while (frontier.length > 0) {
@@ -190,7 +190,7 @@ export interface TraceRow {
  * The causal tree `seq` belongs to, from its root trigger down, depth-first —
  * trigger → what its handlers put → what theirs put → …
  */
-export const traceTree = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): TraceRow[] => {
+export const traceTree = <S, A extends Action>(h: DebuggerState<S, A>, seq: number): TraceRow[] => {
   if (indexOfSeq(h, seq) < 0) return [];
   const ancestors = ancestorsOf(h, seq);
   const root = ancestors.at(-1) ?? seq;
@@ -273,7 +273,7 @@ export const layoutRuns = (runs: readonly HandlerRun[], t0: number, t1: number):
 
 /** The time window a log and its runs cover. */
 export const timeWindow = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   runs: readonly HandlerRun[],
 ): { t0: number; t1: number } | undefined => {
   const times = [

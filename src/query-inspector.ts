@@ -1,11 +1,12 @@
 /**
- * Developer tools for inspecting the katha query cache, mounted as a
- * tab of the shared devtools shell (`@zaymonoid/katha/devtools-shell`):
+ * The query inspector: a devtool for the katha query cache, one tab of the
+ * devtools shell (`@zaymonoid/katha/devtools-shell`):
  *
  * ```ts
- * import { mountQueryInspector } from "@zaymonoid/katha/query-inspector";
+ * import { makeQueryInspector } from "@zaymonoid/katha/query-inspector";
+ * import { mountDevtool } from "@zaymonoid/katha/devtools-shell";
  *
- * mountQueryInspector({ store }); // a StoreHandle whose state has a `queries` slice
+ * mountDevtool(makeQueryInspector({ store })); // a StoreHandle whose state has a `queries` slice
  * ```
  *
  * The `<katha-query-inspector>` element is the tab's content and can also be placed
@@ -25,9 +26,9 @@ import {
   type TemplateResult,
 } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import type { Devtool } from "./devtools/devtool.ts";
 import { jsonTreeStyles, renderJsonTree } from "./devtools/json-tree.ts";
 import { devtoolsControls, devtoolsTokens } from "./devtools/theme.ts";
-import { mountDevtoolsTab } from "./devtools-shell.ts";
 import {
   invalidateQuery,
   type QueriesAction,
@@ -430,23 +431,20 @@ export class KathaQueryInspector extends LitElement {
 if (!customElements.get("katha-query-inspector"))
   customElements.define("katha-query-inspector", KathaQueryInspector);
 
-/** Options for {@linkcode mountQueryInspector}. */
+/** Options for {@linkcode makeQueryInspector}. */
 export interface QueryInspectorOptions {
   /** The store handle whose state has a `queries` slice. */
   readonly store: Store;
 }
 
-/**
- * Mount the query cache as the "Query inspector" tab of the page's devtools shell,
- * creating the shell if no devtool has yet. Returns the unmount.
- */
-export const mountQueryInspector = ({ store }: QueryInspectorOptions): (() => void) => {
-  const element = document.createElement("katha-query-inspector") as KathaQueryInspector;
-  element.store = store;
-  return mountDevtoolsTab({
-    id: "katha-query-inspector",
-    title: "Query inspector",
-    element,
-    order: 10,
-  });
-};
+/** The query inspector for `store`, as a devtool: mount it with `mountDevtool`. */
+export const makeQueryInspector = ({ store }: QueryInspectorOptions): Devtool => ({
+  id: "katha-query-inspector",
+  title: "Query inspector",
+  order: 10,
+  load: () => {
+    const element = document.createElement("katha-query-inspector") as KathaQueryInspector;
+    element.store = store;
+    return element;
+  },
+});

@@ -218,7 +218,7 @@ The store's hold now uses the same flag instead of the debugger handle's (asynch
 `cursor`. So the store, `select` and the transitions processes receive all switch at one point in the
 reducer. Because of this, a recorded action carries `held: true` when the store held it rather than
 reducing it, and the debugger folds it onto live history even if it is recorded after going live.
-Before, an action put in the gap between `devtools/live` and the override was recorded with the past
+Before, an action put in the gap between `debugger/live` and the override was recorded with the past
 state as its result. `syncStore` also sends an override when only the hold changes: a commit at the
 cursor leaves the store's state as it is but must end the hold.
 
@@ -271,7 +271,7 @@ errors (`RESTORED_INTERRUPTED`). It keeps `settling` intents, which only wait on
 reconciler makes. It returns the same state when nothing is in progress. `makeRestoredState` applies it
 to the `queries` slice.
 
-In the debugger, `makeDevtoolsReducer(reduce, restore)` appends a `set` step labelled `restored` after an
+In the debugger, `makeDebuggerReducer(reduce, restore)` appends a `set` step labelled `restored` after an
 import or commit when `restore` changes the live state. It is not folded in silently: the debugger shows
 what was taken back, and skipping the step shows the state as imported. The step is added in the same
 reduction as the import, so no process ever sees the unrestored state.
@@ -279,7 +279,7 @@ reduction as the import, so no process ever sees the unrestored state.
 **Why on the store config.** The hook is generic and typed by `S`. It describes the store (its reducer
 and processes), not the debugger. It reaches the debugger through `instrument`, which already gets the
 config, so attaching the debugger through `layer` needs no extra wiring. The debugger core never imports
-katha/query. It is also where hydration/SSR would look for it later. Putting it on `makeDevtools`
+katha/query. It is also where hydration/SSR would look for it later. Putting it on `makeDebugger`
 options instead would need an untyped `(state: unknown) => unknown`, and a store could not declare it
 once for every tool.
 
@@ -349,8 +349,8 @@ measured medians of 93.3/90.6 ms, 147.5/150.2 ms and 344.7/347.1 ms (old/new). E
 exactly 20 000 reconcile passes and M fetches in both. That is no difference beyond noise.
 
 **A debugger fix it needed.** `syncStore` overrode the store whenever a debugger action other than
-`devtools/recorded` left the debugger's visible state different from the store's. A handler event
-(`devtools/handler`) arriving before the store's latest transition was recorded did exactly that: it
+`debugger/recorded` left the debugger's visible state different from the store's. A handler event
+(`debugger/handler`) arriving before the store's latest transition was recorded did exactly that: it
 overrode the store with the debugger's not-yet-current live state and took the transition back for
 good. It now overrides only when the action changed the visible state or the travelling flag. A plain
 `takeEvery` handler that puts and then ends was enough to hit it: 20 puts left `count: 2` where `0`

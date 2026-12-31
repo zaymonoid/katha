@@ -1,27 +1,27 @@
-// A debugger debugging a debugger: `makeDevtools({ instrumentSelf })`.
+// A debugger debugging a debugger: `makeDebugger({ instrumentSelf })`.
 
 import { assert, assertEquals } from "@std/assert";
 import { Effect } from "effect";
-import { makeDevtools, visibleState } from "../src/devtools.ts";
+import { makeDebugger, visibleState } from "../src/debugger.ts";
 import { makeStore } from "../src/makeStore.ts";
 import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
 
 const setup = Effect.gen(function* () {
-  const devtoolsForDevtools = makeDevtools({ now: () => 0 });
-  const appDevtools = makeDevtools({
+  const debuggerForDebugger = makeDebugger({ now: () => 0 });
+  const appDebugger = makeDebugger({
     now: () => 0,
-    instrumentSelf: devtoolsForDevtools.instrument,
+    instrumentSelf: debuggerForDebugger.instrument,
   });
   const store = yield* makeStore(
-    appDevtools.instrument<State, TestAction, never>({
+    appDebugger.instrument<State, TestAction, never>({
       initialState: { count: 0 },
       reduce,
       process: () => Effect.void,
     }),
   );
   return {
-    devtoolsForDevtools: devtoolsForDevtools.handle,
-    appDevtools: appDevtools.handle,
+    debuggerForDebugger: debuggerForDebugger.handle,
+    appDebugger: appDebugger.handle,
     app: store.handle,
   };
 });
@@ -29,118 +29,118 @@ const setup = Effect.gen(function* () {
 const ids = (steps: readonly { kind: string; action?: { id: string } }[]) =>
   steps.map((s) => (s.kind === "action" ? s.action?.id : s.kind));
 
-Deno.test("devtoolception: devtoolsForDevtools records appDevtools, not itself", () =>
+Deno.test("devtoolception: debuggerForDebugger records appDebugger, not itself", () =>
   Effect.gen(function* () {
-    const { devtoolsForDevtools, appDevtools, app } = yield* setup;
+    const { debuggerForDebugger, appDebugger, app } = yield* setup;
     app.put({ id: "inc" });
     app.put({ id: "inc" });
-    yield* settle(() => devtoolsForDevtools.getState().steps.length === 2);
+    yield* settle(() => debuggerForDebugger.getState().steps.length === 2);
     // Let any feedback loop show itself.
     yield* Effect.sleep(20);
-    assertEquals(appDevtools.getState().steps.length, 2);
-    assertEquals(ids(devtoolsForDevtools.getState().steps), [
-      "devtools/recorded",
-      "devtools/recorded",
+    assertEquals(appDebugger.getState().steps.length, 2);
+    assertEquals(ids(debuggerForDebugger.getState().steps), [
+      "debugger/recorded",
+      "debugger/recorded",
     ]);
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("devtoolception: travelling devtoolsForDevtools rewinds appDevtools, not the app", () =>
+Deno.test("devtoolception: travelling debuggerForDebugger rewinds appDebugger, not the app", () =>
   Effect.gen(function* () {
-    const { devtoolsForDevtools, appDevtools, app } = yield* setup;
+    const { debuggerForDebugger, appDebugger, app } = yield* setup;
     app.put({ id: "inc" });
     app.put({ id: "inc" });
-    yield* settle(() => devtoolsForDevtools.getState().steps.length === 2);
+    yield* settle(() => debuggerForDebugger.getState().steps.length === 2);
 
-    devtoolsForDevtools.put({ id: "devtools/jumped", data: { seq: 1 } });
-    yield* settle(() => appDevtools.getState().steps.length === 1);
+    debuggerForDebugger.put({ id: "debugger/jumped", data: { seq: 1 } });
+    yield* settle(() => appDebugger.getState().steps.length === 1);
     assertEquals(app.getState(), { count: 2 });
 
-    // The app keeps going; appDevtools is held, devtoolsForDevtools records.
+    // The app keeps going; appDebugger is held, debuggerForDebugger records.
     app.put({ id: "inc" });
-    yield* settle(() => devtoolsForDevtools.getState().steps.length === 3);
+    yield* settle(() => debuggerForDebugger.getState().steps.length === 3);
     assertEquals(app.getState(), { count: 3 });
-    assertEquals(appDevtools.getState().steps.length, 1);
+    assertEquals(appDebugger.getState().steps.length, 1);
 
-    devtoolsForDevtools.put({ id: "devtools/live" });
-    yield* settle(() => appDevtools.getState().steps.length === 3);
-    assertEquals(visibleState(appDevtools.getState()), { count: 3 });
+    debuggerForDebugger.put({ id: "debugger/live" });
+    yield* settle(() => appDebugger.getState().steps.length === 3);
+    assertEquals(visibleState(appDebugger.getState()), { count: 3 });
     assertEquals(app.getState(), { count: 3 });
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("devtoolception: devtoolsForDevtools records appDevtools' playback, which still stops at live", () =>
+Deno.test("devtoolception: debuggerForDebugger records appDebugger's playback, which still stops at live", () =>
   Effect.gen(function* () {
-    const { devtoolsForDevtools, appDevtools, app } = yield* setup;
+    const { debuggerForDebugger, appDebugger, app } = yield* setup;
     for (let i = 0; i < 3; i++) app.put({ id: "inc" });
-    yield* settle(() => appDevtools.getState().steps.length === 3);
-    appDevtools.put({ id: "devtools/speedSet", data: { ms: 50 } });
-    appDevtools.put({ id: "devtools/playStarted" });
-    yield* settle(() => appDevtools.getState().playing);
-    yield* settle(() => !appDevtools.getState().playing);
-    assertEquals(appDevtools.getState().cursor, null);
+    yield* settle(() => appDebugger.getState().steps.length === 3);
+    appDebugger.put({ id: "debugger/speedSet", data: { ms: 50 } });
+    appDebugger.put({ id: "debugger/playStarted" });
+    yield* settle(() => appDebugger.getState().playing);
+    yield* settle(() => !appDebugger.getState().playing);
+    assertEquals(appDebugger.getState().cursor, null);
     assertEquals(app.getState(), { count: 3 });
-    const recorded = ids(devtoolsForDevtools.getState().steps).filter(
-      (id) => id !== "devtools/recorded",
+    const recorded = ids(debuggerForDebugger.getState().steps).filter(
+      (id) => id !== "debugger/recorded",
     );
     assertEquals(recorded, [
-      "devtools/speedSet",
-      "devtools/playStarted",
-      "devtools/playStepped",
-      "devtools/playStepped",
-      "devtools/playStopped",
+      "debugger/speedSet",
+      "debugger/playStarted",
+      "debugger/playStepped",
+      "debugger/playStepped",
+      "debugger/playStopped",
     ]);
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("devtoolception: playing devtoolsForDevtools rewinds appDevtools step by step; the app stays put", () =>
+Deno.test("devtoolception: playing debuggerForDebugger rewinds appDebugger step by step; the app stays put", () =>
   Effect.gen(function* () {
-    const { devtoolsForDevtools, appDevtools, app } = yield* setup;
+    const { debuggerForDebugger, appDebugger, app } = yield* setup;
     for (let i = 0; i < 3; i++) app.put({ id: "inc" });
-    yield* settle(() => devtoolsForDevtools.getState().steps.length === 3);
+    yield* settle(() => debuggerForDebugger.getState().steps.length === 3);
     const lengths: number[] = [];
-    appDevtools.subscribe((s) => lengths.push(s.steps.length));
-    devtoolsForDevtools.put({ id: "devtools/speedSet", data: { ms: 50 } });
-    devtoolsForDevtools.put({ id: "devtools/playStarted" });
-    yield* settle(() => devtoolsForDevtools.getState().playing);
-    yield* settle(() => !devtoolsForDevtools.getState().playing);
-    assertEquals(devtoolsForDevtools.getState().cursor, null);
-    // The current state first, then one per devtoolsForDevtools step.
+    appDebugger.subscribe((s) => lengths.push(s.steps.length));
+    debuggerForDebugger.put({ id: "debugger/speedSet", data: { ms: 50 } });
+    debuggerForDebugger.put({ id: "debugger/playStarted" });
+    yield* settle(() => debuggerForDebugger.getState().playing);
+    yield* settle(() => !debuggerForDebugger.getState().playing);
+    assertEquals(debuggerForDebugger.getState().cursor, null);
+    // The current state first, then one per debuggerForDebugger step.
     assertEquals(lengths, [3, 1, 2, 3]);
     assertEquals(app.getState(), { count: 3 });
   }).pipe(Effect.scoped, Effect.runPromise));
 
-Deno.test("devtoolception: appDevtools plays on, held, while devtoolsForDevtools travels; live catches up", () =>
+Deno.test("devtoolception: appDebugger plays on, held, while debuggerForDebugger travels; live catches up", () =>
   Effect.gen(function* () {
-    const { devtoolsForDevtools, appDevtools, app } = yield* setup;
+    const { debuggerForDebugger, appDebugger, app } = yield* setup;
     for (let i = 0; i < 6; i++) app.put({ id: "inc" });
-    yield* settle(() => appDevtools.getState().steps.length === 6);
-    appDevtools.put({ id: "devtools/speedSet", data: { ms: 50 } });
-    appDevtools.put({ id: "devtools/playStarted" });
-    yield* settle(() => appDevtools.getState().cursor === 2);
+    yield* settle(() => appDebugger.getState().steps.length === 6);
+    appDebugger.put({ id: "debugger/speedSet", data: { ms: 50 } });
+    appDebugger.put({ id: "debugger/playStarted" });
+    yield* settle(() => appDebugger.getState().cursor === 2);
 
-    // devtoolsForDevtools steps back one: appDevtools shows its previous state
-    // and the app stays where it was. appDevtools' playback is a process like
+    // debuggerForDebugger steps back one: appDebugger shows its previous state
+    // and the app stays where it was. appDebugger's playback is a process like
     // any other: it keeps running on the live view, its steps recorded but held.
-    const before = devtoolsForDevtools.getState().steps.length;
-    devtoolsForDevtools.put({ id: "devtools/stepped", data: { by: -1 } });
-    yield* settle(() => devtoolsForDevtools.getState().cursor !== null);
-    const held = appDevtools.getState();
+    const before = debuggerForDebugger.getState().steps.length;
+    debuggerForDebugger.put({ id: "debugger/stepped", data: { by: -1 } });
+    yield* settle(() => debuggerForDebugger.getState().cursor !== null);
+    const held = appDebugger.getState();
     const shown = app.getState();
     yield* settle(() =>
-      devtoolsForDevtools
+      debuggerForDebugger
         .getState()
-        .steps.some((s) => s.kind === "action" && s.action.id === "devtools/playStopped"),
+        .steps.some((s) => s.kind === "action" && s.action.id === "debugger/playStopped"),
     );
-    assertEquals(appDevtools.getState(), held);
+    assertEquals(appDebugger.getState(), held);
     assertEquals(app.getState(), shown);
-    const recorded = ids(devtoolsForDevtools.getState().steps.slice(before));
-    assertEquals(recorded.at(-1), "devtools/playStopped");
+    const recorded = ids(debuggerForDebugger.getState().steps.slice(before));
+    assertEquals(recorded.at(-1), "debugger/playStopped");
     assert(
-      recorded.slice(0, -1).every((id) => id === "devtools/playStepped"),
+      recorded.slice(0, -1).every((id) => id === "debugger/playStepped"),
       `${recorded}`,
     );
 
     // Going live lands where playback got to (here: live, stopped) at once.
-    devtoolsForDevtools.put({ id: "devtools/live" });
+    debuggerForDebugger.put({ id: "debugger/live" });
     yield* settle(() => app.getState().count === 6);
-    assertEquals(appDevtools.getState().cursor, null);
-    assertEquals(appDevtools.getState().playing, false);
+    assertEquals(appDebugger.getState().cursor, null);
+    assertEquals(appDebugger.getState().playing, false);
   }).pipe(Effect.scoped, Effect.runPromise));

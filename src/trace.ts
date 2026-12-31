@@ -7,8 +7,8 @@
  * redux-saga's monitor does — without the user annotating anything.
  *
  * These are the hooks core leaves for tooling: Effect references that cost one
- * read when nothing is listening. They live in core, not under `devtools/`, so
- * the dependency runs one way — the debugger (`@zaymonoid/katha/devtools`)
+ * read when nothing is listening. They live in core, not under `src/devtools/`, so
+ * the dependency runs one way — the debugger (`@zaymonoid/katha/debugger`)
  * imports core, and an app that never imports it never bundles it.
  *
  * @module

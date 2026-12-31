@@ -1,7 +1,7 @@
 /**
  * Instrument a store for debugging.
  *
- * `makeDevtools()` returns a debugger whose own state lives in a katha store
+ * `makeDebugger()` returns a debugger whose own state lives in a katha store
  * (see `history.ts`), and `instrument(config)` to wrap the config of the store
  * under debug. The wrapped store:
  *
@@ -24,7 +24,7 @@
  */
 
 import { Effect, Layer, PubSub, SubscriptionRef } from "effect";
-import { takeLatest } from "../combinators.ts";
+import { takeEvery, takeLatest } from "../combinators.ts";
 import { makeStore, StoreInstrument } from "../makeStore.ts";
 import { createStoreRef } from "../ref.ts";
 import { CurrentTrigger, type HandlerTracer, withHandlerTracer } from "../trace.ts";
@@ -37,20 +37,21 @@ import type {
   StoreHandle,
   Transition,
 } from "../types.ts";
+import type { Devtool } from "./devtool.ts";
 import {
-  type DevtoolsAction,
-  type DevtoolsState,
+  type DebuggerAction,
+  type DebuggerState,
   isTravelling,
   liveState,
-  makeDevtoolsReducer,
-  makeDevtoolsState,
+  makeDebuggerReducer,
+  makeDebuggerState,
   type Source,
   stateOfAction,
   visibleState,
 } from "./history.ts";
 
 /** Id of the action the debugger puts to set the store's state. */
-export const OVERRIDE = "@@katha/devtools/override";
+export const OVERRIDE = "@@katha/debugger/override";
 
 interface Override<S> {
   readonly id: typeof OVERRIDE;
@@ -61,7 +62,7 @@ interface Override<S> {
 
 const isOverride = <S>(a: Action): a is Override<S> => a.id === OVERRIDE;
 
-export interface DevtoolsOptions {
+export interface DebuggerOptions {
   /** Steps kept before the oldest is folded into the base. Default 500. */
   readonly maxAge?: number;
   /** Clock for step timestamps. Default `Date.now`. */
@@ -78,28 +79,21 @@ export interface DevtoolsOptions {
  * bridge — treat the app's states and actions as opaque data, so it is not
  * typed by the app's own.
  */
-export type DevtoolsHandle = StoreHandle<
-  DevtoolsState<unknown, Action>,
-  DevtoolsAction<unknown, Action>
+export type DebuggerHandle = StoreHandle<
+  DebuggerState<unknown, Action>,
+  DebuggerAction<unknown, Action>
 >;
 
 /**
- * Any app store's handle, for putting actions the user typed in (the debugger's
- * dispatch box, the extension's dispatcher). Those are unchecked JSON, so it
- * only needs to accept one; every `StoreHandle<S, A>` fits.
+ * A debugger: a devtool (mount it with `mountDevtool`) and the instrument
+ * that records the store it debugs. Its view loads when its tab first opens.
  */
-export type DispatchTarget = { readonly dispatch: (action: never) => void };
-
-/** Dispatch an untyped action into an app store: the caller vouches for its shape. */
-export const dispatchUnchecked = (target: DispatchTarget, action: Action): void =>
-  (target.dispatch as (action: Action) => void)(action);
-
-export interface Devtools {
+export interface Debugger extends Devtool {
   /**
-   * The debugger's store handle — hand it to the debugger. Usable before
-   * the instrumented store boots: puts buffer until then.
+   * The debugger's store handle, which its view reads. Usable before the
+   * instrumented store boots: dispatches buffer until then.
    */
-  readonly handle: DevtoolsHandle;
+  readonly handle: DebuggerHandle;
   /**
    * Wrap the config of the store to debug; its types are inferred from the
    * config. Use once.
@@ -110,7 +104,7 @@ export interface Devtools {
    * store's own layer:
    *
    * ```ts
-   * ManagedRuntime.make(devtools ? Layer.provide(AppStoreLive, devtools.layer) : AppStoreLive)
+   * ManagedRuntime.make(appDebugger ? Layer.provide(AppStoreLive, appDebugger.layer) : AppStoreLive)
    * ```
    */
   readonly layer: Layer.Layer<never>;
@@ -118,14 +112,14 @@ export interface Devtools {
 
 const identity: StoreInstrument = (config) => config;
 
-export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
+export function makeDebugger(options: DebuggerOptions = {}): Debugger {
   const now = options.now ?? Date.now;
   // The base is unknown until instrument sees the initial state; nothing
   // reads it before attach replaces the handle.
   const { ref: handle, attach: attachAny } = createStoreRef<
-    DevtoolsState<unknown, Action>,
-    DevtoolsAction<unknown, Action>
-  >(makeDevtoolsState(undefined));
+    DebuggerState<unknown, Action>,
+    DebuggerAction<unknown, Action>
+  >(makeDebuggerState(undefined));
 
   let used = false;
 
@@ -134,14 +128,14 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
   ): StoreConfig<S, A, R> => {
     // One debugger, one store: under `layer`, every makeStore in scope asks.
     if (used) {
-      console.warn("katha devtools: already attached to a store; leaving this one uninstrumented");
+      console.warn("katha debugger: already attached to a store; leaving this one uninstrumented");
       return config;
     }
     used = true;
     // The one place the debugger store meets the app's types.
-    const ref = handle as unknown as StoreHandle<DevtoolsState<S, A>, DevtoolsAction<S, A>>;
+    const ref = handle as unknown as StoreHandle<DebuggerState<S, A>, DebuggerAction<S, A>>;
     const attach = attachAny as unknown as (
-      store: Store<DevtoolsState<S, A>, DevtoolsAction<S, A>>,
+      store: Store<DebuggerState<S, A>, DebuggerAction<S, A>>,
     ) => void;
     const userReduce = config.reduce ?? ((s: S) => s);
     // Actions put through the traced ctx, with the trigger they ran under.
@@ -171,7 +165,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     let shownByDebugger: unknown;
     const tracer: HandlerTracer = {
       nextId: () => ++lastHandlerId,
-      emit: (event) => ref.dispatch({ id: "devtools/handler", data: { event, at: now() } }),
+      emit: (event) => ref.dispatch({ id: "debugger/handler", data: { event, at: now() } }),
       causeOf: (state) =>
         typeof state === "object" && state !== null && state !== shownByDebugger
           ? causes.get(state)
@@ -221,9 +215,13 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
         // Not instrumented by `layer` (this fiber may run under it), only by
         // an explicit `instrumentSelf`.
         const debuggerStore = yield* makeStore({
-          initialState: makeDevtoolsState<S, A>(config.initialState, options.maxAge),
-          reduce: makeDevtoolsReducer<S, A>(userReduce, config.restore),
-          process: (dctx) => Effect.andThen(syncStore(dctx, ctx), playback<S, A>()(dctx)),
+          initialState: makeDebuggerState<S, A>(config.initialState, options.maxAge),
+          reduce: makeDebuggerReducer<S, A>(userReduce, config.restore),
+          process: (dctx) =>
+            Effect.all(
+              [syncStore(dctx, ctx), dispatchInto<S, A>(ctx)(dctx), playback<S, A>()(dctx)],
+              { discard: true },
+            ),
         }).pipe(Effect.provideService(StoreInstrument, options.instrumentSelf ?? identity));
         attach(debuggerStore);
 
@@ -241,7 +239,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
             yield* SubscriptionRef.set(processState, state);
             yield* PubSub.publish(processTransitions, { action, state });
           });
-        const release = (h: DevtoolsState<S, A>) => {
+        const release = (h: DebuggerState<S, A>) => {
           if (held.length > 0) shownByDebugger = undefined;
           return Effect.forEach(
             held.splice(0),
@@ -274,7 +272,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
               const source: Source = traced ? "process" : "handle";
               const wasHeld = heldFlags.shift() === true;
               yield* debuggerStore.put({
-                id: "devtools/recorded",
+                id: "debugger/recorded",
                 data: {
                   action,
                   state,
@@ -321,7 +319,23 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
     return { ...config, reduce, process };
   };
 
-  return { handle, instrument, layer: Layer.succeed(StoreInstrument, instrument) };
+  return {
+    id: "katha-debugger",
+    title: "Debugger",
+    order: 0,
+    load: async () => {
+      // The view, and Lit with it, load only now: instrumenting needs neither.
+      await import("./debugger-element.ts");
+      const element = document.createElement("katha-debugger") as HTMLElement & {
+        handle?: DebuggerHandle;
+      };
+      element.handle = handle;
+      return element;
+    },
+    handle,
+    instrument,
+    layer: Layer.succeed(StoreInstrument, instrument),
+  };
 }
 
 /**
@@ -329,7 +343,7 @@ export function makeDevtools(options: DevtoolsOptions = {}): Devtools {
  * show differs from what the store holds, override the store's state.
  */
 const syncStore = <S, A extends Action>(
-  dctx: StoreContext<DevtoolsState<S, A>, DevtoolsAction<S, A>>,
+  dctx: StoreContext<DebuggerState<S, A>, DebuggerAction<S, A>>,
   target: StoreContext<S, A>,
 ) =>
   Effect.gen(function* () {
@@ -345,7 +359,7 @@ const syncStore = <S, A extends Action>(
           // A recording follows the store rather than leading it: the store
           // may already be past the state it carries, and while travelling
           // the store's reducer holds it anyway.
-          if (action.id === "devtools/recorded") return;
+          if (action.id === "debugger/recorded") return;
           const wanted = visibleState(state);
           const travelling = isTravelling(state);
           // Nor does anything that leaves the shown state alone (a handler
@@ -365,21 +379,33 @@ const syncStore = <S, A extends Action>(
   });
 
 /**
- * The debugger store's playback: from `devtools/playStarted`, step the cursor
+ * The debugger store's dispatch box: put each `debugger/dispatched` action into
+ * the app's store, through its handle as if the UI had dispatched it.
+ */
+const dispatchInto = <S, A extends Action>(
+  target: StoreContext<S, A>,
+): Process<DebuggerState<S, A>, DebuggerAction<S, A>> =>
+  takeEvery<DebuggerState<S, A>, DebuggerAction<S, A>, "debugger/dispatched", never>(
+    ["debugger/dispatched"],
+    (action) => target.put(action.data.action as A),
+  );
+
+/**
+ * The debugger store's playback: from `debugger/playStarted`, step the cursor
  * every `speed` ms (read each tick, so a change applies to the next) until it
- * reaches live, then put `devtools/playStopped`. A stop cancels the run;
+ * reaches live, then put `debugger/playStopped`. A stop cancels the run;
  * anything else that ends playback (moving the cursor by hand) ends it by the
  * next tick.
  */
-const playback = <S, A extends Action>(): Process<DevtoolsState<S, A>, DevtoolsAction<S, A>> =>
+const playback = <S, A extends Action>(): Process<DebuggerState<S, A>, DebuggerAction<S, A>> =>
   takeLatest<
-    DevtoolsState<S, A>,
-    DevtoolsAction<S, A>,
-    "devtools/playStarted" | "devtools/playStopped",
+    DebuggerState<S, A>,
+    DebuggerAction<S, A>,
+    "debugger/playStarted" | "debugger/playStopped",
     never
-  >(["devtools/playStarted", "devtools/playStopped"], (action, ctx) =>
+  >(["debugger/playStarted", "debugger/playStopped"], (action, ctx) =>
     Effect.gen(function* () {
-      if (action.id === "devtools/playStopped") return;
+      if (action.id === "debugger/playStopped") return;
       while (true) {
         const { playing, speed } = yield* ctx.select();
         if (!playing) return;
@@ -387,10 +413,10 @@ const playback = <S, A extends Action>(): Process<DevtoolsState<S, A>, DevtoolsA
         const h = yield* ctx.select();
         if (!h.playing) return;
         if (h.cursor === null) {
-          yield* ctx.put({ id: "devtools/playStopped" });
+          yield* ctx.put({ id: "debugger/playStopped" });
           return;
         }
-        yield* ctx.put({ id: "devtools/playStepped" });
+        yield* ctx.put({ id: "debugger/playStepped" });
       }
     }),
   );

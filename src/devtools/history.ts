@@ -76,7 +76,7 @@ export interface HandlerRun {
   readonly cause?: Cause.Cause<unknown>;
 }
 
-export interface DevtoolsState<S, A extends Action> {
+export interface DebuggerState<S, A extends Action> {
   /** State before the first step. */
   readonly base: S;
   readonly steps: readonly Step<S, A>[];
@@ -108,10 +108,10 @@ export interface DevtoolsState<S, A extends Action> {
 /** Fastest playback step, in ms. */
 export const MIN_SPEED = 50;
 
-export const makeDevtoolsState = <S, A extends Action>(
+export const makeDebuggerState = <S, A extends Action>(
   base: S,
   maxAge = 500,
-): DevtoolsState<S, A> => ({
+): DebuggerState<S, A> => ({
   base,
   steps: [],
   states: [],
@@ -136,9 +136,9 @@ export interface Session<S, A extends Action> {
   readonly steps: readonly Step<S, A>[];
 }
 
-export type DevtoolsAction<S, A extends Action> =
+export type DebuggerAction<S, A extends Action> =
   | {
-      readonly id: "devtools/recorded";
+      readonly id: "debugger/recorded";
       readonly data: {
         readonly action: A;
         /** The state the store's reduction produced. */
@@ -154,21 +154,23 @@ export type DevtoolsAction<S, A extends Action> =
         readonly held?: boolean;
       };
     }
-  | { readonly id: "devtools/jumped"; readonly data: { readonly seq: number } }
-  | { readonly id: "devtools/stepped"; readonly data: { readonly by: number } }
-  | { readonly id: "devtools/live" }
-  | { readonly id: "devtools/committed" }
-  | { readonly id: "devtools/reverted" }
-  | { readonly id: "devtools/recordingSet"; readonly data: { readonly recording: boolean } }
-  | { readonly id: "devtools/imported"; readonly data: Session<S, A> }
+  | { readonly id: "debugger/jumped"; readonly data: { readonly seq: number } }
+  | { readonly id: "debugger/stepped"; readonly data: { readonly by: number } }
+  | { readonly id: "debugger/live" }
+  | { readonly id: "debugger/committed" }
+  | { readonly id: "debugger/reverted" }
+  | { readonly id: "debugger/recordingSet"; readonly data: { readonly recording: boolean } }
+  | { readonly id: "debugger/imported"; readonly data: Session<S, A> }
   /** Start playback; from live it begins at the first step. */
-  | { readonly id: "devtools/playStarted" }
+  | { readonly id: "debugger/playStarted" }
   /** One step forward by playback itself, which (unlike `stepped`) keeps playing. */
-  | { readonly id: "devtools/playStepped" }
-  | { readonly id: "devtools/playStopped" }
-  | { readonly id: "devtools/speedSet"; readonly data: { readonly ms: number } }
+  | { readonly id: "debugger/playStepped" }
+  | { readonly id: "debugger/playStopped" }
+  | { readonly id: "debugger/speedSet"; readonly data: { readonly ms: number } }
+  /** Put `action` into the app's store: the dispatch box. Unchecked JSON, so any action. */
+  | { readonly id: "debugger/dispatched"; readonly data: { readonly action: Action } }
   | {
-      readonly id: "devtools/handler";
+      readonly id: "debugger/handler";
       readonly data: { readonly event: HandlerEvent; readonly at: number };
     }
   | ViewAction;
@@ -177,30 +179,30 @@ export type DevtoolsAction<S, A extends Action> =
 // Selectors
 // ---------------------------------------------------------------------------
 
-export const indexOfSeq = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): number =>
+export const indexOfSeq = <S, A extends Action>(h: DebuggerState<S, A>, seq: number): number =>
   h.steps.findIndex((s) => s.seq === seq);
 
 /** State after the step at `index`; `-1` is the base. */
-export const stateAtIndex = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): S =>
+export const stateAtIndex = <S, A extends Action>(h: DebuggerState<S, A>, index: number): S =>
   index < 0 ? h.base : h.states[index];
 
 /** The latest state — what the store holds while live. */
-export const liveState = <S, A extends Action>(h: DevtoolsState<S, A>): S =>
+export const liveState = <S, A extends Action>(h: DebuggerState<S, A>): S =>
   stateAtIndex(h, h.states.length - 1);
 
 /** Index of the step being viewed: the cursor's, or the last while live. */
-export const viewedIndex = <S, A extends Action>(h: DevtoolsState<S, A>): number =>
+export const viewedIndex = <S, A extends Action>(h: DebuggerState<S, A>): number =>
   h.cursor === null ? h.steps.length - 1 : indexOfSeq(h, h.cursor);
 
 /** The state the store should hold: the cursor's while travelling, else live. */
-export const visibleState = <S, A extends Action>(h: DevtoolsState<S, A>): S =>
+export const visibleState = <S, A extends Action>(h: DebuggerState<S, A>): S =>
   stateAtIndex(h, viewedIndex(h));
 
-export const isTravelling = <S, A extends Action>(h: DevtoolsState<S, A>): boolean =>
+export const isTravelling = <S, A extends Action>(h: DebuggerState<S, A>): boolean =>
   h.cursor !== null;
 
 /** The steps a given step caused, transitively — the saga chain it set off. */
-export const effectsOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: number): number[] => {
+export const effectsOf = <S, A extends Action>(h: DebuggerState<S, A>, seq: number): number[] => {
   const out: number[] = [];
   const frontier = [seq];
   while (frontier.length > 0) {
@@ -220,16 +222,16 @@ export const effectsOf = <S, A extends Action>(h: DevtoolsState<S, A>, seq: numb
 export const runError = (run: HandlerRun): string | undefined =>
   run.cause === undefined ? undefined : Cause.pretty(run.cause);
 
-export const handlerRuns = <S, A extends Action>(h: DevtoolsState<S, A>): HandlerRun[] =>
+export const handlerRuns = <S, A extends Action>(h: DebuggerState<S, A>): HandlerRun[] =>
   Object.values(h.handlers).sort((a, b) => a.id - b.id);
 
 /** Handler runs the step `seq` triggered, oldest first. */
 export const handlersOf = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   seq: number,
 ): HandlerRun[] => handlerRuns(h).filter((r) => r.triggerSeq === seq);
 
-export const toSession = <S, A extends Action>(h: DevtoolsState<S, A>): Session<S, A> => ({
+export const toSession = <S, A extends Action>(h: DebuggerState<S, A>): Session<S, A> => ({
   version: 1,
   base: h.base,
   steps: h.steps,
@@ -258,7 +260,7 @@ const foldStates = <S, A extends Action>(
 };
 
 /** Fold the oldest steps beyond `maxAge` into the base. */
-const trim = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> => {
+const trim = <S, A extends Action>(h: DebuggerState<S, A>): DebuggerState<S, A> => {
   const excess = h.steps.length - h.maxAge;
   if (excess <= 0) return h;
   const dropped = new Set(h.steps.slice(0, excess).map((s) => s.seq));
@@ -273,10 +275,10 @@ const trim = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> 
 };
 
 const append = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   step: Step<S, A>,
   state: S,
-): DevtoolsState<S, A> =>
+): DebuggerState<S, A> =>
   trim({
     ...h,
     steps: [...h.steps, step],
@@ -286,7 +288,7 @@ const append = <S, A extends Action>(
 
 /** Seq of the latest recorded step whose action is `action` (by reference). */
 const seqOfAction = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   action: Action,
 ): number | undefined => {
   for (let i = h.steps.length - 1; i >= 0; i--) {
@@ -298,7 +300,7 @@ const seqOfAction = <S, A extends Action>(
 
 /** State after the latest recorded step whose action is `action`, if kept. */
 export const stateOfAction = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   action: Action,
 ): S | undefined => {
   const seq = seqOfAction(h, action);
@@ -307,9 +309,9 @@ export const stateOfAction = <S, A extends Action>(
 
 /** Link runs whose trigger was not yet recorded to the step just made. */
 const linkHandlers = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   step: ActionStep<A>,
-): DevtoolsState<S, A> => {
+): DebuggerState<S, A> => {
   const unlinked = Object.values(h.handlers).filter(
     (r) => r.triggerSeq === undefined && r.trigger === step.action,
   );
@@ -339,10 +341,10 @@ const trimHandlers = (
 
 /** Apply a handler lifecycle event. */
 const reduceHandler = <S, A extends Action>(
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   event: HandlerEvent,
   at: number,
-): DevtoolsState<S, A> | undefined => {
+): DebuggerState<S, A> | undefined => {
   if (event.type === "ended") {
     const run = h.handlers[event.id];
     if (!run) return undefined;
@@ -385,9 +387,9 @@ const reduceHandler = <S, A extends Action>(
  */
 const withRestored = <S, A extends Action>(
   restore: ((state: S) => S) | undefined,
-  h: DevtoolsState<S, A>,
+  h: DebuggerState<S, A>,
   at: number,
-): DevtoolsState<S, A> => {
+): DebuggerState<S, A> => {
   if (restore === undefined) return h;
   const live = liveState(h);
   const restored = restore(live);
@@ -400,17 +402,17 @@ const withRestored = <S, A extends Action>(
 };
 
 /** Moving the cursor by hand ends playback. */
-const stopped = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> =>
+const stopped = <S, A extends Action>(h: DebuggerState<S, A>): DebuggerState<S, A> =>
   h.playing ? { ...h, playing: false } : h;
 
 /** Drop a pinned selection: the inspector follows the cursor, and the log reveals it. */
-const following = <S, A extends Action>(h: DevtoolsState<S, A>): DevtoolsState<S, A> =>
+const following = <S, A extends Action>(h: DebuggerState<S, A>): DebuggerState<S, A> =>
   h.view.selected === null && h.view.reveal
     ? h
     : { ...h, view: { ...h.view, selected: null, reveal: true } };
 
 /** The cursor at `index`: `null` (live) at the last step. */
-const cursorAt = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): number | null =>
+const cursorAt = <S, A extends Action>(h: DebuggerState<S, A>, index: number): number | null =>
   index === h.steps.length - 1 ? null : h.steps[index].seq;
 
 /**
@@ -419,11 +421,11 @@ const cursorAt = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): n
  * the store's `restore`, if its config has one (`StoreConfig.restore`),
  * applied to states imported or committed.
  */
-export const makeDevtoolsReducer =
+export const makeDebuggerReducer =
   <S, A extends Action>(reduce: Reducer<S, A>, restore?: (state: S) => S) =>
-  (h: DevtoolsState<S, A>, action: DevtoolsAction<S, A>): DevtoolsState<S, A> | undefined => {
+  (h: DebuggerState<S, A>, action: DebuggerAction<S, A>): DebuggerState<S, A> | undefined => {
     switch (action.id) {
-      case "devtools/recorded": {
+      case "debugger/recorded": {
         const { action: recorded, at, source, trigger, held } = action.data;
         // While live the store's own reduction is exact. While travelling the
         // store is frozen at the cursor, so fold the action onto live history.
@@ -462,46 +464,46 @@ export const makeDevtoolsReducer =
         };
         return append(linkHandlers(h, step), step, state);
       }
-      case "devtools/jumped": {
+      case "debugger/jumped": {
         const index = indexOfSeq(h, action.data.seq);
         if (index < 0) return undefined;
         return { ...following(stopped(h)), cursor: cursorAt(h, index) };
       }
-      case "devtools/stepped": {
+      case "debugger/stepped": {
         if (h.steps.length === 0) return undefined;
         const index = Math.min(h.steps.length - 1, Math.max(0, viewedIndex(h) + action.data.by));
         return { ...following(stopped(h)), cursor: cursorAt(h, index) };
       }
-      case "devtools/live": {
+      case "debugger/live": {
         const next = following(stopped(h));
         return next === h && h.cursor === null ? undefined : { ...next, cursor: null };
       }
-      case "devtools/playStarted":
+      case "debugger/playStarted":
         // Nothing to play back with fewer than two steps.
         if (h.playing || h.steps.length < 2) return undefined;
         return { ...following(h), playing: true, cursor: h.cursor ?? h.steps[0].seq };
-      case "devtools/playStepped":
+      case "debugger/playStepped":
         if (!h.playing || h.cursor === null) return undefined;
         return { ...following(h), cursor: cursorAt(h, viewedIndex(h) + 1) };
-      case "devtools/playStopped":
+      case "debugger/playStopped":
         return h.playing ? stopped(h) : undefined;
-      case "devtools/speedSet": {
+      case "debugger/speedSet": {
         const speed = Math.max(MIN_SPEED, action.data.ms);
         return h.speed === speed ? undefined : { ...h, speed };
       }
-      case "devtools/committed":
+      case "debugger/committed":
         return withRestored(
           restore,
           { ...following(stopped(h)), base: visibleState(h), steps: [], states: [], cursor: null },
           h.steps[viewedIndex(h)]?.at ?? 0,
         );
-      case "devtools/reverted":
+      case "debugger/reverted":
         return { ...following(stopped(h)), steps: [], states: [], cursor: null };
-      case "devtools/recordingSet":
+      case "debugger/recordingSet":
         return h.recording === action.data.recording
           ? undefined
           : { ...h, recording: action.data.recording };
-      case "devtools/imported": {
+      case "debugger/imported": {
         const { base, steps } = action.data;
         const nextSeq = steps.reduce((n, s) => Math.max(n, s.seq + 1), 1);
         const states = foldStates(reduce, base, steps);
@@ -511,8 +513,10 @@ export const makeDevtoolsReducer =
           steps.at(-1)?.at ?? 0,
         );
       }
-      case "devtools/handler":
+      case "debugger/handler":
         return reduceHandler(h, action.data.event, action.data.at);
+      case "debugger/dispatched":
+        return undefined;
       default: {
         const view = reduceView(h.view, action);
         return view && { ...h, view };
@@ -573,7 +577,7 @@ export const diff = (before: unknown, after: unknown, path: Path = []): Change[]
 };
 
 /** Changes the step at `index` made — against the state before it. */
-export const diffAt = <S, A extends Action>(h: DevtoolsState<S, A>, index: number): Change[] =>
+export const diffAt = <S, A extends Action>(h: DebuggerState<S, A>, index: number): Change[] =>
   index < 0 || index >= h.states.length
     ? []
     : diff(stateAtIndex(h, index - 1), stateAtIndex(h, index));

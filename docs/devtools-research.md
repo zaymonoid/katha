@@ -12,19 +12,19 @@ the docs page has moved or could not be fetched. Treat them as likely but not ce
 
 ## 0. What the spike is, in one paragraph
 
-The debugger's state is a katha store. `DevtoolsState<S, A>` holds:
+The debugger's state is a katha store. `DebuggerState<S, A>` holds:
 
 - `base`: the state before the first step
 - `steps`: what happened after it — `ActionStep` (an action) or `SetStep` (a state edit, or a paused run)
 - `states`: the state after each step, kept so jumping is cheap
 - `skipped`, `cursor`, `recording`, `maxAge`
 
-`makeDevtoolsReducer(reduce)` is Redux DevTools' "lifted reducer". It refolds the user's reducer for
+`makeDebuggerReducer(reduce)` is Redux DevTools' "lifted reducer". It refolds the user's reducer for
 skip and import.
 
 `instrument(config)` wraps a store config. It records each transition into the debugger store. While the
 debugger is travelling, it holds the debugged store at the cursor. It sets state through an
-`@@katha/devtools/override` action, which a `syncStore` process puts whenever `visibleState` differs from
+`@@katha/debugger/override` action, which a `syncStore` process puts whenever `visibleState` differs from
 the store's state.
 
 For causality, a put made under `CurrentTrigger` is linked to the triggering action through `cause`, and
@@ -156,8 +156,8 @@ learn about effects. Effect already has fibers, `Exit`, and interruption causes.
 - **Who interrupted.** `takeLatest` knows the action it is about to start for when it calls
   `Fiber.interrupt(inflight)`. Record that action as `by`. Run the interrupt under `withTrigger(next)` and
   read the trigger in the monitor, or pass `by` explicitly.
-- **Model.** Add `runs: readonly Run[]` to `DevtoolsState` (or a sibling store), with actions
-  `devtools/runStarted` and `devtools/runEnded`. `Run` refers to steps by `seq`, as `cause` does, so it
+- **Model.** Add `runs: readonly Run[]` to `DebuggerState` (or a sibling store), with actions
+  `debugger/runStarted` and `debugger/runEnded`. `Run` refers to steps by `seq`, as `cause` does, so it
   can share `seqOfAction` and survives `trim` the same way.
 - **Pure selectors** to test: `runsOf(h, seq)`, `lanes(h)` (one lane per combinator × action id), and
   `cancellations(h)`.
@@ -197,7 +197,7 @@ impossible by construction; katha can only detect it.
 - A cheaper check runs at record time. In `instrument`'s reduce wrapper, while devtools are attached,
   call `userReduce` twice on the same input and compare, like React StrictMode's double invoke. Freeze
   the input in dev (`Object.freeze`, deep) to catch mutation where it happens, as Immer does.
-- Shown as a badge on the step, plus a `devtools/divergenceFound` action so the panel stores it.
+- Shown as a badge on the step, plus a `debugger/divergenceFound` action so the panel stores it.
 
 This is high value and low cost: the code is about 30 lines and pure, and it guards the purity
 assumption the whole spike rests on.
@@ -225,11 +225,11 @@ tools use:
 - Elm: the app is frozen while you view the past _(k)_, and replay drops `Cmd`s
   ([source](https://github.com/elm/browser/blob/master/src/Debugger/Main.elm)).
 
-For katha, add a `DevtoolsOptions.whileTravelling: "record" | "hold"`:
+For katha, add a `DebuggerOptions.whileTravelling: "record" | "hold"`:
 
 - `"record"` is today's behaviour.
 - `"hold"` gates `handle.put` and `tracedPut` on an Effect latch (or `Deferred`) that opens when the
-  cursor returns to `null`. Puts queue up and apply in order on `devtools/live`. Handlers stay alive
+  cursor returns to `null`. Puts queue up and apply in order on `debugger/live`. Handlers stay alive
   (nothing is interrupted, so nothing is lost) but cannot affect state.
 - The gate is pure to decide (`isTravelling(h)`) and effectful only at the edge, in `instrument`.
 
@@ -244,7 +244,7 @@ Redux's `serialize` (replacer, reviver, extended types), XState's `serialize`, R
 
 For katha:
 
-- `makeDevtools({ schema: { state: Schema<S>, action: Schema<A> } })`. Export runs
+- `makeDebugger({ schema: { state: Schema<S>, action: Schema<A> } })`. Export runs
   `Schema.encode(SessionSchema(state, action))`; import decodes, so the parse errors are typed. Without a
   schema, fall back to JSON and mark the export lossy.
 - Add a `fingerprint` to `Session` (for example a hash of the encoded action-id union and
@@ -273,9 +273,9 @@ Because the debugger _is a store_, a remote panel is just a bridge. Its state go
 come in. Prior art: Effect DevTools (the app dials out over a websocket), Apollo and Redux remotedev, and
 Stately's iframe and relay.
 
-- `bridge(transport): Process<DevtoolsState, DevtoolsAction>`. It subscribes to the debugger store's
+- `bridge(transport): Process<DebuggerState, DebuggerAction>`. It subscribes to the debugger store's
   `transitions` and sends **deltas** (`recorded` steps, cursor and skip changes), not whole states,
-  encoded with the codec from §2.6. It puts the incoming `DevtoolsAction`s. The transport is an Effect
+  encoded with the codec from §2.6. It puts the incoming `DebuggerAction`s. The transport is an Effect
   `Socket`, a `BroadcastChannel` (a second tab), or `postMessage` (a browser extension).
 - A cheap extra: a **Redux DevTools extension adapter**. Zustand and Jotai get a mature UI for free by
   talking to `window.__REDUX_DEVTOOLS_EXTENSION__.connect()` _(k)_, and katha's lifted model maps
@@ -338,7 +338,7 @@ Fix: §2.5 `"hold"`. Also make the override invisible to processes; see the next
 
 ### 3.2 The override is a real transition
 
-`@@katha/devtools/override` goes through the debugged store's `put`, so it is reduced, published on
+`@@katha/debugger/override` goes through the debugged store's `put`, so it is reduced, published on
 `ctx.transitions`, and emitted by `ctx.state`. Combinators ignore it (they match by id), but raw
 transition subscribers and every `SubscriptionRef.changes` consumer see time travel as a state change
 and react to it, as in §3.1.
@@ -419,9 +419,9 @@ recorded-services `Layer` (see §2.4). Say so in the panel, and default `"hold"`
 - The debugger store lives inside the instrumented store's root process, so a crash or scope close of
   the debugged store takes its history with it. That is exactly when you want to look at the history.
   Remote and persist (§2.8, §2.10) mitigate this. An `onExit` could also snapshot the session somewhere.
-- `instrument` must be "used once". Several stores need several `makeDevtools()` instances, and a panel
+- `instrument` must be "used once". Several stores need several `makeDebugger()` instances, and a panel
   must choose between them. Redux keys instances by `name` / `instanceId`; Effect DevTools lists
-  "Clients". Add `name` to `DevtoolsOptions` early so the bridge protocol has it.
+  "Clients". Add `name` to `DebuggerOptions` early so the bridge protocol has it.
 
 ---
 

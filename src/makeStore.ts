@@ -29,7 +29,7 @@ export type StoreInstrument = <S, A extends Action, R>(
 
 /**
  * The instrument every {@linkcode makeStore} in scope applies to its config —
- * the identity unless a layer provides one, as `makeDevtools().layer` does.
+ * the identity unless a layer provides one, as `makeDebugger().layer` does.
  * This is how tooling attaches to a store without the store's own layer
  * knowing: provide it, or don't.
  */

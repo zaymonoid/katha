@@ -1,0 +1,829 @@
+/**
+ * `<katha-debugger>`: the debugger's view, loaded the first time its tab in
+ * the devtools shell opens:
+ *
+ * ```ts
+ * import { makeDebugger } from "@zaymonoid/katha/debugger";
+ * import { mountDevtool } from "@zaymonoid/katha/devtools-shell";
+ *
+ * const appDebugger = makeDebugger();
+ * // build the app's store under appDebugger.layer …
+ * mountDevtool(appDebugger);
+ * ```
+ *
+ * Action log with causal chains, inspector (action, state, diff, trace),
+ * time-travel slider with playback, commit / revert, session
+ * export and import, and dispatch. Self-contained: shadow DOM,
+ * its own styles; it fills its container. Keyboard while `active` (the
+ * shell sets it while the tab is on screen): ←/→ step, Esc back to live.
+ *
+ * Everything it shows lives in the debugger's store. The tab stops playback
+ * when it goes off screen or is unmounted.
+ *
+ * @module
+ */
+
+import {
+  type CSSResultGroup,
+  css,
+  html,
+  LitElement,
+  nothing,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
+import { repeat } from "lit/directives/repeat.js";
+import { PACKAGE_NAME } from "../package.ts";
+import type { Action } from "../types.ts";
+import {
+  type ChainRole,
+  chainOf,
+  clampLogWidth,
+  filterSteps,
+  formatDelta,
+  formatDuration,
+  groupPattern,
+  isLabelHidden,
+  type LaneBar,
+  labelCounts,
+  labelGroups,
+  layoutRuns,
+  parseAction,
+  parseLogWidth,
+  parseSession,
+  previewValue,
+  revealScroll,
+  roleIn,
+  runDuration,
+  runName,
+  splitColumns,
+  statusCounts,
+  stepLabel,
+  type TraceRow,
+  timeWindow,
+  traceTree,
+} from "./debugger-ui.ts";
+import {
+  type Change,
+  type DebuggerAction,
+  type DebuggerState,
+  diffAt,
+  formatPath,
+  type HandlerRun,
+  handlerRuns,
+  handlersOf,
+  indexOfSeq,
+  isTravelling,
+  runError,
+  type Step,
+  stateAtIndex,
+  toSession,
+  viewedIndex,
+} from "./history.ts";
+import type { DebuggerHandle } from "./instrument.ts";
+import { jsonTreeStyles, renderJsonTree } from "./json-tree.ts";
+import { devtoolsControls, devtoolsTokens } from "./theme.ts";
+import { makeViewState, type Tab, type ViewState } from "./view.ts";
+
+type AnyStep = Step<unknown, Action>;
+
+const TABS: readonly { id: Tab; label: string }[] = [
+  { id: "action", label: "Action" },
+  { id: "state", label: "State" },
+  { id: "diff", label: "Diff" },
+  { id: "trace", label: "Trace" },
+];
+
+const SPEEDS = [100, 250, 400, 800, 1500];
+
+const STATUS_ORDER = ["running", "completed", "failed", "interrupted", "dropped"] as const;
+const STATUS_GLYPH: Record<(typeof STATUS_ORDER)[number], string> = {
+  running: "◌",
+  completed: "✓",
+  failed: "✕",
+  interrupted: "⊘",
+  dropped: "↷",
+};
+
+const LOG_WIDTH_KEY = `${PACKAGE_NAME}/debugger/log-width`;
+
+const readLogWidth = (): number | null => {
+  try {
+    return parseLogWidth(window.localStorage?.getItem(LOG_WIDTH_KEY) ?? null);
+  } catch {
+    return null;
+  }
+};
+
+const writeLogWidth = (width: number | null) => {
+  try {
+    if (width === null) window.localStorage?.removeItem(LOG_WIDTH_KEY);
+    else window.localStorage?.setItem(LOG_WIDTH_KEY, String(width));
+  } catch {
+    // storage full or blocked: the split just doesn't persist
+  }
+};
+
+const isTyping = (e: Event): boolean =>
+  e
+    .composedPath()
+    .some(
+      (t) =>
+        t instanceof HTMLElement &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.tagName === "SELECT" ||
+          t.isContentEditable),
+    );
+
+/**
+ * `<katha-debugger>`: the debugger's view. Set `handle` to
+ * `makeDebugger().handle`, or mount the debugger with `mountDevtool`, which
+ * creates this element when its tab first opens.
+ */
+export class KathaDebugger extends LitElement {
+  static properties = {
+    handle: { attribute: false },
+    active: { type: Boolean },
+  };
+
+  /** On screen: keys work, and playback stops when it turns off. Set by the devtools shell. */
+  declare active: boolean;
+
+  constructor() {
+    super();
+    this.active = false;
+  }
+
+  /** The debugger's store handle: `makeDebugger().handle`. */
+  declare handle: DebuggerHandle | undefined;
+
+  private _unsubscribe: (() => void) | undefined;
+  private _subscribedTo: DebuggerHandle | undefined;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener("keydown", this._onKey);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    // Playback is the debugger's: it outlives the tab unless stopped.
+    this._dbg({ id: "debugger/playStopped" });
+    window.removeEventListener("keydown", this._onKey);
+    this._unsubscribeDevtools();
+  }
+
+  protected willUpdate(changed: PropertyValues<this>): void {
+    // Going out of sight stops playback.
+    if (changed.get("active") && !this.active) this._dbg({ id: "debugger/playStopped" });
+    if (this.handle !== this._subscribedTo) {
+      this._unsubscribeDevtools();
+      this._subscribedTo = this.handle;
+      this._unsubscribe = this.handle?.subscribe(() => this.requestUpdate());
+      const width = readLogWidth();
+      if (width !== null && width !== this._view.logWidth) {
+        this._dbg({ id: "debugger/logWidthSet", data: { width } });
+      }
+    }
+  }
+
+  /** The step the log last showed as selected, to scroll only when it changes. */
+  private _shownSeq: number | null | undefined;
+
+  /**
+   * While live and following, keep the newest step in view. Otherwise, when
+   * the selected step changes — the cursor moved, or a step was picked outside
+   * the log — scroll its row into view if it is off-screen.
+   */
+  protected updated(): void {
+    const h = this.handle?.getState();
+    const rows = this.renderRoot.querySelector<HTMLElement>(".rows");
+    if (!h || !rows) return;
+    const ui = h.view;
+    const shown = ui.selected ?? h.steps[viewedIndex(h)]?.seq ?? null;
+    const changed = shown !== this._shownSeq;
+    this._shownSeq = shown;
+    if (!isTravelling(h) && ui.selected === null) {
+      rows.scrollTop = rows.scrollHeight;
+      return;
+    }
+    if (!changed || !ui.reveal || shown === null) return;
+    const row = rows.querySelector<HTMLElement>(`.row[data-seq="${shown}"]`);
+    if (!row) return;
+    const view = rows.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const to = revealScroll(
+      box.top - view.top + rows.scrollTop,
+      box.height,
+      rows.scrollTop,
+      rows.clientHeight,
+    );
+    if (to !== undefined) rows.scrollTop = to;
+  }
+
+  private _unsubscribeDevtools() {
+    this._unsubscribe?.();
+    this._unsubscribe = undefined;
+    this._subscribedTo = undefined;
+  }
+
+  // -------------------------------------------------------------------------
+  // Intents
+  // -------------------------------------------------------------------------
+
+  private _dbg = (a: DebuggerAction<unknown, Action>) => this.handle?.dispatch(a);
+
+  private get _view(): ViewState {
+    return this.handle?.getState().view ?? makeViewState();
+  }
+
+  private _onKey = (e: KeyboardEvent) => {
+    if (!this.active || !this.handle || isTyping(e)) return;
+    if (e.key === "ArrowLeft") this._dbg({ id: "debugger/stepped", data: { by: -1 } });
+    else if (e.key === "ArrowRight") this._dbg({ id: "debugger/stepped", data: { by: 1 } });
+    else if (e.key === "Escape") this._dbg({ id: "debugger/live" });
+    else return;
+    e.preventDefault();
+  };
+
+  /** Drag the log/inspector split; remembered once the drag ends. */
+  private _startSplitDrag = (down: PointerEvent) => {
+    const body = this.renderRoot.querySelector(".body");
+    const log = this.renderRoot.querySelector(".log");
+    if (!body || !log) return;
+    down.preventDefault();
+    const total = body.getBoundingClientRect().width;
+    const startWidth = log.getBoundingClientRect().width;
+    const startX = down.clientX;
+    let width = this._view.logWidth;
+    const move = (e: PointerEvent) => {
+      width = clampLogWidth(startWidth + e.clientX - startX, total);
+      this._dbg({ id: "debugger/logWidthSet", data: { width } });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      this.toggleAttribute("resizing", false);
+      writeLogWidth(width);
+    };
+    this.toggleAttribute("resizing", true);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  /** Double-click the split: back to the default. */
+  private _resetSplit = () => {
+    this._dbg({ id: "debugger/logWidthSet", data: { width: null } });
+    writeLogWidth(null);
+  };
+
+  private _export(h: DebuggerState<unknown, Action>) {
+    const blob = new Blob([JSON.stringify(toSession(h), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `katha-session-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  }
+
+  private async _import(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const parsed = parseSession<unknown, Action>(await file.text());
+    if (!parsed.ok) return this._dbg({ id: "debugger/errorSet", data: { error: parsed.error } });
+    this._dbg({ id: "debugger/errorSet", data: { error: null } });
+    this._dbg({ id: "debugger/imported", data: parsed.value });
+  }
+
+  private _dispatch() {
+    const parsed = parseAction(this._view.dispatchText);
+    if (!parsed.ok) return this._dbg({ id: "debugger/errorSet", data: { error: parsed.error } });
+    this._dbg({ id: "debugger/errorSet", data: { error: null } });
+    this._dbg({ id: "debugger/dispatched", data: { action: parsed.value } });
+  }
+
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
+
+  render(): TemplateResult {
+    const h = this.handle?.getState() as DebuggerState<unknown, Action> | undefined;
+    return this._renderDock(h);
+  }
+
+  private _renderDock(h: DebuggerState<unknown, Action> | undefined) {
+    if (!h)
+      return html`<section class="dock"><div class="empty">Set <code>handle</code> to <code>makeDebugger().handle</code>.</div></section>`;
+    const ui = h.view;
+    const viewed = viewedIndex(h);
+    const selectedSeq = ui.selected ?? h.steps[viewed]?.seq ?? null;
+    const selectedIndex = selectedSeq === null ? -1 : indexOfSeq(h, selectedSeq);
+    const chain = selectedSeq !== null ? chainOf(h, selectedSeq) : undefined;
+    return html`
+      <section class="dock" part="dock">
+        ${this._renderToolbar(h)} ${this._renderSlider(h, viewed)}
+        ${this._renderLanes(h, selectedSeq)}
+        ${ui.error ? html`<div class="error" @click=${() => this._dbg({ id: "debugger/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
+        <div class="body" style="grid-template-columns:${splitColumns(ui.logWidth)}">
+          <div class="log">
+            ${this._renderLog(ui, h, selectedSeq, viewed, chain)}
+            <div
+              class="split"
+              title="Drag to resize · double-click to reset"
+              @pointerdown=${this._startSplitDrag}
+              @dblclick=${this._resetSplit}
+            ></div>
+          </div>
+          <div class="inspector">
+            ${
+              selectedIndex < 0
+                ? html`<div class="empty">No steps yet — interact with the app.</div>`
+                : this._renderInspector(ui, h, selectedIndex)
+            }
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  private _renderToolbar(h: DebuggerState<unknown, Action>) {
+    const travelling = isTravelling(h);
+    return html`
+      <header class="toolbar">
+        <button
+          class="rec ${h.recording ? "on" : ""}"
+          title=${h.recording ? "Pause recording" : "Resume recording"}
+          @click=${() => this._dbg({ id: "debugger/recordingSet", data: { recording: !h.recording } })}
+        >${h.recording ? "● Recording" : "❚❚ Paused"}</button>
+        <span class="sep"></span>
+        <button title="Make the viewed state the new base and clear history" ?disabled=${h.steps.length === 0} @click=${() => this._dbg({ id: "debugger/committed" })}>Commit</button>
+        <button title="Drop all steps, back to the base state" ?disabled=${h.steps.length === 0} @click=${() => this._dbg({ id: "debugger/reverted" })}>Revert</button>
+        <span class="sep"></span>
+        <button title="Download the session as JSON" @click=${() => this._export(h)}>Export</button>
+        <label class="btn" title="Load a session JSON">Import<input type="file" accept="application/json,.json" hidden @change=${this._import}></label>
+        <span class="grow"></span>
+        ${
+          travelling
+            ? html`<span class="badge travel">⏪ travelling at #${h.cursor}</span>
+              <button class="primary" title="Back to live (Esc)" @click=${() => this._dbg({ id: "debugger/live" })}>Go live</button>`
+            : html`<span class="badge live">● live</span>`
+        }
+      </header>
+    `;
+  }
+
+  private _renderSlider(h: DebuggerState<unknown, Action>, viewed: number) {
+    const n = h.steps.length;
+    const atStart = viewed <= 0;
+    const atEnd = viewed >= n - 1;
+    return html`
+      <div class="slider">
+        <button title="First step" ?disabled=${n === 0 || atStart} @click=${() => this._dbg({ id: "debugger/jumped", data: { seq: h.steps[0].seq } })}>⏮</button>
+        <button title="Step back (←)" ?disabled=${n === 0 || atStart} @click=${() => this._dbg({ id: "debugger/stepped", data: { by: -1 } })}>◀</button>
+        <button
+          class="play ${h.playing ? "on" : ""}"
+          title=${h.playing ? "Pause playback" : "Play from the start"}
+          ?disabled=${n < 2}
+          @click=${() => this._dbg({ id: h.playing ? "debugger/playStopped" : "debugger/playStarted" })}
+        >${h.playing ? "❚❚" : "▶"}</button>
+        <button title="Step forward (→)" ?disabled=${n === 0 || atEnd} @click=${() => this._dbg({ id: "debugger/stepped", data: { by: 1 } })}>▶︎|</button>
+        <button title="Live (Esc)" ?disabled=${!isTravelling(h)} @click=${() => this._dbg({ id: "debugger/live" })}>⏭</button>
+        <div class="track">
+          <input
+            type="range"
+            min="0"
+            max=${Math.max(0, n - 1)}
+            .value=${String(Math.max(0, viewed))}
+            ?disabled=${n === 0}
+            @input=${(e: Event) => {
+              const i = Number((e.target as HTMLInputElement).value);
+              if (h.steps[i]) this._dbg({ id: "debugger/jumped", data: { seq: h.steps[i].seq } });
+            }}
+          />
+          <div class="ticks">
+            ${h.steps.map(
+              (s, i) =>
+                html`<span
+                  class="tick ${s.kind === "set" ? "set" : s.source} ${i === viewed ? "here" : ""}"
+                  style="left:${n < 2 ? 0 : (i / (n - 1)) * 100}%"
+                ></span>`,
+            )}
+          </div>
+        </div>
+        <span class="pos">${n === 0 ? "0 / 0" : `${viewed + 1} / ${n}`}</span>
+        <select title="Playback speed" @change=${(e: Event) => this._dbg({ id: "debugger/speedSet", data: { ms: Number((e.target as HTMLSelectElement).value) } })}>
+          ${SPEEDS.map((ms) => html`<option value=${ms} ?selected=${ms === h.speed}>${ms}ms</option>`)}
+        </select>
+      </div>
+    `;
+  }
+
+  private _renderLog(
+    ui: ViewState,
+    h: DebuggerState<unknown, Action>,
+    selectedSeq: number | null,
+    viewed: number,
+    chain: ReturnType<typeof chainOf> | undefined,
+  ) {
+    const steps = filterSteps(h.steps, ui.filter, ui.hidden);
+    const counts = labelCounts(h.steps);
+    const countOf = new Map(counts.map((c) => [c.label, c.count]));
+    const groups = labelGroups(counts.map((c) => c.label));
+    const prevAt = new Map(h.steps.map((s, i) => [s.seq, h.steps[i - 1]?.at]));
+    const viewedSeq = h.steps[viewed]?.seq;
+    const runsBySeq = new Map<number, HandlerRun[]>();
+    for (const r of handlerRuns(h)) {
+      if (r.triggerSeq !== undefined)
+        runsBySeq.set(r.triggerSeq, [...(runsBySeq.get(r.triggerSeq) ?? []), r]);
+    }
+    return html`
+      <div class="filters">
+        <input
+          type="search"
+          placeholder="Filter actions…"
+          .value=${ui.filter}
+          @input=${(e: Event) => this._dbg({ id: "debugger/filterSet", data: { text: (e.target as HTMLInputElement).value } })}
+        />
+        <div class="chips">
+          ${groups.map((g) => {
+            const pattern = groupPattern(g);
+            const off = ui.hidden.includes(pattern);
+            const count = g.labels.reduce((n, l) => n + (countOf.get(l) ?? 0), 0);
+            return html`<button
+              class="chip group ${off ? "off" : ""}"
+              title=${`${off ? "Show" : "Hide"} ${g.labels.join(", ")}`}
+              @click=${() => this._dbg({ id: "debugger/labelToggled", data: { label: pattern } })}
+            >${pattern} <span class="dim">${count}</span></button>`;
+          })}
+          ${counts.map(({ label, count }) => {
+            const own = ui.hidden.includes(label);
+            const byGroup = !own && isLabelHidden(ui.hidden, label);
+            return html`<button
+              class="chip ${own || byGroup ? "off" : ""}"
+              ?disabled=${byGroup}
+              title=${byGroup ? `Hidden by a group` : own ? `Show ${label}` : `Hide ${label}`}
+              @click=${() => this._dbg({ id: "debugger/labelToggled", data: { label } })}
+            >${label} <span class="dim">${count}</span></button>`;
+          })}
+        </div>
+      </div>
+      <ol class="rows">
+        ${repeat(
+          steps,
+          (s) => s.seq,
+          (s) =>
+            this._renderRow(
+              s,
+              roleIn(chain, selectedSeq, s.seq),
+              s.seq === viewedSeq && isTravelling(h),
+              prevAt.get(s.seq),
+              runsBySeq.get(s.seq) ?? [],
+            ),
+        )}
+        ${steps.length === 0 ? html`<li class="empty">${h.steps.length ? "Nothing matches the filter." : "No actions recorded yet."}</li>` : nothing}
+      </ol>
+      ${this._renderDispatch(ui)}
+    `;
+  }
+
+  private _renderRow(
+    s: AnyStep,
+    role: ChainRole,
+    isCursor: boolean,
+    prevAt: number | undefined,
+    runs: readonly HandlerRun[],
+  ) {
+    return html`
+      <li
+        class="row ${role} ${s.kind} ${isCursor ? "cursor" : ""}"
+        data-seq=${s.seq}
+        @click=${() => this._dbg({ id: "debugger/selected", data: { seq: s.seq, fromLog: true } })}
+      >
+        <span class="seq">#${s.seq}</span>
+        <span class="label">${stepLabel(s)}</span>
+        ${
+          s.kind === "action"
+            ? html`<span class="src ${s.source}" title=${s.source === "process" ? "Put by a process" : "Put through the store handle"}>${s.source === "process" ? "saga" : "ui"}</span>`
+            : html`<span class="src set">${s.label === "paused" ? "paused" : "set"}</span>`
+        }
+        ${
+          s.kind === "action" && s.cause !== undefined
+            ? html`<a
+                class="cause"
+                title="Caused by #${s.cause} — select it"
+                @click=${(e: Event) => {
+                  e.stopPropagation();
+                  this._dbg({ id: "debugger/selected", data: { seq: s.cause ?? null } });
+                }}
+              >← #${s.cause}</a>`
+            : nothing
+        }
+        <span class="grow"></span>
+        ${this._renderRunMarks(runs)}
+        <span class="row-actions">
+          <button title="Jump to this step" @click=${(e: Event) => {
+            e.stopPropagation();
+            this._dbg({ id: "debugger/jumped", data: { seq: s.seq } });
+          }}>Jump</button>
+        </span>
+        <span class="time" title=${new Date(s.at).toLocaleTimeString()}>${formatDelta(s.at, prevAt)}</span>
+      </li>
+    `;
+  }
+
+  private _renderDispatch(ui: ViewState) {
+    return html`
+      <form
+        class="dispatch"
+        @submit=${(e: Event) => {
+          e.preventDefault();
+          this._dispatch();
+        }}
+      >
+        <input
+          class="mono"
+          placeholder='{ "id": "todos/added", "data": "…" }'
+          title="Action JSON to put into the app store"
+          .value=${ui.dispatchText}
+          @input=${(e: Event) => this._dbg({ id: "debugger/dispatchTextSet", data: { text: (e.target as HTMLInputElement).value } })}
+        />
+        <button type="submit" class="primary">Dispatch</button>
+      </form>
+    `;
+  }
+
+  private _renderInspector(ui: ViewState, h: DebuggerState<unknown, Action>, index: number) {
+    const step = h.steps[index] as AnyStep;
+    return html`
+      <div class="insp-head">
+        <span class="seq">#${step.seq}</span>
+        <span class="label">${stepLabel(step)}</span>
+        ${ui.selected === null ? html`<span class="dim">following cursor</span>` : nothing}
+        <span class="grow"></span>
+        <button @click=${() => this._dbg({ id: "debugger/jumped", data: { seq: step.seq } })}>Jump</button>
+      </div>
+      <nav class="tabs">
+        ${TABS.map(
+          (t) =>
+            html`<button class="tab ${ui.tab === t.id ? "active" : ""}" @click=${() => this._dbg({ id: "debugger/tabSet", data: { tab: t.id } })}>${t.label}</button>`,
+        )}
+      </nav>
+      <div class="tab-body">${this._renderTab(ui, h, index, step)}</div>
+    `;
+  }
+
+  private _renderTab(
+    ui: ViewState,
+    h: DebuggerState<unknown, Action>,
+    index: number,
+    step: AnyStep,
+  ) {
+    const toggled = new Set(ui.toggled);
+    switch (ui.tab) {
+      case "action":
+        return step.kind === "action"
+          ? this._renderTree(step.action, toggled, 2)
+          : html`<div class="note">State set wholesale — <b>${step.label}</b>${step.count ? html`, standing for ${step.count} actions reduced while recording was paused` : nothing}.</div>
+              ${this._renderTree(step.state, toggled, 1)}`;
+      case "state":
+        return html`
+          <div class="tab-tools">
+            <span class="dim">State after #${step.seq}</span>
+          </div>
+          ${this._renderTree(stateAtIndex(h, index), toggled, 1)}
+        `;
+      case "diff":
+        return this._renderDiff(diffAt(h, index));
+      case "trace":
+        return html`${this._renderTrace(traceTree(h, step.seq))}
+          ${this._renderHandlers(handlersOf(h, step.seq), h)}`;
+    }
+  }
+
+  private _renderTree(value: unknown, toggled: ReadonlySet<string>, autoDepth: number) {
+    return renderJsonTree(value, toggled, autoDepth, (key) =>
+      this._dbg({ id: "debugger/nodeToggled", data: { key } }),
+    );
+  }
+
+  private _renderDiff(changes: readonly Change[]) {
+    if (changes.length === 0) return html`<div class="empty">No state change.</div>`;
+    return html`<div class="diff mono">
+      ${changes.map(
+        (c) => html`<div class="change ${c.kind}">
+          <span class="path">${formatPath(c.path)}</span>
+          ${c.kind !== "added" ? html`<span class="before">${previewValue(c.before, 80)}</span>` : nothing}
+          ${c.kind === "changed" ? html`<span class="dim">→</span>` : nothing}
+          ${c.kind !== "removed" ? html`<span class="after">${previewValue(c.after, 80)}</span>` : nothing}
+          <span class="kind">${c.kind}</span>
+        </div>`,
+      )}
+    </div>`;
+  }
+
+  private _renderTrace(rows: readonly TraceRow[]) {
+    if (rows.length <= 1)
+      return html`<div class="empty">No causal chain — nothing caused this step and it caused nothing.</div>`;
+    return html`<div class="trace mono">
+      ${rows.map(
+        (r) => html`<div
+          class="trace-row ${r.role}"
+          style="padding-left:${r.depth * 18 + 6}px"
+          @click=${() => this._dbg({ id: "debugger/selected", data: { seq: r.seq } })}
+        >
+          ${r.depth > 0 ? html`<span class="dim">└─</span>` : nothing}
+          <span class="seq">#${r.seq}</span>
+          <span class="label">${r.label}</span>
+          <span class="src ${r.source}">${r.source === "process" ? "saga" : r.source === "handle" ? "ui" : "set"}</span>
+        </div>`,
+      )}
+    </div>`;
+  }
+
+  /** Compact per-step marks: how the handlers this step triggered fared. */
+  private _renderRunMarks(runs: readonly HandlerRun[]) {
+    if (runs.length === 0) return nothing;
+    const counts = statusCounts(runs);
+    return html`<span class="marks" title=${runs.map((r) => `${runName(r)} — ${r.status}`).join("\n")}>
+      ${STATUS_ORDER.filter((st) => counts[st]).map(
+        (st) =>
+          html`<span class="mark ${st}">${STATUS_GLYPH[st]}${(counts[st] ?? 0) > 1 ? counts[st] : ""}</span>`,
+      )}
+    </span>`;
+  }
+
+  /** The process monitor: every handler run on a timeline, one lane per overlap. */
+  private _renderLanes(h: DebuggerState<unknown, Action>, selectedSeq: number | null) {
+    const runs = handlerRuns(h);
+    const win = timeWindow(h, runs);
+    if (!win || runs.length === 0) return nothing;
+    const bars = layoutRuns(runs, win.t0, win.t1);
+    const lanes = Math.max(...bars.map((b) => b.lane)) + 1;
+    const shown = Math.min(lanes, 6);
+    return html`<div class="lanes" title="Process timeline — each bar is a handler run">
+      <span class="lanes-label">processes</span>
+      <div class="lane-track" style="height:${shown * 7 + 2}px">
+        ${bars.filter((b) => b.lane < shown).map((b) => this._renderBar(b, win.t1, selectedSeq))}
+      </div>
+      <span class="lanes-legend">
+        ${STATUS_ORDER.map((st) => html`<span class="mark ${st}">${STATUS_GLYPH[st]} ${st}</span>`)}
+      </span>
+    </div>`;
+  }
+
+  private _renderBar(b: LaneBar, now: number, selectedSeq: number | null) {
+    const r = b.run;
+    const label = `${runName(r)} ← ${r.trigger.id}${r.triggerSeq !== undefined ? ` #${r.triggerSeq}` : ""} — ${r.status} (${formatDuration(runDuration(r, now))})${r.cause !== undefined ? `\n${runError(r)?.split("\n")[0]}` : ""}`;
+    return html`<span
+      class="bar ${r.status} ${r.triggerSeq === selectedSeq ? "sel" : ""}"
+      style="left:${b.left * 100}%;width:max(3px, ${b.width * 100}%);top:${b.lane * 7 + 1}px"
+      title=${label}
+      @click=${() => r.triggerSeq !== undefined && this._dbg({ id: "debugger/jumped", data: { seq: r.triggerSeq } })}
+    ></span>`;
+  }
+
+  private _renderHandlers(runs: readonly HandlerRun[], h: DebuggerState<unknown, Action>) {
+    if (runs.length === 0) return nothing;
+    const now = timeWindow(h, runs)?.t1 ?? Date.now();
+    return html`<div class="handlers">
+      <div class="dim section">Handlers this step triggered</div>
+      ${runs.map(
+        (r) => html`<div class="handler">
+          <span class="mark ${r.status}">${STATUS_GLYPH[r.status]}</span>
+          <span class="kind">${r.kind}</span>
+          ${r.label !== undefined ? html`<span class="label">${r.label}</span>` : nothing}
+          <span class="status ${r.status}">${r.status}</span>
+          <span class="grow"></span>
+          <span class="time">${r.status === "dropped" ? "—" : formatDuration(runDuration(r, now))}</span>
+        </div>
+        ${r.cause !== undefined ? html`<pre class="run-error">${runError(r)}</pre>` : nothing}`,
+      )}
+    </div>`;
+  }
+
+  static styles: CSSResultGroup = [
+    devtoolsTokens,
+    devtoolsControls,
+    jsonTreeStyles,
+    css`
+    :host { display: block; height: 100%; }
+    .seq, .time, code, .diff, .trace { font-family: var(--mono); }
+    .run-error { margin: 2px 0 6px 22px; padding: 4px 8px; color: var(--red); background: #f7768e14; border-left: 2px solid var(--red); font: 11px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    .dock { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
+    .toolbar, .slider {
+      display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--line);
+      background: var(--bg2);
+    }
+    .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
+    .rec.on { color: var(--red); }
+    .badge { font-size: 11px; padding: 1px 7px; border-radius: 9px; }
+    .badge.live { color: var(--green); background: #9ece6a1a; }
+    .badge.travel { color: var(--amber); background: #e0af681f; }
+
+    .slider { background: var(--bg); }
+    .slider .play.on { color: var(--amber); border-color: var(--amber); }
+    .track { position: relative; flex: 1; height: 26px; margin: 0 6px; }
+    .track input { position: absolute; inset: 0 0 auto 0; width: 100%; margin: 0; padding: 0; height: 16px; border: none; background: none; accent-color: var(--accent); }
+    .ticks { position: absolute; left: 7px; right: 7px; bottom: 0; height: 8px; }
+    .tick { position: absolute; width: 2px; height: 8px; margin-left: -1px; background: var(--accent); opacity: .7; border-radius: 1px; }
+    .tick.process { background: var(--purple); }
+    .tick.set { background: var(--amber); }
+    .tick.here { height: 10px; top: -2px; opacity: 1; background: var(--fg); }
+    .pos { font-family: ui-monospace, Menlo, monospace; color: var(--dim); min-width: 64px; text-align: right; }
+
+    .error { background: #f7768e22; color: var(--red); padding: 4px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
+    .body { flex: 1; display: grid; min-height: 0; }
+    .log { position: relative; display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
+    .split { position: absolute; top: 0; bottom: 0; right: -4px; width: 7px; cursor: col-resize; z-index: 2; touch-action: none; }
+    .split:hover, :host([resizing]) .split { background: linear-gradient(to right, transparent 2px, var(--accent) 2px, var(--accent) 5px, transparent 5px); }
+    :host([resizing]) { cursor: col-resize; user-select: none; }
+    .filters { padding: 6px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+    .filters input { width: 100%; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .chip { font-size: 11px; padding: 0 6px; border-radius: 9px; }
+    .chip.off { opacity: .45; text-decoration: line-through; }
+    .chip.group { border-style: dashed; }
+    .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+    .row {
+      display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-left: 3px solid transparent;
+      border-bottom: 1px solid #ffffff08; cursor: pointer; white-space: nowrap;
+    }
+    .row:hover { background: var(--bg2); }
+    .row.selected { background: #7aa2f726; border-left-color: var(--accent); }
+    .row.ancestor { background: #e0af6814; border-left-color: var(--amber); }
+    .row.effect { background: #bb9af714; border-left-color: var(--purple); }
+    .row.cursor .seq { color: var(--amber); }
+    .row.cursor::after { content: "◀ viewing"; color: var(--amber); font-size: 10px; }
+    .row.set .label { color: var(--amber); font-style: italic; }
+    .seq { color: var(--dim); min-width: 30px; }
+    .label { overflow: hidden; text-overflow: ellipsis; }
+    .src { font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid; }
+    .src.handle { color: var(--cyan); border-color: #7dcfff55; }
+    .src.process { color: var(--purple); border-color: #bb9af755; }
+    .src.set { color: var(--amber); border-color: #e0af6855; }
+    .cause { color: var(--amber); font-size: 11px; cursor: pointer; }
+    .cause:hover { text-decoration: underline; }
+    .time { color: var(--dim); font-size: 11px; min-width: 52px; text-align: right; }
+    .row-actions { display: none; gap: 4px; }
+    .row-actions button { font-size: 10px; padding: 0 5px; }
+    .row:hover .row-actions, .row.selected .row-actions { display: flex; }
+    .dispatch { display: flex; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line); }
+    .dispatch input { flex: 1; }
+
+    .inspector { display: flex; flex-direction: column; min-height: 0; }
+    .insp-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+    .insp-head .label { font-weight: 600; }
+    .tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+    .tab { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 5px 10px; color: var(--dim); }
+    .tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+    .tab-body { flex: 1; overflow: auto; padding: 8px 10px; }
+    .tab-tools { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .note { color: var(--dim); margin-bottom: 6px; }
+    .empty { color: var(--dim); padding: 12px; }
+
+    .change { display: flex; align-items: baseline; gap: 8px; padding: 2px 6px; border-left: 3px solid; margin-bottom: 2px; white-space: nowrap; }
+    .change.added { border-color: var(--green); background: #9ece6a10; }
+    .change.removed { border-color: var(--red); background: #f7768e10; }
+    .change.changed { border-color: var(--amber); background: #e0af6810; }
+    .path { color: var(--cyan); }
+    .before { color: var(--red); text-decoration: line-through; opacity: .85; }
+    .after { color: var(--green); }
+    .change .kind { margin-left: auto; color: var(--dim); font-size: 10px; text-transform: uppercase; }
+
+    .trace-row { display: flex; align-items: center; gap: 6px; padding: 2px 6px; cursor: pointer; border-left: 3px solid transparent; }
+    .trace-row:hover { background: var(--bg2); }
+    .trace-row.selected { background: #7aa2f726; border-left-color: var(--accent); }
+    .trace-row.ancestor { border-left-color: var(--amber); }
+    .trace-row.effect { border-left-color: var(--purple); }
+    .marks { display: inline-flex; gap: 3px; font-size: 11px; }
+    .mark.running, .bar.running, .status.running { color: var(--accent); }
+    .mark.completed, .status.completed { color: var(--green); }
+    .mark.failed, .status.failed { color: var(--red); }
+    .mark.interrupted, .status.interrupted { color: var(--amber); }
+    .mark.dropped, .status.dropped { color: var(--dim); }
+    .lanes { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
+    .lanes-label { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; min-width: 66px; }
+    .lane-track { position: relative; flex: 1; margin: 0 6px; }
+    .lanes-legend { display: flex; gap: 8px; font-size: 10px; }
+    .bar { position: absolute; height: 5px; border-radius: 3px; cursor: pointer; opacity: .85; }
+    .bar.running { background: var(--accent); animation: pulse 1s infinite alternate; }
+    .bar.completed { background: var(--green); }
+    .bar.failed { background: var(--red); }
+    .bar.interrupted { background: repeating-linear-gradient(45deg, var(--amber) 0 3px, #e0af6855 3px 6px); }
+    .bar.dropped { background: var(--dim); }
+    .bar.sel { outline: 1px solid var(--fg); opacity: 1; }
+    @keyframes pulse { from { opacity: .5; } to { opacity: 1; } }
+    .handlers { margin-top: 12px; }
+    .section { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+    .handler { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-bottom: 1px solid #ffffff08; }
+    .handler .kind { font-family: ui-monospace, Menlo, monospace; }
+    .handler .label { font-family: ui-monospace, Menlo, monospace; color: var(--dim); }
+  `,
+  ];
+}
+
+if (!customElements.get("katha-debugger")) customElements.define("katha-debugger", KathaDebugger);

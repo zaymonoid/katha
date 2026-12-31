@@ -14,6 +14,8 @@ Object.assign(globalThis, {
 
 import { assert, assertEquals } from "@std/assert";
 import { Effect } from "effect";
+import type { DebuggerAction, DebuggerState, HandlerRun } from "../src/debugger.ts";
+import { makeDebugger, makeDebuggerReducer, makeDebuggerState } from "../src/debugger.ts";
 import {
   ancestorsOf,
   chainOf,
@@ -47,23 +49,21 @@ import {
   type ViewAction,
   type ViewState,
 } from "../src/devtools/view.ts";
-import type { DevtoolsAction, DevtoolsState, HandlerRun } from "../src/devtools.ts";
-import { makeDevtools, makeDevtoolsReducer, makeDevtoolsState } from "../src/devtools.ts";
 import { makeStore } from "../src/makeStore.ts";
 import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
 
 const sanitize = { sanitizeResources: false, sanitizeOps: false };
 
-type H = DevtoolsState<State, TestAction>;
-type DA = DevtoolsAction<State, TestAction>;
+type H = DebuggerState<State, TestAction>;
+type DA = DebuggerAction<State, TestAction>;
 
-const step = makeDevtoolsReducer<State, TestAction>(reduce);
+const step = makeDebuggerReducer<State, TestAction>(reduce);
 const run = (h: H, ...actions: DA[]): H => actions.reduce((acc, a) => step(acc, a) ?? acc, h);
 
 /** Record `action`, optionally put by `trigger`'s handler, at time `at`. */
 const rec = (h: H, action: TestAction, at: number, trigger?: TestAction): H =>
   run(h, {
-    id: "devtools/recorded",
+    id: "debugger/recorded",
     data: {
       action,
       state: reduce(h.states.at(-1) ?? h.base, action),
@@ -82,7 +82,7 @@ const makeHistory = (): H => {
   const a3: TestAction = { id: "inc" };
   const a4: TestAction = { id: "reset" };
   const a5: TestAction = { id: "dec" };
-  let h = makeDevtoolsState<State, TestAction>({ count: 0 });
+  let h = makeDebuggerState<State, TestAction>({ count: 0 });
   h = rec(h, a1, 1000);
   h = rec(h, a2, 1010, a1);
   h = rec(h, a3, 1012, a1);
@@ -225,28 +225,28 @@ Deno.test("reduceView", () => {
     as.reduce((acc, a) => reduceView(acc, a) ?? acc, s);
   const s = go(
     makeViewState(),
-    { id: "devtools/selected", data: { seq: 3 } },
-    { id: "devtools/nodeToggled", data: { key: "a" } },
-    { id: "devtools/labelToggled", data: { label: "inc" } },
-    { id: "devtools/labelToggled", data: { label: "dec" } },
-    { id: "devtools/labelToggled", data: { label: "inc" } },
+    { id: "debugger/selected", data: { seq: 3 } },
+    { id: "debugger/nodeToggled", data: { key: "a" } },
+    { id: "debugger/labelToggled", data: { label: "inc" } },
+    { id: "debugger/labelToggled", data: { label: "dec" } },
+    { id: "debugger/labelToggled", data: { label: "inc" } },
   );
   assertEquals([s.selected, s.toggled, s.hidden], [3, ["a"], ["dec"]]);
   // A tab switch resets tree toggles.
-  const t = go(s, { id: "devtools/tabSet", data: { tab: "state" } });
+  const t = go(s, { id: "debugger/tabSet", data: { tab: "state" } });
   assertEquals([t.tab, t.toggled], ["state", []]);
 });
 
 Deno.test("reduceView: picking a row in the log keeps the log's scroll, anything else reveals", () => {
   const s = makeViewState();
   assertEquals(s.reveal, true);
-  const picked = reduceView(s, { id: "devtools/selected", data: { seq: 2, fromLog: true } });
+  const picked = reduceView(s, { id: "debugger/selected", data: { seq: 2, fromLog: true } });
   assertEquals([picked?.selected, picked?.reveal], [2, false]);
   // Same step, picked elsewhere (a cause link, the trace): now reveal it.
-  const elsewhere = reduceView(picked as ViewState, { id: "devtools/selected", data: { seq: 2 } });
+  const elsewhere = reduceView(picked as ViewState, { id: "debugger/selected", data: { seq: 2 } });
   assertEquals([elsewhere?.selected, elsewhere?.reveal], [2, true]);
   // Moving the cursor (selection back to following) reveals.
-  const travel = reduceView(picked as ViewState, { id: "devtools/selected", data: { seq: null } });
+  const travel = reduceView(picked as ViewState, { id: "debugger/selected", data: { seq: null } });
   assertEquals([travel?.selected, travel?.reveal], [null, true]);
 });
 
@@ -279,20 +279,19 @@ Deno.test("the log/inspector split: clamping, columns, stored width", () => {
     assertEquals(parseLogWidth(raw), null);
   // Setting the same width is a no-op.
   const s = { ...makeViewState(), logWidth: 480 };
-  assertEquals(reduceView(s, { id: "devtools/logWidthSet", data: { width: 480 } }), undefined);
+  assertEquals(reduceView(s, { id: "debugger/logWidthSet", data: { width: 480 } }), undefined);
   assertEquals(
-    reduceView(s, { id: "devtools/logWidthSet", data: { width: null } })?.logWidth,
+    reduceView(s, { id: "debugger/logWidthSet", data: { width: null } })?.logWidth,
     null,
   );
 });
 
 Deno.test({
-  name: "<katha-debugger> renders the log and inspector",
+  name: "<katha-debugger> loads as a devtool, renders the log and inspector, and dispatches",
   ...sanitize,
   fn: () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() => import("../src/debugger.ts"));
-      const devtools = makeDevtools();
+      const devtools = makeDebugger();
       const app = yield* makeStore(
         devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
       );
@@ -300,12 +299,12 @@ Deno.test({
       app.handle.put({ id: "dec" });
       yield* settle(() => devtools.handle.getState().steps.length === 2);
 
-      const el = document.createElement(
-        "katha-debugger",
-      ) as import("../src/debugger.ts").KathaDebugger;
+      const el = (yield* Effect.promise(async () =>
+        devtools.load(),
+      )) as import("../src/devtools/debugger-element.ts").KathaDebugger;
+      assertEquals(el.tagName, "KATHA-DEBUGGER");
+      assertEquals(el.handle, devtools.handle);
       el.active = true;
-      el.devtools = devtools.handle;
-      el.store = app.handle;
       document.body.appendChild(el);
       yield* Effect.promise(() => el.updateComplete);
       yield* settle(() => (el.shadowRoot?.querySelectorAll(".row").length ?? 0) === 2);
@@ -316,15 +315,24 @@ Deno.test({
       assertEquals(root.querySelector(".insp-head .label")?.textContent, "dec");
       assert(root.querySelector(".badge.live"));
 
+      // The dispatch box puts into the app's store, which the debugger found
+      // through its instrument.
+      const text = '{ "id": "inc" }';
+      devtools.handle.dispatch({ id: "debugger/dispatchTextSet", data: { text } });
+      yield* settle(() => devtools.handle.getState().view.dispatchText === text);
+      root.querySelector<HTMLButtonElement>("form.dispatch button")?.click();
+      yield* settle(() => app.handle.getState().count === 1);
+      assertEquals(devtools.handle.getState().steps.map(stepLabel).at(-1), "inc");
+
       // The tab stops the debugger's playback when it goes off screen…
       const playing = () => devtools.handle.getState().playing;
-      devtools.handle.put({ id: "devtools/playStarted" });
+      devtools.handle.put({ id: "debugger/playStarted" });
       yield* settle(playing);
       el.active = false;
       yield* settle(() => !playing());
       // …and when it is unmounted.
       el.active = true;
-      devtools.handle.put({ id: "devtools/playStarted" });
+      devtools.handle.put({ id: "debugger/playStarted" });
       yield* settle(playing);
       el.remove();
       yield* settle(() => !playing());
@@ -336,23 +344,23 @@ Deno.test({
   ...sanitize,
   fn: () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() => import("../src/debugger.ts"));
-      const devtoolsForDevtools = makeDevtools();
-      const appDevtools = makeDevtools({ instrumentSelf: devtoolsForDevtools.instrument });
+      yield* Effect.promise(() => import("../src/devtools/debugger-element.ts"));
+      const debuggerForDebugger = makeDebugger();
+      const appDebugger = makeDebugger({ instrumentSelf: debuggerForDebugger.instrument });
       const app = yield* makeStore(
-        appDevtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
+        appDebugger.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
       );
       app.handle.dispatch({ id: "inc" });
-      yield* settle(() => appDevtools.handle.getState().steps.length === 1);
+      yield* settle(() => appDebugger.handle.getState().steps.length === 1);
       const el = document.createElement(
         "katha-debugger",
-      ) as import("../src/debugger.ts").KathaDebugger;
+      ) as import("../src/devtools/debugger-element.ts").KathaDebugger;
       el.active = true;
-      el.devtools = appDevtools.handle;
+      el.handle = appDebugger.handle;
       document.body.appendChild(el);
 
       const root = el.shadowRoot as ShadowRoot;
-      const history = () => devtoolsForDevtools.handle.getState().steps;
+      const history = () => debuggerForDebugger.handle.getState().steps;
       const tab = () => root.querySelector(".tab.active")?.textContent;
       const pick = (label: string) =>
         [...root.querySelectorAll<HTMLElement>(".tab")]
@@ -367,7 +375,7 @@ Deno.test({
       yield* settle(() => tab() === "Diff" && history().length === 4);
 
       const back = () =>
-        devtoolsForDevtools.handle.dispatch({ id: "devtools/stepped", data: { by: -1 } });
+        debuggerForDebugger.handle.dispatch({ id: "debugger/stepped", data: { by: -1 } });
       back();
       yield* settle(() => tab() === "State" && root.querySelectorAll(".row").length === 2);
       back();
@@ -416,5 +424,5 @@ Deno.test("handler runs: counts, durations and timeline lanes", () => {
   ]);
   const h = makeHistory();
   assertEquals(timeWindow(h, runs), { t0: 0, t1: 3000 });
-  assertEquals(timeWindow(makeDevtoolsState<State, TestAction>({ count: 0 }), []), undefined);
+  assertEquals(timeWindow(makeDebuggerState<State, TestAction>({ count: 0 }), []), undefined);
 });

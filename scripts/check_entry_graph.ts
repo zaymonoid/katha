@@ -1,7 +1,7 @@
 /**
  * Guards the line between core and tooling: an app that imports only the core
- * entries (`.`, `/query`, `/lit`, `/react`) must never reach the devtools model,
- * the debugger, the devtools shell or the query inspector, nor a UI library it didn't ask for.
+ * entries (`.`, `/query`, `/lit`, `/react`) must never reach the debugger, the
+ * devtools shell or the query inspector, nor a UI library it didn't ask for.
  *
  * Walks each core entry's module graph with `deno info --json` (static
  * imports, type-only ones included, so it is stricter than a bundler) and
@@ -18,7 +18,6 @@ interface EntryRule {
 
 const TOOLING: readonly RegExp[] = [
   /\/src\/devtools\//,
-  /\/src\/devtools\.ts$/,
   /\/src\/debugger\.ts$/,
   /\/src\/devtools-shell\.ts$/,
   /\/src\/query-inspector\.ts$/,

@@ -877,16 +877,31 @@ The whole lifecycle is visible in the action history, and none of the `katha/` i
 
 ### Query inspector
 
+A devtool for the query cache: see [Devtools](#devtools).
+
+## Devtools
+
+The devtools shell (`@zaymonoid/katha/devtools-shell`) hosts katha's devtools, each a tab: a trigger button and a docked, resizable set of tabs. Alt+Shift+D toggles it; open state, tab, height and edge persist in `localStorage`.
+
 ```ts
-const { mountQueryInspector } = await import("@zaymonoid/katha/query-inspector");
-mountQueryInspector({ store });
+import { makeDebugger } from "@zaymonoid/katha/debugger";
+import { mountDevtool } from "@zaymonoid/katha/devtools-shell";
+import { makeQueryInspector } from "@zaymonoid/katha/query-inspector";
+
+const appDebugger = makeDebugger();
+const store = yield* makeStore(appDebugger.instrument({ initialState, reduce, process }));
+// or build the store's layer under appDebugger.layer
+
+mountDevtool(appDebugger);
+mountDevtool(makeQueryInspector({ store: store.handle }));
 ```
 
-Mounts a "Query inspector" tab in katha's devtools shell (`@zaymonoid/katha/devtools-shell`): a trigger button and a docked, resizable set of tabs that every katha devtool mounts into, so the query inspector and the debugger (`mountDebugger` from `@zaymonoid/katha/debugger`) share it. Whichever mounts first creates the shell; with one tool there is one tab. Alt+Shift+D toggles it; open state, tab, height and edge persist in `localStorage`. To set defaults, place the shell yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
+- **The debugger** debugs a whole katha instance: its store, processes and actions. Time travel, state diffs, causality, handler runs, session export and import, and a dispatch box into the store. Instrumenting needs no UI library: the debugger's view loads the first time its tab opens.
+- **The query inspector** lists cached queries, their status and timestamps, and invalidates them.
 
-The tab shows all cached queries, their status, timestamps, and manual invalidation controls. It is a Lit web component with its own styles (shadow DOM), so `<katha-query-inspector .store=${store}>` also works on its own anywhere on a page: it fills its container.
+![The debugger and the query inspector in the devtools shell](docs/devtools-shell-both.png)
 
-![The query inspector in the devtools shell](docs/devtools-shell-query-only.png)
+Any devtool mounts the same way: `mountDevtool({ id, title, order, load })`, where `load` returns the tab's element (or a promise of it, to import its view lazily). Whichever devtool mounts first creates the shell. To set defaults, place the shell yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
 
 ---
 

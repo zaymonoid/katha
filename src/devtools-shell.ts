@@ -1,11 +1,14 @@
 /**
  * The devtools shell: a trigger button and a docked, resizable set of tabs,
- * one per devtool. Each devtool mounts its own element as a tab:
+ * one per devtool. katha's own (the debugger, the query inspector) and yours
+ * mount the same way:
  *
  * ```ts
- * import { mountDevtoolsTab } from "@zaymonoid/katha/devtools-shell";
+ * import { mountDevtool } from "@zaymonoid/katha/devtools-shell";
  *
- * const unmount = mountDevtoolsTab({ id: "mine", title: "Mine", element: myElement });
+ * mountDevtool(appDebugger);
+ * mountDevtool(makeQueryInspector({ store }));
+ * const unmount = mountDevtool({ id: "mine", title: "Mine", load: () => myElement });
  * ```
  *
  * The first mount creates the shell (`<katha-devtools-shell data-katha-devtools-shell>`
@@ -13,9 +16,10 @@
  * it by that data attribute. An app may place the element itself to set
  * defaults: `<katha-devtools-shell data-katha-devtools-shell open position="top" button-position="bottom-left">`.
  *
- * A tab's element is moved into the shell and kept there while mounted, so
- * its state survives switching tabs and closing the shell. The shell sets the
- * `active` attribute on it while it is the tab on screen.
+ * A devtool's element is made the first time its tab opens (`load`, which may
+ * import its view), then kept in the shell while mounted, so its state
+ * survives switching tabs and closing the shell. The shell sets the `active`
+ * attribute on it while it is the tab on screen.
  *
  * Which tab is on screen is the shell's katha store ({@linkcode ShellState});
  * open state, the tab last chosen, height and edge persist in `localStorage`.
@@ -34,6 +38,7 @@ import {
   type PropertyDeclarations,
   type TemplateResult,
 } from "lit";
+import type { Devtool } from "./devtools/devtool.ts";
 import { devtoolsTokens } from "./devtools/theme.ts";
 import { makeStore, StoreInstrument } from "./makeStore.ts";
 import { PACKAGE_NAME } from "./package.ts";
@@ -44,16 +49,7 @@ import type { StoreHandle } from "./types.ts";
 // Pure helpers
 // ---------------------------------------------------------------------------
 
-/** A devtool's tab. */
-export interface DevtoolsTab {
-  /** Stable id: the persisted active tab refers to it. */
-  readonly id: string;
-  readonly title: string;
-  /** The tab's content. It fills the shell's body. */
-  readonly element: HTMLElement;
-  /** Tabs are ordered by `order`, then `id` — never by load order. Default 0. */
-  readonly order?: number;
-}
+export type { Devtool } from "./devtools/devtool.ts";
 
 /** The shell's store: which mounted tab is on screen. */
 export interface ShellState {
@@ -110,14 +106,14 @@ const oneOf = <T extends string>(allowed: readonly T[], value: unknown, fallback
   allowed.includes(value as T) ? (value as T) : fallback;
 
 /** Tabs in display order: by `order`, then `id`. */
-export const orderTabs = (tabs: readonly DevtoolsTab[]): DevtoolsTab[] =>
+export const orderTabs = (tabs: readonly Devtool[]): Devtool[] =>
   [...tabs].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
 
 /** The tab on screen: the preferred one if mounted, else the first. */
 export const activeTab = (
-  tabs: readonly DevtoolsTab[],
+  tabs: readonly Devtool[],
   preferred: string | null,
-): DevtoolsTab | undefined => tabs.find((t) => t.id === preferred) ?? orderTabs(tabs)[0];
+): Devtool | undefined => tabs.find((t) => t.id === preferred) ?? orderTabs(tabs)[0];
 
 /** `height` kept between `MIN_HEIGHT` and the viewport less a margin. */
 export const clampHeight = (height: number, viewport: number): number =>
@@ -184,16 +180,23 @@ export const ensureDevtoolsShell = (): KathaDevtoolsShell => {
   return shell;
 };
 
-/** Mount `tab` in the page's devtools shell, creating the shell if needed. Returns the unmount. */
-export const mountDevtoolsTab = (tab: DevtoolsTab): (() => void) =>
-  ensureDevtoolsShell().mount(tab);
+/** Mount `tool` as a tab of the page's devtools shell, creating the shell if needed. Returns the unmount. */
+export const mountDevtool = (tool: Devtool): (() => void) => ensureDevtoolsShell().mount(tool);
+
+/** A mounted devtool, and its element once loaded. */
+interface MountedTab {
+  readonly tool: Devtool;
+  loading: boolean;
+  element?: HTMLElement;
+  failed?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
 /**
- * `<katha-devtools-shell>`: the shared shell. Prefer {@linkcode mountDevtoolsTab};
+ * `<katha-devtools-shell>`: the shared shell. Prefer {@linkcode mountDevtool};
  * the attributes `open`, `position` and `button-position` are defaults that
  * persisted prefs override. `storage-key` sets where those prefs persist, so a
  * second shell keeps its own.
@@ -222,7 +225,7 @@ export class KathaDevtoolsShell extends LitElement {
   private _store: StoreHandle<ShellState, ShellAction> | undefined;
   private _storeFiber: Fiber.Fiber<unknown> | undefined;
 
-  declare private _tabs: readonly DevtoolsTab[];
+  declare private _tabs: readonly MountedTab[];
   declare private _prefs: ShellPrefs;
 
   constructor() {
@@ -272,25 +275,48 @@ export class KathaDevtoolsShell extends LitElement {
     });
   }
 
-  private get _active(): DevtoolsTab | undefined {
-    return activeTab(this._tabs, this._store?.getState().tab ?? null);
+  private get _active(): MountedTab | undefined {
+    const tool = activeTab(
+      this._tabs.map((t) => t.tool),
+      this._store?.getState().tab ?? null,
+    );
+    return this._tabs.find((t) => t.tool === tool);
   }
 
-  /** Mount `tab`; mounting an id again replaces that tab. Returns the unmount. */
-  mount(tab: DevtoolsTab): () => void {
-    this._tabs.find((t) => t.id === tab.id)?.element.remove();
-    this._tabs = [...this._tabs.filter((t) => t.id !== tab.id), tab];
-    this.append(tab.element);
+  /** Mount `tool`; mounting an id again replaces that tab. Returns the unmount. */
+  mount(tool: Devtool): () => void {
+    const replaced = this._tabs.find((t) => t.tool.id === tool.id);
+    replaced?.element?.remove();
+    const tab: MountedTab = { tool, loading: false };
+    this._tabs = [...this._tabs.filter((t) => t !== replaced), tab];
     return () => {
       if (!this._tabs.includes(tab)) return;
       this._tabs = this._tabs.filter((t) => t !== tab);
-      tab.element.remove();
+      tab.element?.remove();
     };
+  }
+
+  /** Make `tab`'s element, once: `load` may import the tool's view. */
+  private _load(tab: MountedTab) {
+    tab.loading = true;
+    Promise.resolve()
+      .then(() => tab.tool.load())
+      .then(
+        (element) => {
+          tab.element = element;
+          if (this._tabs.includes(tab)) this.append(element);
+        },
+        (error: unknown) => {
+          console.error(`katha devtools: couldn't load ${tab.tool.title}`, error);
+          tab.failed = error instanceof Error ? error.message : String(error);
+        },
+      )
+      .finally(() => this.requestUpdate());
   }
 
   /** Ids of the mounted tabs, in display order. */
   get tabIds(): string[] {
-    return orderTabs(this._tabs).map((t) => t.id);
+    return orderTabs(this._tabs.map((t) => t.tool)).map((t) => t.id);
   }
 
   get open(): boolean {
@@ -337,10 +363,15 @@ export class KathaDevtoolsShell extends LitElement {
     window.addEventListener("pointerup", up);
   };
 
-  /** Slot the active tab and flag it; the rest stay in the light DOM, unrendered. */
+  /**
+   * Load the active tab the first time it is on screen; slot and flag it. The
+   * rest stay in the light DOM, unrendered.
+   */
   protected willUpdate(): void {
     const active = this._active;
+    if (active && this._prefs.open && !active.loading) this._load(active);
     for (const t of this._tabs) {
+      if (!t.element) continue;
       const on = t === active;
       if (on) t.element.setAttribute("slot", "active");
       else t.element.removeAttribute("slot");
@@ -368,7 +399,7 @@ export class KathaDevtoolsShell extends LitElement {
   }
 
   private _renderDock(position: DockPosition) {
-    const tabs = orderTabs(this._tabs);
+    const tabs = orderTabs(this._tabs.map((t) => t.tool));
     const active = this._active;
     const height = clampHeight(this._prefs.height, viewportHeight());
     const other = position === "bottom" ? "top" : "bottom";
@@ -381,8 +412,8 @@ export class KathaDevtoolsShell extends LitElement {
           ${tabs.map(
             (t) => html`<button
               role="tab"
-              class="tab ${t === active ? "active" : ""}"
-              aria-selected=${t === active}
+              class="tab ${t === active?.tool ? "active" : ""}"
+              aria-selected=${t === active?.tool}
               @click=${() => this.select(t.id)}
             >${t.title}</button>`,
           )}
@@ -395,7 +426,11 @@ export class KathaDevtoolsShell extends LitElement {
           this.open = false;
         }}>×</button>
       </header>
-      <div class="content"><slot name="active"></slot></div>
+      <div class="content"><slot name="active"><div class="placeholder">${
+        active?.failed === undefined
+          ? "Loading…"
+          : `Couldn't load ${active.tool.title}: ${active.failed}`
+      }</div></slot></div>
     </section>`;
   }
 
@@ -442,6 +477,7 @@ export class KathaDevtoolsShell extends LitElement {
     .close { font-size: 18px; }
     .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     ::slotted(*) { flex: 1; min-height: 0; }
+    .placeholder { color: var(--dim); padding: 12px; }
   `,
   ];
 }

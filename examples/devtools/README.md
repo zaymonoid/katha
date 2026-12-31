@@ -1,9 +1,9 @@
 # katha devtools demo
 
 The shared demo app ([`../demo-app`](../demo-app)): a todo list, a fruit search
-and a favourites list, its store instrumented by `makeDevtools()`, with two devtools sharing one shell
-(`@zaymonoid/katha/devtools-shell`): the debugger (`mountDebugger`)
-and the query cache (`mountQueryInspector`), each a tab. One trigger
+and a favourites list, its store instrumented by `makeDebugger()`, with two devtools sharing one shell
+(`@zaymonoid/katha/devtools-shell`), each mounted with `mountDevtool`: the
+debugger (`makeDebugger()`) and the query inspector (`makeQueryInspector({ store })`). One trigger
 (bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
 to dock it at the top or bottom. Open `?tools=query` or `?tools=debugger` to load
 only one: the shell then has a single tab.
@@ -46,7 +46,7 @@ cache.
 This folder is a [Deno workspace](https://docs.deno.com/runtime/fundamentals/workspaces/)
 member of the repo root (`"workspace"` in `../../deno.json`). It imports katha
 exactly as an app would — `@zaymonoid/katha`, `@zaymonoid/katha/query`,
-`@zaymonoid/katha/devtools`, … — and the workspace resolves those names
+`@zaymonoid/katha/debugger`, … — and the workspace resolves those names
 through the root's `exports` to the local `src/`, so edits show up on the next
 build without publishing. A path the package doesn't export fails here as it
 would for a user. Its own `deno.json` holds its tasks and dependencies; being a

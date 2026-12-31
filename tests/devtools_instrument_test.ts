@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { Context, Effect, Layer, ManagedRuntime, PubSub, Stream, SubscriptionRef } from "effect";
 import { takeEvery } from "../src/combinators.ts";
-import { makeDevtools, visibleState, withTrigger } from "../src/devtools.ts";
+import { makeDebugger, visibleState, withTrigger } from "../src/debugger.ts";
 import { makeStore } from "../src/makeStore.ts";
 import { createStoreRef } from "../src/ref.ts";
 import type { Store, StoreContext } from "../src/types.ts";
@@ -17,7 +17,7 @@ import {
 
 const setup = <R>(process: Parameters<typeof makeStore<State, TestAction, R>>[0]["process"]) =>
   Effect.gen(function* () {
-    const devtools = makeDevtools({ now: () => 0 });
+    const devtools = makeDebugger({ now: () => 0 });
     const store = yield* makeStore(
       devtools.instrument({ initialState: { count: 0 }, reduce, process }),
     );
@@ -36,7 +36,7 @@ Deno.test("records handle puts and travels the store's state", () =>
       ["handle", "handle", "handle"],
     );
 
-    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    dbg.put({ id: "debugger/jumped", data: { seq: 1 } });
     yield* settle(() => app.getState().count === 1);
 
     // Held at the cursor: a new action is recorded but not shown.
@@ -44,7 +44,7 @@ Deno.test("records handle puts and travels the store's state", () =>
     yield* settle(() => dbg.getState().steps.length === 4);
     assertEquals(app.getState(), { count: 1 });
 
-    dbg.put({ id: "devtools/live" });
+    dbg.put({ id: "debugger/live" });
     yield* settle(() => app.getState().count === 4);
     assertEquals(visibleState(dbg.getState()), { count: 4 });
   }).pipe(Effect.scoped, Effect.runPromise));
@@ -113,7 +113,7 @@ Deno.test("processes are held while travelling and catch up on going live", () =
     app.put({ id: "inc" });
     yield* settle(() => seen.length === 2);
 
-    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    dbg.put({ id: "debugger/jumped", data: { seq: 1 } });
     yield* settle(() => app.getState().count === 1);
     app.put({ id: "inc" });
     yield* settle(() => dbg.getState().steps.length === 3);
@@ -125,7 +125,7 @@ Deno.test("processes are held while travelling and catch up on going live", () =
     ]);
     assertEquals(stateChanges, [0, 1, 2]);
 
-    dbg.put({ id: "devtools/live" });
+    dbg.put({ id: "debugger/live" });
     yield* settle(() => seen.length === 3);
     // Released with the state its fold produced, not the held one.
     assertEquals(seen[2], ["inc", 3]);
@@ -159,7 +159,7 @@ Deno.test("while travelling, processes read the live state and their own puts, n
     app.put({ id: "inc" });
     yield* settle(() => dbg.getState().steps.length === 3);
 
-    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    dbg.put({ id: "debugger/jumped", data: { seq: 1 } });
     yield* settle(() => app.getState().count === 1);
     assertEquals((yield* pctx.select()).count, 3);
 
@@ -170,7 +170,7 @@ Deno.test("while travelling, processes read the live state and their own puts, n
     assertEquals((yield* pctx.select()).count, 2);
     assertEquals(app.getState().count, 1);
 
-    dbg.put({ id: "devtools/live" });
+    dbg.put({ id: "debugger/live" });
     yield* settle(() => app.getState().count === 3);
     assertEquals((yield* pctx.select()).count, 3);
   }).pipe(Effect.scoped, Effect.runPromise));
@@ -181,10 +181,10 @@ Deno.test("committing at the cursor ends the hold", () =>
     app.put({ id: "inc" });
     app.put({ id: "inc" });
     yield* settle(() => dbg.getState().steps.length === 2);
-    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    dbg.put({ id: "debugger/jumped", data: { seq: 1 } });
     yield* settle(() => app.getState().count === 1);
     // The store already shows the committed state; only the hold changes.
-    dbg.put({ id: "devtools/committed" });
+    dbg.put({ id: "debugger/committed" });
     yield* settle(() => dbg.getState().steps.length === 0);
     app.put({ id: "inc" });
     yield* settle(() => app.getState().count === 2);
@@ -211,11 +211,11 @@ Deno.test("one action object put while held and again live is held only once", (
     app.put(inc);
     app.put(inc);
     yield* settle(() => seen.length === 2);
-    dbg.put({ id: "devtools/jumped", data: { seq: 1 } });
+    dbg.put({ id: "debugger/jumped", data: { seq: 1 } });
     yield* settle(() => app.getState().count === 1);
     app.put(inc);
     yield* settle(() => dbg.getState().steps.length === 3);
-    dbg.put({ id: "devtools/live" });
+    dbg.put({ id: "debugger/live" });
     yield* settle(() => seen.length === 3);
     app.put(inc);
     yield* settle(() => seen.length === 4);
@@ -244,7 +244,7 @@ for (const enabled of [true, false]) {
     const warn = console.warn;
     const warnings: unknown[] = [];
     console.warn = (...args) => warnings.push(args);
-    const devtools = enabled ? makeDevtools() : undefined;
+    const devtools = enabled ? makeDebugger() : undefined;
     const runtime = ManagedRuntime.make(
       devtools ? Layer.provide(CounterStoreLive, devtools.layer) : CounterStoreLive,
     );
@@ -276,8 +276,8 @@ Deno.test("playback steps the store from the first step to live, then stops", ()
     const seen: number[] = [];
     app.subscribe((s) => seen.push(s.count));
 
-    dbg.put({ id: "devtools/speedSet", data: { ms: 50 } });
-    dbg.put({ id: "devtools/playStarted" });
+    dbg.put({ id: "debugger/speedSet", data: { ms: 50 } });
+    dbg.put({ id: "debugger/playStarted" });
     yield* settle(() => dbg.getState().playing);
     yield* settle(() => !dbg.getState().playing);
     assertEquals(dbg.getState().cursor, null);
@@ -299,28 +299,28 @@ Deno.test("playback halts on stop and on a hand move; speed applies on the next 
       assertEquals(cursor(), at);
       assert(at !== null, "stopped before live");
     });
-    dbg.put({ id: "devtools/speedSet", data: { ms: 50 } });
+    dbg.put({ id: "debugger/speedSet", data: { ms: 50 } });
 
-    dbg.put({ id: "devtools/playStarted" });
+    dbg.put({ id: "debugger/playStarted" });
     yield* settle(() => cursor() === 2);
-    dbg.put({ id: "devtools/playStopped" });
+    dbg.put({ id: "debugger/playStopped" });
     yield* settle(() => !dbg.getState().playing);
     yield* holds;
 
     // Resuming continues from the cursor; stepping back by hand stops it.
-    dbg.put({ id: "devtools/playStarted" });
+    dbg.put({ id: "debugger/playStarted" });
     yield* settle(() => cursor() === 3);
-    dbg.put({ id: "devtools/stepped", data: { by: -1 } });
+    dbg.put({ id: "debugger/stepped", data: { by: -1 } });
     yield* settle(() => !dbg.getState().playing);
     assertEquals(cursor(), 2);
     yield* holds;
 
     // Slowed mid-playback: the tick already waiting keeps its speed, then it slows.
-    dbg.put({ id: "devtools/playStarted" });
+    dbg.put({ id: "debugger/playStarted" });
     yield* settle(() => cursor() === 3);
-    dbg.put({ id: "devtools/speedSet", data: { ms: 10_000 } });
+    dbg.put({ id: "debugger/speedSet", data: { ms: 10_000 } });
     yield* Effect.sleep(250);
     assertEquals(cursor(), 4);
     assert(dbg.getState().playing);
-    dbg.put({ id: "devtools/playStopped" });
+    dbg.put({ id: "debugger/playStopped" });
   }).pipe(Effect.scoped, Effect.runPromise));

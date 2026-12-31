@@ -79,7 +79,7 @@ export interface StoreConfig<S, A extends Action, R> {
    * back such claims, e.g. `restoreQueries` from `@zaymonoid/katha/query`.
    * Pure; return the same state when there is nothing to take back.
    *
-   * `makeStore` never calls it. Tooling does: the debugger (`makeDevtools`)
+   * `makeStore` never calls it. Tooling does: the debugger (`makeDebugger`)
    * applies it to the states it imports or commits.
    */
   readonly restore?: (state: S) => S;

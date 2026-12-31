@@ -19,7 +19,7 @@ Object.assign(globalThis, {
 
 import { assert, assertEquals, assertStrictEquals } from "@std/assert";
 import { Effect } from "effect";
-import { makeDevtools } from "../src/devtools.ts";
+import { makeDebugger } from "../src/debugger.ts";
 import { initialQueriesState, type QueriesAction, type QueriesState } from "../src/query.ts";
 import type { StoreHandle } from "../src/types.ts";
 import { settle } from "./test-helpers.ts";
@@ -31,14 +31,14 @@ const {
   DEFAULT_PREFS,
   ensureDevtoolsShell,
   isToggleKey,
-  mountDevtoolsTab,
+  mountDevtool,
   orderTabs,
   parsePrefs,
   SHELL_ATTRIBUTE,
 } = shellModule;
-type DevtoolsTab = import("../src/devtools-shell.ts").DevtoolsTab;
+type Devtool = import("../src/devtools-shell.ts").Devtool;
 type Shell = import("../src/devtools-shell.ts").KathaDevtoolsShell;
-type StoreTab = import("../src/debugger.ts").KathaDebugger;
+type DebuggerTab = import("../src/debugger.ts").KathaDebugger;
 type QueryTab = import("../src/query-inspector.ts").KathaQueryInspector;
 
 // Lit and happy-dom manage their own timers; disable Deno's leak detection.
@@ -46,12 +46,17 @@ const sanitize = { sanitizeResources: false, sanitizeOps: false };
 
 const STORAGE_KEY = "@zaymonoid/katha/devtools-shell";
 
-const tab = (id: string, order?: number): DevtoolsTab => ({
-  id,
-  title: id.toUpperCase(),
-  element: document.createElement("div"),
-  order,
-});
+/** A devtool whose `load` makes (and counts) one element, kept for assertions. */
+const tab = (id: string, order?: number) => {
+  const element = document.createElement("div");
+  const t = { id, title: id.toUpperCase(), order, element, loads: 0, load: () => element };
+  t.load = () => {
+    t.loads++;
+    return element;
+  };
+  return t;
+};
+type TestTab = ReturnType<typeof tab>;
 
 const removeShells = () => {
   for (const el of document.querySelectorAll(`[${SHELL_ATTRIBUTE}]`)) el.remove();
@@ -65,8 +70,12 @@ const fresh = (fn: () => Promise<void>) => async () => {
   removeShells();
 };
 
+/** Let the shell render, load what it opened (`load` resolves a tick later), and render again. */
 const settled = async (shell: Shell) => {
-  await shell.updateComplete;
+  for (let i = 0; i < 3; i++) {
+    await shell.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   return shell.shadowRoot as ShadowRoot;
 };
 
@@ -78,7 +87,7 @@ const tabTitles = (root: ShadowRoot) =>
 // ---------------------------------------------------------------------------
 
 Deno.test("orderTabs sorts by order, then id — never by mount order", () => {
-  const ids = (ts: DevtoolsTab[]) => orderTabs(ts).map((t) => t.id);
+  const ids = (ts: Devtool[]) => orderTabs(ts).map((t) => t.id);
   assertEquals(ids([tab("q", 10), tab("s", 0)]), ["s", "q"]);
   assertEquals(ids([tab("s", 0), tab("q", 10)]), ["s", "q"]);
   assertEquals(ids([tab("b"), tab("a")]), ["a", "b"]);
@@ -145,7 +154,7 @@ Deno.test({
       `<katha-devtools-shell ${SHELL_ATTRIBUTE} open position="top" button-position="top-left"></katha-devtools-shell>`,
     );
     const placed = document.querySelector("katha-devtools-shell") as Shell;
-    mountDevtoolsTab(tab("a"));
+    mountDevtool(tab("a"));
     assertStrictEquals(ensureDevtoolsShell(), placed);
     const root = await settled(placed);
     assert(root.querySelector(".dock.top"), "open, docked at the top");
@@ -163,10 +172,10 @@ Deno.test({
   name: "tabs show in the same order, with the same tab active, whatever the mount order",
   ...sanitize,
   fn: fresh(async () => {
-    const render = async (order: DevtoolsTab[]) => {
+    const render = async (order: TestTab[]) => {
       removeShells();
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ open: true, tab: "q" }));
-      const offs = order.map((t) => mountDevtoolsTab(t));
+      const offs = order.map((t) => mountDevtool(t));
       const shell = ensureDevtoolsShell();
       const root = await settled(shell);
       const result = {
@@ -192,14 +201,58 @@ Deno.test({
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ open: true, tab: "q" }));
     const s = tab("s", 0);
     const q = tab("q", 10);
-    mountDevtoolsTab(s);
+    mountDevtool(s);
     const shell = ensureDevtoolsShell();
     await settled(shell);
     assert(s.element.hasAttribute("active"), "the only tab shows meanwhile");
-    mountDevtoolsTab(q);
+    mountDevtool(q);
     await settled(shell);
     assert(q.element.hasAttribute("active") && !s.element.hasAttribute("active"));
     assertEquals(s.element.slot, "", "the inactive tab is unslotted, so unrendered");
+  }),
+});
+
+Deno.test({
+  name: "a devtool loads once, the first time its tab opens; a failed load says so",
+  ...sanitize,
+  fn: fresh(async () => {
+    const s = tab("s", 0);
+    const q = tab("q", 10);
+    mountDevtool(s);
+    mountDevtool(q);
+    const shell = ensureDevtoolsShell();
+    await settled(shell);
+    assertEquals([s.loads, q.loads], [0, 0], "closed: nothing loads");
+
+    shell.open = true;
+    await settled(shell);
+    assertEquals([s.loads, q.loads], [1, 0], "open: only the tab on screen");
+    shell.select("q");
+    shell.select("s");
+    shell.open = false;
+    shell.open = true;
+    await settled(shell);
+    assertEquals([s.loads, q.loads], [1, 1], "each loads once");
+
+    const broken: Devtool = {
+      id: "broken",
+      title: "Broken",
+      order: 20,
+      load: () => Promise.reject(new Error("no chunk")),
+    };
+    const error = console.error;
+    console.error = () => {};
+    try {
+      mountDevtool(broken);
+      shell.select("broken");
+      const root = await settled(shell);
+      assertEquals(
+        root.querySelector(".placeholder")?.textContent,
+        "Couldn't load Broken: no chunk",
+      );
+    } finally {
+      console.error = error;
+    }
   }),
 });
 
@@ -208,13 +261,13 @@ Deno.test({
   ...sanitize,
   fn: fresh(() =>
     Effect.gen(function* () {
-      const devtoolsForDevtoolsShell = makeDevtools();
-      const { handle, instrument } = devtoolsForDevtoolsShell;
+      const debuggerForShell = makeDebugger();
+      const { handle, instrument } = debuggerForShell;
       const shell = ensureDevtoolsShell();
       shell.instrument = instrument;
       const [s, q] = [tab("s", 0), tab("q", 10)];
-      mountDevtoolsTab(s);
-      mountDevtoolsTab(q);
+      mountDevtool(s);
+      mountDevtool(q);
       shell.select("q");
       yield* settle(() => q.element.hasAttribute("active"));
       shell.select("s");
@@ -222,7 +275,7 @@ Deno.test({
       yield* settle(() => handle.getState().steps.length === 2);
       assertEquals(handle.getState().states, [{ tab: "q" }, { tab: "s" }]);
 
-      handle.dispatch({ id: "devtools/stepped", data: { by: -1 } });
+      handle.dispatch({ id: "debugger/stepped", data: { by: -1 } });
       yield* settle(() => q.element.hasAttribute("active"));
       const stored = () => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}").tab;
       assertEquals(stored(), "s", "travelling isn't a choice: it doesn't persist");
@@ -240,7 +293,7 @@ Deno.test({
   ...sanitize,
   fn: fresh(async () => {
     const only = tab("q");
-    mountDevtoolsTab(only);
+    mountDevtool(only);
     const shell = ensureDevtoolsShell();
     let root = await settled(shell);
     assert(root.querySelector(".trigger.bottom-right"));
@@ -279,7 +332,7 @@ Deno.test({
   ...sanitize,
   fn: fresh(async () => {
     const t = tab("a");
-    const off = mountDevtoolsTab(t);
+    const off = mountDevtool(t);
     const shell = ensureDevtoolsShell();
     const press = () =>
       window.dispatchEvent(
@@ -314,11 +367,11 @@ Deno.test({
     const copy: {
       KathaDevtoolsShell: unknown;
       ensureDevtoolsShell: () => HTMLElement;
-      mountDevtoolsTab: (tab: DevtoolsTab) => () => void;
+      mountDevtool: (tool: Devtool) => () => void;
     } = await import(specifier);
     assert(copy.KathaDevtoolsShell !== shellModule.KathaDevtoolsShell, "really a second copy");
-    mountDevtoolsTab(tab("s", 0));
-    copy.mountDevtoolsTab(tab("q", 10));
+    mountDevtool(tab("s", 0));
+    copy.mountDevtool(tab("q", 10));
     assertStrictEquals(copy.ensureDevtoolsShell(), ensureDevtoolsShell());
     assertEquals(ensureDevtoolsShell().tabIds, ["s", "q"]);
   }),
@@ -328,8 +381,7 @@ Deno.test({
 // The real tools
 // ---------------------------------------------------------------------------
 
-const { mountDebugger } = await import("../src/debugger.ts");
-const { mountQueryInspector } = await import("../src/query-inspector.ts");
+const { makeQueryInspector } = await import("../src/query-inspector.ts");
 
 const queryStore: StoreHandle<{ queries: QueriesState }, QueriesAction> = {
   dispatch: () => {},
@@ -343,27 +395,35 @@ Deno.test({
   ...sanitize,
   fn: fresh(() =>
     Effect.gen(function* () {
-      const devtools = makeDevtools();
+      const devtools = makeDebugger();
       for (const order of [0, 1]) {
         removeShells();
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ open: true }));
         const mounts = [
-          () => mountDebugger({ devtools: devtools.handle }),
-          () => mountQueryInspector({ store: queryStore }),
+          () => mountDevtool(devtools),
+          () => mountDevtool(makeQueryInspector({ store: queryStore })),
         ];
         const offs = (order === 0 ? mounts : [...mounts].reverse()).map((m) => m());
         const shell = ensureDevtoolsShell();
         const root = yield* Effect.promise(() => settled(shell));
+        yield* settle(() => shell.querySelector("katha-debugger") !== null);
         assertEquals(shell.tabIds, ["katha-debugger", "katha-query-inspector"]);
         assertEquals(tabTitles(root), ["Debugger", "Query inspector"]);
         const content = shell.querySelector("katha-debugger")?.shadowRoot?.textContent ?? "";
         assert(!content.includes("katha devtools"), "the wordmark shows once, in the shell");
-        const store = shell.querySelector<StoreTab>("katha-debugger");
-        const query = shell.querySelector<QueryTab>("katha-query-inspector");
-        assert(store?.active && !query?.active, "the store tab shows first");
+        const store = shell.querySelector<DebuggerTab>("katha-debugger");
+        assert(store?.active, "the debugger shows first");
+        assertEquals(
+          shell.querySelector("katha-query-inspector"),
+          null,
+          "the query inspector loads when its tab first opens",
+        );
 
         (root.querySelectorAll(".tab")[1] as HTMLElement).click();
-        yield* settle(() => query?.active === true && !store?.active);
+        yield* settle(() => {
+          const query = shell.querySelector<QueryTab>("katha-query-inspector");
+          return query?.active === true && !store?.active;
+        });
         for (const off of offs) off();
       }
     }).pipe(Effect.runPromise),
@@ -374,11 +434,11 @@ Deno.test({
   name: "either tool alone mounts a single tab",
   ...sanitize,
   fn: fresh(async () => {
-    const off = mountQueryInspector({ store: queryStore });
+    const off = mountDevtool(makeQueryInspector({ store: queryStore }));
     assertEquals(ensureDevtoolsShell().tabIds, ["katha-query-inspector"]);
     off();
-    const devtools = makeDevtools();
-    mountDebugger({ devtools: devtools.handle });
+    const devtools = makeDebugger();
+    mountDevtool(devtools);
     assertEquals(ensureDevtoolsShell().tabIds, ["katha-debugger"]);
   }),
 });

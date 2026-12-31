@@ -8,12 +8,23 @@ All notable changes to katha are recorded here. The format follows
 
 ### Added
 
-- Devtoolception: debug the debugger with another one. `makeDevtools({ instrumentSelf })`
-  instruments the debugger's own store with another debugger's `instrument` (default: none, as
-  before), and `<katha-devtools-shell>` takes an `instrument` property for its own store, which
-  holds the tab on screen. `<katha-devtools-shell>` reads an optional `storage-key` attribute, so a second shell keeps its
-  own prefs. See the new `examples/devtoolception`, which shares the demo app
-  (`examples/demo-app`) with `examples/devtools`.
+- The devtools shell, `@zaymonoid/katha/devtools-shell`: `<katha-devtools-shell>`, a trigger
+  button and a docked, resizable set of tabs (Alt+Shift+D; open state, tab, height and edge
+  persist) that hosts katha's devtools. A devtool is plain data, `{ id, title, order, load }`, and
+  `mountDevtool(tool)` mounts any devtool, katha's or your own, creating the shell if needed. A
+  tab's `load` runs the first time it opens, so a devtool's view can load lazily.
+- The debugger, `@zaymonoid/katha/debugger`: a devtool for a whole katha instance, its store,
+  processes and actions. `makeDebugger()` returns the debugger (`mountDevtool(appDebugger)`) and
+  the instrument for the store it debugs (`appDebugger.instrument(config)` or
+  `appDebugger.layer`). Time travel with playback, state diffs, saga causality, handler runs with
+  their failures, session export and import, and a dispatch box into the store. Instrumenting
+  needs no UI library: the view, `<katha-debugger>`, loads when its tab first opens.
+- Devtoolception: debug the debugger with another one. `makeDebugger({ instrumentSelf })`
+  instruments the debugger's own store with another debugger's `instrument` (default: none), and
+  `<katha-devtools-shell>` takes an `instrument` property for its own store, which holds the tab on
+  screen, and an optional `storage-key` attribute, so a second shell keeps its own prefs. See
+  `examples/devtoolception`, which shares the demo app (`examples/demo-app`) with
+  `examples/devtools`.
 - `dispatch` on `StoreHandle`, and so on the ref from `createStoreRef`. It is the new name for the
   handle's `put`: same signature, same behaviour.
 
@@ -28,19 +39,15 @@ All notable changes to katha are recorded here. The format follows
 - **Breaking:** mutation action ids move under `katha/query/`: `katha/mutation/run`, `started`,
   `success` and `error` are now `katha/query/mutation/run`, `started`, `success` and `error`, so
   everything katha/query dispatches shares one prefix. Code using the exported `MutationActionId`
-  constants needs no change; code matching the strings, and saved devtools sessions or logs holding
+  constants needs no change; code matching the strings, and saved debugger sessions or logs holding
   the old ids, do.
 
-- **Breaking:** the query devtools are the query inspector, one of the devtools the shell hosts
-  next to the debugger. `@zaymonoid/katha/query-devtools` is now `@zaymonoid/katha/query-inspector`,
-  `<query-devtools>` is `<katha-query-inspector>`, and `QueryDevtools` is `KathaQueryInspector`.
-- **Breaking:** the devtools share one shell. `@zaymonoid/katha/devtools-shell` adds
-  `<katha-devtools-shell>`, a single trigger button and a docked, resizable set of tabs (Alt+Shift+D;
-  open state, tab, height and edge persist), and `mountDevtoolsTab`. `mountQueryInspector({ store })`
-  and `mountDebugger({ devtools, store })` mount each tool as a tab, creating the shell if
-  needed. `<katha-query-inspector>` and `<katha-debugger>` are now content only: they lost their own
-  trigger buttons, `button-position` / `position` / `open` attributes, the
-  `--query-devtools-height` property and the `trigger` part, and fill their container.
+- **Breaking:** the query devtools are the query inspector, a devtool of the shell.
+  `@zaymonoid/katha/query-devtools` is now `@zaymonoid/katha/query-inspector`, `<query-devtools>`
+  is `<katha-query-inspector>`, and `QueryDevtools` is `KathaQueryInspector`. Mount it with
+  `mountDevtool(makeQueryInspector({ store }))`. The element is content only: it lost its own
+  trigger button, its `button-position` / `position` / `open` attributes, the
+  `--query-devtools-height` property and the `trigger` part, and fills its container.
 
 - `<katha-query-inspector>` styles itself: it renders into a shadow root with its own CSS instead of
   Tailwind classes in the light DOM, so it no longer needs the host page to load Tailwind (or scan

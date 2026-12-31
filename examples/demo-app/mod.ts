@@ -256,7 +256,7 @@ const AppStoreLive = Layer.effect(
 export interface DemoAppOptions {
   /**
    * A layer that instruments the app's store (it provides `StoreInstrument`),
-   * e.g. `makeDevtools().layer`.
+   * e.g. `makeDebugger().layer`.
    * Default: none, the plain store.
    */
   readonly instrument?: Layer.Layer<never>;

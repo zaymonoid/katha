@@ -1,7 +1,6 @@
 /**
- * katha devtools demo — the shared demo app, instrumented with `makeDevtools`
- * and inspected with the debugger and the query inspector, two tabs of
- * katha's shared devtools shell.
+ * katha devtools demo — the shared demo app, debugged by the debugger and
+ * inspected by the query inspector, two devtools in katha's shell.
  */
 
 import { startDemoApp } from "@katha-examples/demo-app";
@@ -10,29 +9,23 @@ import { startDemoApp } from "@katha-examples/demo-app";
 // by providing their layer. Imported dynamically so a build without them
 // doesn't bundle them.
 const devtoolsEnabled = true;
-const devtools = devtoolsEnabled
-  ? (await import("@zaymonoid/katha/devtools")).makeDevtools()
+const appDebugger = devtoolsEnabled
+  ? (await import("@zaymonoid/katha/debugger")).makeDebugger()
   : undefined;
 
-const store = startDemoApp({ instrument: devtools?.layer, title: "devtools demo" });
+const store = startDemoApp({ instrument: appDebugger?.layer, title: "devtools demo" });
 
-if (devtools) {
-  // Each tool mounts a tab into the one shared devtools shell; whichever
-  // loads first creates it, and either works alone: `?tools=debugger` or
-  // `?tools=query` mounts just one. Each is a chunk of its own, loaded only
-  // when enabled.
+if (appDebugger) {
+  // Each devtool is a tab of the one shell. `?tools=debugger` or
+  // `?tools=query` mounts just one. A tab's view loads when it first opens.
   const tools = new URLSearchParams(location.search).get("tools")?.split(",") ?? [
     "debugger",
     "query",
   ];
-  await Promise.all([
-    tools.includes("debugger") &&
-      import("@zaymonoid/katha/debugger").then(({ mountDebugger }) =>
-        mountDebugger({ devtools: devtools.handle, store }),
-      ),
-    tools.includes("query") &&
-      import("@zaymonoid/katha/query-inspector").then(({ mountQueryInspector }) =>
-        mountQueryInspector({ store }),
-      ),
+  const [{ mountDevtool }, { makeQueryInspector }] = await Promise.all([
+    import("@zaymonoid/katha/devtools-shell"),
+    import("@zaymonoid/katha/query-inspector"),
   ]);
+  if (tools.includes("debugger")) mountDevtool(appDebugger);
+  if (tools.includes("query")) mountDevtool(makeQueryInspector({ store }));
 }

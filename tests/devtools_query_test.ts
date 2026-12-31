@@ -11,15 +11,15 @@
 import { assert, assertEquals } from "@std/assert";
 import { Deferred, Effect } from "effect";
 import {
-  type DevtoolsHandle,
+  type DebuggerHandle,
   handlerRuns,
   handlersOf,
   liveState,
-  makeDevtools,
+  makeDebugger,
   type Session,
   toSession,
   visibleState,
-} from "../src/devtools.ts";
+} from "../src/debugger.ts";
 import { combineReducers, makeStore } from "../src/index.ts";
 import {
   defineMutation,
@@ -108,7 +108,7 @@ const setup = Effect.gen(function* () {
     optimistic: (_data: User, name: string) => ({ name }),
     run: (name: string) => server.write(name),
   });
-  const devtools = makeDevtools();
+  const devtools = makeDebugger();
   const store = yield* makeStore(
     devtools.instrument<AppState, AppAction, never>({
       initialState,
@@ -138,12 +138,12 @@ const setup = Effect.gen(function* () {
   const steps = () => dbg.getState().steps.length;
   const jump = (seq: number) =>
     Effect.gen(function* () {
-      dbg.put({ id: "devtools/jumped", data: { seq } });
+      dbg.put({ id: "debugger/jumped", data: { seq } });
       yield* settle(() => app.getState() === visibleState(dbg.getState()));
       yield* quiet;
     });
   const goLive = Effect.gen(function* () {
-    dbg.put({ id: "devtools/live" });
+    dbg.put({ id: "debugger/live" });
     yield* settle(() => app.getState() === liveState(dbg.getState()));
     yield* quiet;
   });
@@ -417,7 +417,7 @@ Deno.test("6: committing at a loading step restores the entry stale and refetche
     const t = yield* setup;
     yield* loadUser(t, "1", "Ada");
     yield* t.jump(t.seqOf(is("katha/query/started")));
-    t.dbg.put({ id: "devtools/committed" });
+    t.dbg.put({ id: "debugger/committed" });
     // The commit is restored in a step of its own: no longer fetching, stale.
     yield* settle(() => t.server.calls.length === 2);
     const [restored] = t.dbg.getState().steps;
@@ -434,7 +434,7 @@ const importInto = (session: Session<unknown, Action>) =>
   Effect.gen(function* () {
     const t = yield* setup;
     yield* quiet;
-    t.dbg.put({ id: "devtools/imported", data: session });
+    t.dbg.put({ id: "debugger/imported", data: session });
     // The session's steps, then possibly a "restored" step and what the app
     // does about it.
     yield* settle(() => t.dbg.getState().steps[0]?.seq === session.steps[0]?.seq);
@@ -443,7 +443,7 @@ const importInto = (session: Session<unknown, Action>) =>
     return t;
   });
 
-const exportFrom = (dbg: DevtoolsHandle) =>
+const exportFrom = (dbg: DebuggerHandle) =>
   JSON.parse(JSON.stringify(toSession(dbg.getState()))) as Session<unknown, Action>;
 
 Deno.test("6: importing a settled session fetches nothing", () =>
@@ -566,7 +566,7 @@ Deno.test("sweep: travelling around a fetch landing never fetches twice", () =>
           t.app.put({ id: "nav/tick" });
           if (offset % 2 === 0) yield* respond;
           for (let i = 0; i < offset >> 1; i++) yield* Effect.yieldNow;
-          t.dbg.put({ id: "devtools/jumped", data: { seq: t.seqOf(is("nav/select")) } });
+          t.dbg.put({ id: "debugger/jumped", data: { seq: t.seqOf(is("nav/select")) } });
           for (let i = 0; i < offset >> 1; i++) yield* Effect.yieldNow;
           if (offset % 2 === 1) yield* respond;
           yield* quiet;
@@ -697,7 +697,7 @@ Deno.test("8: a recovery fetch the debugger caused (a commit) has no cause and r
     yield* loadUser(t, "1", "Ada");
     // Commit at a loading step: restored, then refetched.
     yield* t.jump(t.seqOf(is("katha/query/started")));
-    t.dbg.put({ id: "devtools/committed" });
+    t.dbg.put({ id: "debugger/committed" });
     yield* settle(() => t.server.calls.length === 2);
     yield* t.server.respond("1", { name: "Ada 2" });
     yield* settle(() => t.shown()?.data?.name === "Ada 2");
@@ -722,7 +722,7 @@ Deno.test("8: a leading mutation's dropped trigger is a dropped run", () =>
       concurrency: "leading",
       run: (name: string) => server.write(name),
     });
-    const devtools = makeDevtools();
+    const devtools = makeDebugger();
     const store = yield* makeStore(
       devtools.instrument<AppState, AppAction, never>({
         initialState,

@@ -4,18 +4,18 @@ import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { Cause, Effect, Exit, Scope } from "effect";
 import { combinators } from "../src/combinators.ts";
 import {
-  type DevtoolsAction,
-  type DevtoolsState,
+  type DebuggerAction,
+  type DebuggerState,
   effectsOf,
   type HandlerEvent,
   handlerRuns,
   handlersOf,
-  makeDevtools,
-  makeDevtoolsReducer,
-  makeDevtoolsState,
+  makeDebugger,
+  makeDebuggerReducer,
+  makeDebuggerState,
   runError,
   withHandlerTracer,
-} from "../src/devtools.ts";
+} from "../src/debugger.ts";
 import { makeStore } from "../src/makeStore.ts";
 import type { Action, Process } from "../src/types.ts";
 import { captureLogs, letProcessSubscribe, settle } from "./test-helpers.ts";
@@ -37,7 +37,7 @@ const { takeEvery, takeLatest, takeLeading, debounce } = combinators<State, Act>
 
 const setup = <R>(process: Process<State, Act, R>) =>
   Effect.gen(function* () {
-    const devtools = makeDevtools({ now: () => 0 });
+    const devtools = makeDebugger({ now: () => 0 });
     const store = yield* makeStore(
       devtools.instrument({ initialState: { log: [] } as State, reduce, process }),
     );
@@ -51,14 +51,14 @@ const all =
     Effect.forEach(ps, (p) => p(ctx), { discard: true });
 
 /** `[action id, cause action id]` for each recorded step. */
-const causes = <S, A extends Action>(h: DevtoolsState<S, A>) =>
+const causes = <S, A extends Action>(h: DebuggerState<S, A>) =>
   h.steps.map((s) => {
     if (s.kind !== "action") return [s.label, undefined];
     const cause = h.steps.find((c) => c.seq === s.cause);
     return [s.action.id, cause?.kind === "action" ? cause.action.id : undefined];
   });
 
-const allSettled = <S, A extends Action>(h: DevtoolsState<S, A>, n: number) => {
+const allSettled = <S, A extends Action>(h: DebuggerState<S, A>, n: number) => {
   const runs = handlerRuns(h);
   return runs.length === n && runs.every((r) => r.status !== "running");
 };
@@ -68,22 +68,22 @@ const allSettled = <S, A extends Action>(h: DevtoolsState<S, A>, n: number) => {
 // ---------------------------------------------------------------------------
 
 Deno.test("handler events build runs and link them to their trigger", () => {
-  const r = makeDevtoolsReducer<State, Act>(reduce);
+  const r = makeDebuggerReducer<State, Act>(reduce);
   const a: Act = { id: "a" };
   const b: Act = { id: "a" };
-  const run = (h: DevtoolsState<State, Act>, ...xs: DevtoolsAction<State, Act>[]) =>
+  const run = (h: DebuggerState<State, Act>, ...xs: DebuggerAction<State, Act>[]) =>
     xs.reduce((s, x) => r(s, x) ?? s, h);
-  const ev = (event: HandlerEvent, at = 1): DevtoolsAction<State, Act> => ({
-    id: "devtools/handler",
+  const ev = (event: HandlerEvent, at = 1): DebuggerAction<State, Act> => ({
+    id: "debugger/handler",
     data: { event, at },
   });
-  const rec = (action: Act): DevtoolsAction<State, Act> => ({
-    id: "devtools/recorded",
+  const rec = (action: Act): DebuggerAction<State, Act> => ({
+    id: "debugger/recorded",
     data: { action, state: { log: [] }, at: 0, source: "handle" },
   });
 
   const h = run(
-    makeDevtoolsState<State, Act>({ log: [] }),
+    makeDebuggerState<State, Act>({ log: [] }),
     rec(a),
     ev({ type: "started", id: 1, kind: "takeLatest", trigger: a }, 1),
     // Started before its trigger was recorded: linked once it is.
@@ -110,11 +110,11 @@ Deno.test("handler events build runs and link them to their trigger", () => {
 });
 
 Deno.test("handler runs are capped at maxAge, oldest finished first", () => {
-  const r = makeDevtoolsReducer<State, Act>(reduce);
+  const r = makeDebuggerReducer<State, Act>(reduce);
   const a: Act = { id: "a" };
-  let h = makeDevtoolsState<State, Act>({ log: [] }, 2);
+  let h = makeDebuggerState<State, Act>({ log: [] }, 2);
   const put = (event: HandlerEvent) => {
-    h = r(h, { id: "devtools/handler", data: { event, at: 0 } }) ?? h;
+    h = r(h, { id: "debugger/handler", data: { event, at: 0 } }) ?? h;
   };
   put({ type: "started", id: 1, kind: "takeEvery", trigger: a }); // stays running
   put({ type: "dropped", id: 2, kind: "takeEvery", trigger: a });

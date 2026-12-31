@@ -10,7 +10,7 @@ const store = startDemoApp({ instrument: devtools?.layer, title: "devtools demo"
 ```
 
 `startDemoApp` builds the store, under `instrument` if given (any layer
-providing `StoreInstrument`, e.g. `makeDevtools().layer`), defines
+providing `StoreInstrument`, e.g. `makeDebugger().layer`), defines
 `<demo-app>` and adopts its styles into the page, and returns the store's
 handle for the caller's tools. The page only needs a `<demo-app>` element.
 
