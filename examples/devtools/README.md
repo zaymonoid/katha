@@ -1,17 +1,14 @@
 # katha devtools demo
 
-The shared demo app ([`../demo-app`](../demo-app)): a todo list, a fruit search
-and a favourites list, its store instrumented by `makeDebugger()`, with two devtools sharing one shell
+The shared demo app ([`../demo-app`](../demo-app)), an inbox, its store
+instrumented by `makeDebugger()`, with two devtools sharing one shell
 (`@zaymonoid/katha/devtools-shell`), each mounted with `mountDevtool`: the
-debugger (`makeDebugger()`) and the query inspector (`makeQueryInspector({ store })`). One trigger
+debugger (`makeDebugger()`) and the query inspector
+(`makeQueryInspector({ store })`). One trigger
 (bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
 to dock it at the top or bottom.
 
 ![Both tools in the shared shell](../../docs/devtools-shell-both.png)
-
-The search and favourites use `katha/query`: the search is a query
-keyed by its text (every text is fetched once and cached), favourites are a
-second query changed by an optimistic mutation.
 
 ```sh
 cd examples/devtools
@@ -22,20 +19,25 @@ deno task build   # just the bundle
 Then open http://localhost:8000 (`deno task serve --port 8123` for another
 port). Things to try:
 
-- type in the search, then retype an earlier text: a cache hit, no fetch. Type
-  "!" for a failed entry and Retry it (an invalidation);
-- star a fruit: the star flips at once (`mutation/started` puts an overlay),
-  then `mutation/success` soft-invalidates favourites and the reconciler
-  refetches. Star a berry to see the rollback;
+- open a message, then another, then the first again: its body is cached by
+  id (`inbox/body`), so no fetch. Mia's report times out the first time: Retry
+  it (an invalidation);
+- star a message: the star flips at once (`mutation/started` puts an
+  overlay), then `mutation/success` soft-invalidates `inbox/list` and it
+  refetches;
+- flick through unread messages: only the one you stay on for a second is
+  marked read (`takeLatest` interrupts the others);
+- archive a message, then Undo within four seconds; or let it go and follow
+  the chain in the debugger: `inbox/archive` → (debounce) → the
+  `inbox/archiveMessages` mutation → the `inbox/list` refetch. Select a step
+  and open the Trace tab;
 - jump back to a loading or failed step: the store shows it, but nothing
   refetches. A fetch landing while you travel is recorded and shown when you
   go live. A star clicked while travelling is held until you go live;
-- open the Query inspector tab: every search text is an entry under
-  `fruitSearch`, favourites under `favourites`. Select one to see its data;
-  Invalidate refetches it, and the debugger logs the `katha/query/…` actions;
-- add a todo (a three-deep saga chain: added → saved → notice → cleared),
-  select a step and open the Trace tab, play history back with ▶, ←/→ to
-  step, Esc to go live, export and re-import the session.
+- open the Query inspector tab: `inbox/list`, and each message opened under
+  `inbox/body`. Invalidate one to refetch it;
+- play history back with ▶, ←/→ to step, Esc to go live, export and re-import
+  the session.
 
 See `docs/devtools-query-timetravel.md` for what time travel does to the query
 cache.
