@@ -527,7 +527,7 @@ export class KathaDebugger extends LitElement {
         <span class="label">${stepLabel(s)}</span>
         ${
           s.kind === "action"
-            ? html`<span class="src ${s.source}" title=${s.source === "process" ? "Put by a process" : "Put through the store handle"}>${s.source === "process" ? "saga" : "ui"}</span>`
+            ? html`<span class="src ${s.source}" title=${s.source === "process" ? "Put by a process" : "Put through the store handle"}>${s.source === "handle" ? "ui" : s.source}</span>`
             : html`<span class="src set">${s.label === "paused" ? "paused" : "set"}</span>`
         }
         ${
@@ -658,7 +658,7 @@ export class KathaDebugger extends LitElement {
           ${r.depth > 0 ? html`<span class="dim">└─</span>` : nothing}
           <span class="seq">#${r.seq}</span>
           <span class="label">${r.label}</span>
-          <span class="src ${r.source}">${r.source === "process" ? "saga" : r.source === "handle" ? "ui" : "set"}</span>
+          <span class="src ${r.source}">${r.source === "handle" ? "ui" : r.source}</span>
         </div>`,
       )}
     </div>`;
