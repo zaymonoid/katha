@@ -24,7 +24,7 @@ katha connects a minimal store (reducer + action stream) with the familiar saga 
 
 See it running in the [quick start](https://katha.zaymonoid.com/docs/quick-start): Conway's Game of Life, which you can pause, step, draw on and speed up while it runs.
 
-**Leverage the power of Effect for state, and let UI libraries do the thing they're actually good at.** Bridge katha natively into your reactive UI library of choice — React via hooks, Lit via reactive controllers, or [write your own](https://katha.zaymonoid.com/docs/ui/write-your-own). **Effect types never leak to the UI**: components read plain values and call `dispatch`.
+**Leverage the power of Effect for state, and let UI libraries do the thing they're actually good at.** Bridge katha natively into your reactive UI library of choice — [React](https://katha.zaymonoid.com/docs/ui/react) via hooks, [Lit](https://katha.zaymonoid.com/docs/ui/lit) via reactive controllers, or [write your own](https://katha.zaymonoid.com/docs/ui/write-your-own). **Effect types never leak to the UI**: components read plain values and call `dispatch`.
 
 - [katha and React](https://katha.zaymonoid.com/docs/ui/react)
 - [katha and Lit](https://katha.zaymonoid.com/docs/ui/lit)
