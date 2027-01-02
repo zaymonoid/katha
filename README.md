@@ -44,7 +44,7 @@ katha is compatible with [Effect 4](https://github.com/Effect-TS/effect).
 
 ---
 
-## Features
+## What's in the box
 
 - **[Combinators](https://katha.zaymonoid.com/docs/concepts/combinators)** — saga-style concurrency strategies for handling actions. Run them all, keep the latest, ignore the rest, or wait for quiet.
 - **[katha/query](https://katha.zaymonoid.com/docs/query)** — data fetching with caching and stale-while-revalidate. The query system is itself just a reducer + process — the same primitives available to user-land code.
