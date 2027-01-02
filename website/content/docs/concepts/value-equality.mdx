@@ -42,6 +42,6 @@ store.subscribe((state) => {
 
 ## Cost
 
-Every selector in every mounted component runs after every action, and the comparison visits the whole selected value. Select the smallest value the component needs.
+When the state changes, every selector in every mounted component runs, and the comparison visits the whole selected value. Select the smallest value the component needs.
 
 The comparison is `deepEqual` from the `fast-equals` package.

@@ -31,13 +31,13 @@ An **overlay** is the change that `optimistic` makes to the cached data. Each ti
 
 katha removes the intent when one of these happens:
 
-| Result                      | What the reader sees                                                                                |
+| Result                      | What the user sees                                                                                  |
 | --------------------------- | --------------------------------------------------------------------------------------------------- |
 | `run` and the refetch succeed | One state change writes the new data and removes the intent, so the old value never shows in between |
 | `run` fails                 | The cached data without the change. katha refetches the entry                                       |
 | `run` succeeds and the refetch fails | The data from before the mutation, with the entry's `status` set to `"error"`. [Invalidate](/docs/query/invalidation) the entry to try again |
 
-## Drop a pebble
+## Example: dropping a pebble
 
 <OptimisticDemo />
 

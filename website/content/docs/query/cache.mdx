@@ -12,7 +12,7 @@ const entry = store.getState().queries.cache.user?.u1;
 //    ^?
 ```
 
-Read entries through the query's selectors. The selectors add the types, and apply [optimistic updates](/docs/query/optimistic-updates), which the cache does not contain.
+Read entries through the query's selectors. The selectors add the types, and apply [optimistic updates](/docs/query/optimistic-updates), which the cache does not contain. To see the entries of a running application, open the [query inspector](/docs/devtools/query-inspector).
 
 ## Reconciliation
 
@@ -30,6 +30,8 @@ An entry is **fresh** when the entry exists and no [invalidation](/docs/query/in
 | absent | yes           | Interrupts the fetch, and fetches again                             |
 
 An entry whose fetch failed is also fresh, so the process does not fetch the entry again until an invalidation.
+
+If the store starts with a [saved cache](/docs/guides/startup-and-lifetime#restoring-saved-state) in which a fetch was running, the process treats the entry as stale and fetches again.
 
 ## An entry over time
 

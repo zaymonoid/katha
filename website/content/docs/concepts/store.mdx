@@ -3,7 +3,7 @@ title: "Store"
 description: "The store is the object that contains the application's state, runs the reducer and starts the processes."
 ---
 
-When the store receives an [action](/docs/concepts/actions), the store calls the [reducer](/docs/concepts/reducers), then its [listeners](#subscribe), and publishes the action to the [processes](/docs/concepts/processes).
+When the store receives an [action](/docs/concepts/actions), the store calls the [reducer](/docs/concepts/reducers), publishes the action to the [processes](/docs/concepts/processes) and calls its [listeners](#subscribe).
 
 ## makeStore
 
@@ -31,6 +31,7 @@ const runtime = ManagedRuntime.make(AppStoreLive);
 | `initialState` | The state before the first action                                                              |
 | `reduce`       | Optional. Without a reducer, actions are published and the state never changes    |
 | `process`      | The [root process](/docs/concepts/processes#the-root-process). Required                        |
+| `restore`      | Optional. Prepares a state that the [debugger](/docs/devtools/debugger) imports or commits. With katha/query, pass [`makeRestoredState`](/docs/reference/query#makerestoredstate) |
 
 The first use of the runtime creates the store. To import the store before then, use a [store ref](/docs/concepts/store-ref).
 

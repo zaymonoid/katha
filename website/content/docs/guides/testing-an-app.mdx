@@ -66,8 +66,8 @@ test("saving the profile shows a toast", () => {
     const store = yield* signIn;
     yield* store.put(updateUser.makeAction({ ...ada, name: "Grace" }));
 
-    const { toasts } = yield* waitFor(store, (state) => state.toasts.toasts.length > 0);
-    expect(toasts.toasts[0].message).toBe("Profile saved");
+    const { toasts } = yield* waitFor(store, (state) => state.toasts.items.length > 0);
+    expect(toasts.items[0].message).toBe("Profile saved");
     expect(saved).toEqual([{ id: "u1", name: "Grace" }]);
   }).pipe(Effect.provide(app), Effect.runPromise);
 });
@@ -80,7 +80,7 @@ test("a failed save shows no toast", () => {
     yield* store.put(updateUser.makeAction({ ...ada, name: "Grace" }));
 
     const state = yield* waitFor(store, (s) => updateUser.select(s).status === "error");
-    expect(state.toasts.toasts).toEqual([]);
+    expect(state.toasts.items).toEqual([]);
   }).pipe(Effect.provide(app), Effect.runPromise);
 });
 ```

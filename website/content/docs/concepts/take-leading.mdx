@@ -58,7 +58,7 @@ const { takeLeading } = combinators<State, Action>();
 const reduce: Reducer<State, Action> = (state, action) => {
   switch (action.id) {
     case "order/place":
-      return state.status === "placed" ? state : { status: "placing" };
+      return state.status === "placed" ? undefined : { status: "placing" };
     case "order/placed":
       return { status: "placed" };
     case "order/failed":

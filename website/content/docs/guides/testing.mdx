@@ -5,13 +5,13 @@ description: "Test reducers as plain functions, and test processes, queries and 
 
 Test a [reducer](/docs/concepts/reducers) by calling the function. Test a [process](/docs/concepts/processes) by running the process in a real [store](/docs/concepts/store), with a fake server and a test clock.
 
-The examples use [Vitest](https://vitest.dev). Any runner that accepts promises works.
+The examples use [Vitest](https://vitest.dev). Any runner that accepts promises works. The toast tests use the files from the [second step](/docs/tutorial#clear-each-toast-after-a-few-seconds) of the tutorial.
 
 ## Reducers
 
 ```ts twoslash title="toast.test.ts"
 // @filename: toast.ts
-export * from "@/snippets/toast";
+export * from "@/snippets/tutorial/clear/toast";
 // @filename: toast.test.ts
 // ---cut---
 import { expect, test } from "vitest";
@@ -24,15 +24,15 @@ test("toast/show adds a toast with the next id", () => {
     id: "toast/show",
     data: { message: "Saved", durationMs: 3000 },
   });
-  expect(state).toEqual({ lastId: 1, toasts: [saved] });
+  expect(state).toEqual({ lastId: 1, items: [saved] });
 });
 
 test("toast/clear removes the toast with the same id", () => {
   const state = toastReducer(
-    { lastId: 1, toasts: [saved] },
+    { lastId: 1, items: [saved] },
     { id: "toast/clear", data: { id: 1 } },
   );
-  expect(state).toEqual({ lastId: 1, toasts: [] });
+  expect(state).toEqual({ lastId: 1, items: [] });
 });
 ```
 
@@ -40,13 +40,13 @@ A reducer returns `undefined` for an [action](/docs/concepts/actions) that chang
 
 ## Processes and time
 
-This test runs the [toast process](/docs/tutorial#clear-each-toast-after-a-few-seconds) from the second step of the tutorial. The second toast has a shorter duration, so the test also checks that each handler clears its own toast:
+This test runs the process that clears each toast. The second toast has a shorter duration, so the test also checks that each handler clears its own toast:
 
 ```ts twoslash title="auto-dismiss.test.ts"
-// @filename: toast.ts
-export * from "@/snippets/toast";
+// @filename: state.ts
+export * from "@/snippets/tutorial/clear/state";
 // @filename: auto-dismiss.ts
-export { autoDismiss } from "@/snippets/auto-dismiss";
+export * from "@/snippets/tutorial/clear/auto-dismiss";
 // @filename: auto-dismiss.test.ts
 // ---cut---
 import { makeStore } from "@zaymonoid/katha";
@@ -54,22 +54,20 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
 import { autoDismiss } from "./auto-dismiss.ts";
-import { initialToastState, toastReducer } from "./toast.ts";
+import { initialState, reduce } from "./state.ts";
 
 test("each toast is cleared after its duration", () =>
   Effect.gen(function* () {
-    const store = yield* makeStore({
-      initialState: initialToastState,
-      reduce: toastReducer,
-      process: autoDismiss,
-    });
+    const store = yield* makeStore({ initialState, reduce, process: autoDismiss });
 
-    const messages = Effect.map(store.select(), ({ toasts }) => toasts.map((t) => t.message));
+    const messages = Effect.map(store.select(), ({ toasts }) =>
+      toasts.items.map((toast) => toast.message),
+    );
 
     yield* store.put({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } });
     yield* TestClock.adjust("1 second");
     yield* store.put({ id: "toast/show", data: { message: "Copied", durationMs: 1000 } });
-    expect(yield* messages).toEqual(["Saved", "Copied"]);
+    expect(yield* messages).toEqual(["Copied", "Saved"]);
 
     yield* TestClock.adjust("1 second");
     expect(yield* messages).toEqual(["Saved"]);
@@ -259,45 +257,34 @@ test("a failed rename shows the old name again", () =>
 
 katha logs the failed run, so the test prints an error although the test passes. [Replace the logger](/docs/guides/errors#replacing-the-logger) to keep the output quiet, or to check what was logged.
 
-Query and mutation names are shared by the whole JavaScript module. Do not define two queries with the same name in one test file.
+Query and mutation names are global, and do not belong to a store. Do not define two queries with the same name in one test file.
 
 ## Code that uses the handle
 
 Components use a [store handle](/docs/concepts/store#store-handle). `dispatch` on a handle queues the action, so `getState` on the next line returns the old state. Wait for the change:
 
 ```ts twoslash title="handle.test.ts"
-// @filename: toast.ts
-export * from "@/snippets/toast";
+// @filename: state.ts
+export * from "@/snippets/tutorial/clear/state";
 // @filename: auto-dismiss.ts
-export { autoDismiss } from "@/snippets/auto-dismiss";
+export * from "@/snippets/tutorial/clear/auto-dismiss";
 // @filename: handle.test.ts
 // ---cut---
 import { createStoreRef, makeStore } from "@zaymonoid/katha";
 import { Effect } from "effect";
 import { expect, test, vi } from "vitest";
 import { autoDismiss } from "./auto-dismiss.ts";
-import {
-  initialToastState,
-  type ToastAction,
-  type ToastState,
-  toastReducer,
-} from "./toast.ts";
+import { type AppAction, type AppState, initialState, reduce } from "./state.ts";
 
 test("an action dispatched before attach reaches the store", () =>
   Effect.gen(function* () {
-    const { ref: store, attach } = createStoreRef<ToastState, ToastAction>(initialToastState);
+    const { ref: store, attach } = createStoreRef<AppState, AppAction>(initialState);
     store.dispatch({ id: "toast/show", data: { message: "Saved", durationMs: 3000 } });
 
-    attach(
-      yield* makeStore({
-        initialState: initialToastState,
-        reduce: toastReducer,
-        process: autoDismiss,
-      }),
-    );
+    attach(yield* makeStore({ initialState, reduce, process: autoDismiss }));
 
     yield* Effect.promise(() =>
-      vi.waitFor(() => expect(store.getState().toasts).toHaveLength(1)),
+      vi.waitFor(() => expect(store.getState().toasts.items).toHaveLength(1)),
     );
   }).pipe(Effect.scoped, Effect.runPromise));
 ```
