@@ -15,6 +15,10 @@ To connect a [store ref](/docs/concepts/store-ref) to a [store](/docs/concepts/s
 
 A function that builds a [process](/docs/concepts/processes) from action ids and a handler. See [Combinators](/docs/concepts/combinators).
 
+## Debugger
+
+The devtool that records every action in a store and can show an earlier state. See [Debugger](/docs/devtools/debugger).
+
 ## Defect
 
 An unexpected error that does not appear in an Effect's type, such as an exception. See [Errors and defects](/docs/guides/errors).
@@ -22,6 +26,10 @@ An unexpected error that does not appear in an Effect's type, such as an excepti
 ## Derive
 
 The function passed to `defineQuery`, which computes the keys and fetches a query needs from the state. See [Defining queries](/docs/query/defining-queries).
+
+## Devtool
+
+A tab of the devtools shell, such as the debugger. You can add your own. See [Devtools](/docs/devtools).
 
 ## Dispatch
 
@@ -111,6 +119,10 @@ To send an action to the store from a process. `ctx.put` is an Effect that finis
 
 A description of data to fetch, computed from the state. See [Queries](/docs/query/defining-queries).
 
+## Query inspector
+
+The devtool that shows the query cache. See [Query inspector](/docs/devtools/query-inspector).
+
 ## Reconciliation
 
 The comparison of the entries a query needs with the entries in the cache. See [Reconciliation](/docs/query/cache#reconciliation).
@@ -142,6 +154,10 @@ A dependency that Effect code requires by name and a layer provides. See [Servic
 ## Settling
 
 The phase of an intent after the write has succeeded and before the refetched data is in the cache. See [Optimistic updates](/docs/query/optimistic-updates#how-the-value-is-computed).
+
+## Shell
+
+The window at the edge of the page that shows the devtools as tabs. See [The shell](/docs/devtools#the-shell).
 
 ## Slice
 

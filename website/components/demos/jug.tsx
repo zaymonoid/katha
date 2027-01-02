@@ -3,6 +3,7 @@ import type { StoreHandle } from "@zaymonoid/katha";
 import { useSelector } from "@zaymonoid/katha/react";
 import { type ReactNode, useState } from "react";
 import { Choice } from "@/components/demos/choice";
+import { Devtools } from "@/components/demos/devtools";
 import {
   cachedJug,
   dropPebble,
@@ -33,41 +34,45 @@ export function OptimisticDemo() {
   // A new jug replaces the store and the fake server.
   const [jug, setJug] = useState(makeJug);
   const [outcome, setOutcome] = useState<Outcome>("succeed");
-  const store = useDemoStore(jug.config);
+  const running = useDemoStore(jug.config);
+  const store = running?.handle ?? null;
 
   return (
-    <section className="demo jug not-prose" aria-label="Optimistic update demo">
-      {store === null ? <Board state={null} /> : <Connected store={store} />}
-      <div className="demo-controls">
-        <button
-          type="button"
-          className="button"
-          disabled={store === null}
-          onKeyDown={(event) => {
-            // Holding Enter would start a mutation for every key repeat.
-            if (event.repeat) event.preventDefault();
-          }}
-          onClick={() => store?.dispatch(jug.nextDrop(outcome))}
-        >
-          Drop a pebble
-        </button>
-        <button
-          type="button"
-          className="button secondary"
-          disabled={store === null}
-          onClick={() => {
-            store?.dispatch(jug.nextDrop("slow"));
-            store?.dispatch(jug.nextDrop("fail"));
-          }}
-        >
-          Drop two, one fails
-        </button>
-        <button type="button" className="button secondary" onClick={() => setJug(makeJug)}>
-          Start again
-        </button>
-        <Choice label="The server" options={outcomes} value={outcome} onChange={setOutcome} />
-      </div>
-    </section>
+    <>
+      <section className="demo jug not-prose" aria-label="Optimistic update demo">
+        {store === null ? <Board state={null} /> : <Connected store={store} />}
+        <div className="demo-controls">
+          <button
+            type="button"
+            className="button"
+            disabled={store === null}
+            onKeyDown={(event) => {
+              // Holding Enter would start a mutation for every key repeat.
+              if (event.repeat) event.preventDefault();
+            }}
+            onClick={() => store?.dispatch(jug.nextDrop(outcome))}
+          >
+            Drop a pebble
+          </button>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={store === null}
+            onClick={() => {
+              store?.dispatch(jug.nextDrop("slow"));
+              store?.dispatch(jug.nextDrop("fail"));
+            }}
+          >
+            Drop two, one fails
+          </button>
+          <button type="button" className="button secondary" onClick={() => setJug(makeJug)}>
+            Start again
+          </button>
+          <Choice label="The server" options={outcomes} value={outcome} onChange={setOutcome} />
+        </div>
+      </section>
+      <Devtools appDebugger={running?.appDebugger ?? null} queries={store ?? undefined} />
+    </>
   );
 }
 

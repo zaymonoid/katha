@@ -2,7 +2,6 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentType, ReactNode } from "react";
 import { BeingWritten } from "@/components/being-written";
-import { DevtoolsDemo } from "@/components/demos/devtools";
 import { OptimisticDemo } from "@/components/demos/jug";
 import { LifeDemo } from "@/components/demos/life";
 import { RecordedTimeline } from "@/components/demos/recorded-timeline";
@@ -55,7 +54,6 @@ export function getMDXComponents(from: Page) {
     ...codeComponents,
     a: onPage(DocsLink, from),
     BeingWritten,
-    DevtoolsDemo,
     IntegrationTabs: onPage(IntegrationTabs, from),
     LifeDemo,
     LitExample,

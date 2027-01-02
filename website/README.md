@@ -21,6 +21,7 @@ Run `npm ci` in this directory first.
 - `content/landing.mdx`: the example on the landing page.
 - `content/write-your-own.mdx`: the text of the third tab on React and Lit examples.
 - `snippets/`: code that several examples import.
+- `app/examples/`: pages that run the apps in `../examples`.
 - `components/`: site components and demos. Register a component in `components/mdx.tsx` to use it in a page.
 
 ## Writing an example
@@ -81,7 +82,7 @@ Use `<IntegrationTabs>` with one example of each, in this order. `check` rejects
 
 Mark a printed signature with ` ```ts twoslash signature `. `check` compares these blocks on `content/docs/reference/<entry>.mdx` with the declarations of `../src`, and needs a heading with the exact name of each export. If a signature uses a type that katha does not export, print that type too.
 
-A new entry point also needs a line in `entryPoints` in `scripts/signatures.ts`, and a page.
+A new entry point also needs a line in `entryPoints` in `scripts/signatures.ts`, and a page. Entry points in `partialPages` also export the parts of their own view, and their pages can leave exports out.
 
 ## Tests on the pages
 

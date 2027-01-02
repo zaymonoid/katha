@@ -149,6 +149,24 @@ test("signatures", () => {
   ]);
 });
 
+test("signatures of a partial page", () => {
+  const declared = readModule(
+    new Map([["a", "export declare function f(): void;\nexport declare function g(): void;"]]),
+    "a",
+  );
+  const check = (code: string, partial: boolean) =>
+    signatureProblems(
+      { file, content: `## f\n\n${block("ts twoslash signature", code)}` },
+      declared,
+      { partial },
+    ).map(({ message }) => message);
+  const f = "declare function f(): void;";
+
+  expect(check(f, true)).toEqual([]);
+  expect(check(f, false)).not.toEqual([]);
+  expect(check("declare function f(): number;", true)).not.toEqual([]);
+});
+
 test("sidebar", () => {
   const page = (url: string): Node => ({ type: "page", name: url, url });
   const tree = (...children: Node[]): Root => ({ name: "", children });

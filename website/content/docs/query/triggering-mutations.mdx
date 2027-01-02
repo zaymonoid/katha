@@ -117,12 +117,12 @@ const submitProfile = takeEvery(["profile/submit"], (action, ctx) =>
 
 Every mutation uses the same action ids:
 
-| `MutationActionId` | Id                         | Data                                                       |
-| ------------------ | -------------------------- | ---------------------------------------------------------- |
-| `run`              | `katha/mutation/run`       | `name`, `variables`                                        |
-| `started`          | `katha/mutation/started`   | `name`, `intentId`, `variables`, `targets`, `submittedAt`  |
-| `success`          | `katha/mutation/success`   | `name`, `intentId`, `invalidations`                        |
-| `error`            | `katha/mutation/error`     | `name`, `intentId`, `error`                                |
+| `MutationActionId` | Id                               | Data                                                       |
+| ------------------ | -------------------------------- | ---------------------------------------------------------- |
+| `run`              | `katha/query/mutation/run`       | `name`, `variables`                                        |
+| `started`          | `katha/query/mutation/started`   | `name`, `intentId`, `variables`, `targets`, `submittedAt`  |
+| `success`          | `katha/query/mutation/success`   | `name`, `intentId`, `invalidations`                        |
+| `error`            | `katha/query/mutation/error`     | `name`, `intentId`, `error`                                |
 
 Compare `action.data.name` to respond to one mutation:
 

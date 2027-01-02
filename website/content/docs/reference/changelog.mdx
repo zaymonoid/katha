@@ -13,14 +13,24 @@ katha follows [Semantic Versioning](https://semver.org/). Before version 1.0, a 
 - Keep `yield* ctx.put(…)` in processes, and `yield* store.put(…)` on the `Store` that `makeStore` returns.
 - If you write a store handle by hand, such as a fake in a test, add `dispatch` beside `put`, as the same function. A handle with only `put` does not type-check, and throws when katha dispatches through the handle.
 - If you copy a store handle and replace only `put`, such as in a logging wrapper, replace `dispatch` too. The copy still type-checks, but katha's own actions no longer go through your `put`.
+- Replace `@zaymonoid/katha/query-devtools` with `@zaymonoid/katha/query-inspector`. The `<query-devtools>` element is now `<katha-query-inspector>`, and the `QueryDevtools` class is `KathaQueryInspector`. To get the button and the docked window back, [mount the query inspector in the shell](/docs/devtools#setup).
+- If only the query devtools needed Tailwind CSS, remove its `@source` line for katha. The query inspector has its own styles.
+- If you styled the query devtools, use the `root` CSS part. The `button-position`, `position` and `open` attributes are now on [the shell](/docs/devtools#the-shell). The `--query-devtools-height` property and the `trigger` part of the old element are gone.
+- If your code compares [mutation action ids](/docs/query/triggering-mutations#responding-to-the-result) as strings, change `katha/mutation/…` to `katha/query/mutation/…`. Code that uses `MutationActionId` needs no change.
 
 ### Added
 
+- The [debugger](/docs/devtools/debugger), in `@zaymonoid/katha/debugger`: a log of every action with its cause, state diffs, stepping back, and export and import of a session.
+- The [devtools shell](/docs/devtools), in `@zaymonoid/katha/devtools-shell`, which shows katha's devtools and [your own](/docs/devtools#add-your-own-devtool).
+- [`restore`](/docs/reference/katha#storeconfig) in the config of `makeStore`, and [`makeRestoredState`](/docs/reference/query#makerestoredstate), which makes a saved state with queries safe to continue from.
+- [`StoreInstrument`](/docs/reference/katha#storeinstrument), for tools that wrap a store.
 - `dispatch` on `StoreHandle`. `dispatch` is the new name for the handle's `put`.
 
 ### Changed
 
-- `useMutation` and the [query devtools](/docs/query/devtools) call `dispatch` on the store handle.
+- **Breaking:** the query devtools are now the [query inspector](/docs/devtools/query-inspector), a tab of the shell.
+- **Breaking:** the ids of mutation actions start with `katha/query/mutation/`.
+- `useMutation` and the query inspector call `dispatch` on the store handle.
 
 ### Deprecated
 

@@ -3,7 +3,7 @@ import { visit } from "unist-util-visit";
 import { parseMdx } from "../mdx";
 import type { Doc, Problem } from "./problem";
 
-export type LinkTarget = {
+type LinkTarget = {
   readonly url: string;
   readonly file: string;
   readonly anchors: ReadonlySet<string>;

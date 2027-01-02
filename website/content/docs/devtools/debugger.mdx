@@ -1,0 +1,101 @@
+---
+title: "Debugger"
+description: "The debugger records every action in a store, with its cause and the state it produced, and can show the application in an earlier state."
+---
+
+[Set up the devtools](/docs/devtools#setup) first, or use the [running example](/examples/devtools). The demos on this site, such as the one for [`takeLatest`](/docs/concepts/take-latest), have a Devtools button that opens the debugger.
+
+The log on the left has one row, called a step, for each [action](/docs/concepts/actions). Steps marked `ui` were dispatched, and steps marked `saga` were put by a [process](/docs/concepts/processes). Select a step to inspect it:
+
+| Tab    | Shows                                                       |
+| ------ | ----------------------------------------------------------- |
+| Action | The action                                                  |
+| State  | The state after the action                                  |
+| Diff   | What the action changed in the state                        |
+| Trace  | The actions before and after it in the same chain, and the handlers it started |
+
+To shorten the log, type in the filter or click the name of an action to hide it. `inbox/*` hides every action that starts with `inbox/`.
+
+## Find what caused an action
+
+Steps marked `← #12` were put by a handler that step 12 started. Click the mark to go to step 12.
+
+The Trace tab shows the whole chain as a tree, from the first action to the last. In the running example, archiving a message gives:
+
+```text
+inbox/archive
+└─ katha/query/mutation/run
+   ├─ katha/query/mutation/started
+   └─ katha/query/mutation/success
+      ├─ katha/query/started
+      └─ katha/query/success
+```
+
+katha knows the cause of an action that is put from a [combinator's](/docs/concepts/combinators) handler, a [query](/docs/query) or a [mutation](/docs/query/mutations). An action that your process puts from its own loop has no cause.
+
+## See what a process did
+
+The marks at the right of a step show how its handlers ended. Under the slider, a timeline shows every handler as a bar.
+
+| Mark | Meaning                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------- |
+| ◌    | Running                                                                                      |
+| ✓    | Completed                                                                                    |
+| ✕    | Failed                                                                                       |
+| ⊘    | Interrupted, for example by [`takeLatest`](/docs/concepts/take-latest)                       |
+| ↷    | Dropped: [`takeLeading`](/docs/concepts/take-leading) was busy, or [`debounce`](/docs/concepts/debounce) received a newer action |
+
+The Trace tab lists the handlers that the step started, with their duration. For a failed handler, it also prints the error.
+
+## Step back
+
+Press <kbd>←</kbd> and <kbd>→</kbd>, drag the slider, or click Jump on a step. The application shows the state after that step. Press <kbd>Esc</kbd> or click Go live to return to the latest state. ▶ plays the steps in order from the selected one, or from the first step when you are live.
+
+While the debugger tab is open, these keys work from anywhere on the page except in a text field.
+
+While you look at an earlier state:
+
+- Processes do not see it. A query does not fetch for a state you are only looking at.
+- Running handlers and timers continue. The actions they put are recorded, and the page shows their effect when you go live.
+- Actions that you dispatch, for example by clicking in the application, are recorded too. The page does not change, and no handler starts. When you go live, processes receive those actions in order.
+
+Stepping back does not undo side effects. A request that was sent stays sent.
+
+## Commit and revert
+
+- **Commit** makes the state you are looking at the new starting point, and clears the log. The store continues from that state.
+- **Revert** clears the log, and returns the store to the last starting point. This is the initial state until you commit or import, or until the log is [full](#limits).
+
+Both put the store live. Actions dispatched while you looked at an earlier state are removed from the log, but processes still receive them, so a request can still be sent.
+
+Neither one restarts processes or interrupts running handlers.
+
+## Export and import a session
+
+Export downloads the starting state and the steps as a JSON file. Import loads such a file, for example one from a bug report. You can then step through the session.
+
+An import runs your current [reducer](/docs/concepts/reducers) on the recorded actions. To test a fix in a reducer, export a session with the bug, change the reducer, reload the page and import the file.
+
+Processes do not receive the imported actions. They see only the last state, so a query fetches what that state needs. Add [`restore`](/docs/devtools#restoring-mutations) to the store if the application has mutations.
+
+<Callout type="warn" title="A session contains the whole state">
+Check an exported file for personal data and tokens before you send the file to someone.
+</Callout>
+
+Values that JSON cannot represent, such as a `Map`, a `Set` or a `Date`, do not survive an export.
+
+## Dispatch an action
+
+Type an action as JSON in the field under the log, and click Dispatch. The store receives it as if the application had dispatched it. The action's type is not checked.
+
+## Pause recording
+
+Click Recording to pause. The application continues as usual, and the log shows the actions sent during the pause as one step.
+
+## Limits
+
+- The log keeps 500 steps. Older steps are merged into the starting state. To change the number, pass [`maxAge`](/docs/reference/debugger#debuggeroptions) to `makeDebugger`.
+- Reloading the page clears the log. Export the session first to keep it.
+- The reducer must be pure, because the debugger runs the reducer again for an import and for actions sent while you look at an earlier state.
+- The debugger identifies an action by its object. If you send the same object twice, its source and cause can be wrong. Create a new object each time, as [`makeAction`](/docs/reference/query#mutationdefinition) does.
+- State outside the store, such as a component's own state or the address bar, does not step back.

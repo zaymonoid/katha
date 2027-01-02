@@ -20,6 +20,7 @@
       "@/*": ["./*"],
       "@zaymonoid/katha": ["../src/index.ts"],
       "@zaymonoid/katha/*": ["../src/*.ts"],
+      "@katha-examples/demo-app": ["../examples/demo-app/mod.ts"],
       "effect": ["./node_modules/effect/dist/index"],
       "fast-equals": ["./node_modules/fast-equals"],
       "lit": ["./node_modules/lit/index"],

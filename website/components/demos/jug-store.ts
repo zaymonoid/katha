@@ -15,6 +15,7 @@ import {
   defineQuery,
   initialQueriesState,
   MutationActionId,
+  makeRestoredState,
   type OverlayIntent,
   QueryActionId,
   type QueryState,
@@ -123,7 +124,12 @@ const makeLogProcess = (now: () => number) => {
       const entry = (note: string, discarded = false) =>
         ctx.put({
           id: "demo/log",
-          data: { at: now(), action: action.id.replace("katha/", ""), note, discarded },
+          data: {
+            at: now(),
+            action: action.id.replace(/^katha\/(query\/(?=mutation\/))?/, ""),
+            note,
+            discarded,
+          },
         });
       switch (action.id) {
         case MutationActionId.started: {
@@ -167,6 +173,7 @@ export const makeJug = () => {
     initialState: { queries: initialQueriesState, log: [] },
     reduce,
     process: rootProcess,
+    restore: makeRestoredState,
   };
   return { config, nextDrop };
 };

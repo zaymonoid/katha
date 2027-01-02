@@ -19,6 +19,30 @@ const tutorialSteps = {
   "toast.css": ["clear"],
 };
 
+/** Guides whose blocks each match the file with the same path in a snippet directory. */
+const guides = {
+  "structuring-an-app": {
+    directory: "snippets/structure",
+    titles: [
+      "features/toasts/toasts.ts",
+      "features/session/session.ts",
+      "store/state.ts",
+      "store/combinators.ts",
+      "features/profile/api.ts",
+      "features/profile/queries.ts",
+      "features/profile/mutations.ts",
+      "features/profile/process.ts",
+      "features/toasts/process.ts",
+      "store/store.ts",
+      "boot.ts",
+    ],
+  },
+  services: {
+    directory: "snippets/services",
+    titles: ["api-client.ts", "state.ts", "sign-out.ts", "user.ts", "store.ts"],
+  },
+};
+
 export const printedFiles: readonly PrintedFile[] = [
   ...Object.entries(tutorialSteps).flatMap(([title, steps]) =>
     steps.map((step, index) => ({
@@ -29,86 +53,13 @@ export const printedFiles: readonly PrintedFile[] = [
     })),
   ),
   { page: "content/landing.mdx", title: "auto-dismiss.ts", snippet: "snippets/auto-dismiss.ts" },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "features/toasts/toasts.ts",
-    snippet: "snippets/structure/features/toasts/toasts.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "features/session/session.ts",
-    snippet: "snippets/structure/features/session/session.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "store/state.ts",
-    snippet: "snippets/structure/store/state.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "store/combinators.ts",
-    snippet: "snippets/structure/store/combinators.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "features/profile/api.ts",
-    snippet: "snippets/structure/features/profile/api.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "features/profile/queries.ts",
-    snippet: "snippets/structure/features/profile/queries.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "features/profile/mutations.ts",
-    snippet: "snippets/structure/features/profile/mutations.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "features/profile/process.ts",
-    snippet: "snippets/structure/features/profile/process.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "features/toasts/process.ts",
-    snippet: "snippets/structure/features/toasts/process.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "store/store.ts",
-    snippet: "snippets/structure/store/store.ts",
-  },
-  {
-    page: "content/docs/guides/structuring-an-app.mdx",
-    title: "boot.ts",
-    snippet: "snippets/structure/boot.ts",
-  },
-  {
-    page: "content/docs/guides/services.mdx",
-    title: "api-client.ts",
-    snippet: "snippets/services/api-client.ts",
-  },
-  {
-    page: "content/docs/guides/services.mdx",
-    title: "state.ts",
-    snippet: "snippets/services/state.ts",
-  },
-  {
-    page: "content/docs/guides/services.mdx",
-    title: "sign-out.ts",
-    snippet: "snippets/services/sign-out.ts",
-  },
-  {
-    page: "content/docs/guides/services.mdx",
-    title: "user.ts",
-    snippet: "snippets/services/user.ts",
-  },
-  {
-    page: "content/docs/guides/services.mdx",
-    title: "store.ts",
-    snippet: "snippets/services/store.ts",
-  },
+  ...Object.entries(guides).flatMap(([guide, { directory, titles }]) =>
+    titles.map((title) => ({
+      page: `content/docs/guides/${guide}.mdx`,
+      title,
+      snippet: `${directory}/${title}`,
+    })),
+  ),
   {
     page: "content/docs/guides/testing.mdx",
     title: "wait-for.ts",

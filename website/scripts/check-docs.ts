@@ -18,7 +18,7 @@ import { type Doc, format, type Problem } from "./checks/problem";
 import { sidebarProblems } from "./checks/sidebar";
 import { signatureProblems } from "./checks/signatures";
 import { printedFiles } from "./printed";
-import { loadDeclarations } from "./signatures";
+import { loadDeclarations, partialPages } from "./signatures";
 
 process.chdir(path.resolve(import.meta.dirname, ".."));
 
@@ -39,6 +39,13 @@ const pages = await Promise.all(
   }),
 );
 
+/** Pages outside the docs that the docs link to. */
+const examples = (await read("app/examples/*/page.tsx")).map(({ file }) => ({
+  url: path.dirname(file).replace(/^app/, ""),
+  file,
+  anchors: new Set<string>(),
+}));
+
 /** MDX that components import. */
 const fragments = await read("content/*.mdx");
 for (const { file } of fragments) await import(pathToFileURL(file).href);
@@ -49,13 +56,15 @@ const files = new Map([...mdx, ...code].map(({ file, content }) => [file, conten
 const declarations = await loadDeclarations();
 
 const problems: readonly Problem[] = [
-  ...[...mdx, ...code].flatMap((doc) => linkProblems(doc, pages)),
+  ...[...mdx, ...code].flatMap((doc) => linkProblems(doc, [...pages, ...examples])),
   ...mdx.flatMap(uncheckedExamples),
   ...mdx.flatMap(integrationTabProblems),
   ...printedProblems(printedFiles, (file) => files.get(file)),
   ...[...declarations].flatMap(([entry, declared]) => {
     const file = `content/docs/reference/${entry}.mdx`;
-    return signatureProblems({ file, content: files.get(file) ?? "" }, declared);
+    return signatureProblems({ file, content: files.get(file) ?? "" }, declared, {
+      partial: partialPages.has(entry),
+    });
   }),
   ...sidebarProblems(pages, sidebarTree(source.getPageTree())),
   ...descriptionProblems(pages),

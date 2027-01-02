@@ -21,12 +21,6 @@ const config = {
   // Pages and demos import katha from ../src, which is outside this package.
   turbopack: {
     root: path.resolve(import.meta.dirname, ".."),
-    rules: {
-      "**/src/query-devtools.ts": {
-        loaders: [path.resolve(import.meta.dirname, "scripts/decorators-loader.cjs")],
-        as: "*.js",
-      },
-    },
   },
 };
 

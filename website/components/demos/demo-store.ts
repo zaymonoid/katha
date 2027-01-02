@@ -40,16 +40,25 @@ export const makeDemoStore = (
     const started = new Set<number>();
     const record = (kind: "started" | "finished" | "interrupted" | "ignored", n: number) =>
       Effect.sync(() => {
+        // The debugger can dispatch actions that have no number, and the demo does not draw those.
+        if (!(n < count)) return;
         if (kind === "started") started.add(n);
         onRecord({ kind, lane: index, n, at: now() });
       });
 
     if (lane.process === "autoDismiss") {
+      // The reducer has its own numbers. The debugger can set them back, so a toast's can repeat.
+      const shown = new Map<number, number[]>();
       return (ctx) =>
         Effect.gen(function* () {
-          yield* takeEvery([action], ({ data }) => record("started", data.id))(ctx);
-          // The reducer numbers the toasts in the same order, from 1.
-          yield* takeEvery([clearId], ({ data }) => record("finished", data.id - 1))(ctx);
+          yield* takeEvery([action], ({ data }, _ctx, { lastId }) => {
+            shown.set(lastId, [...(shown.get(lastId) ?? []), data.id]);
+            return record("started", data.id);
+          })(ctx);
+          yield* takeEvery([clearId], ({ data }) => {
+            const n = shown.get(data.id)?.shift();
+            return n === undefined ? Effect.void : record("finished", n);
+          })(ctx);
           // This store has only the actions of autoDismiss, with ids that TypeScript cannot see.
           yield* (autoDismiss as unknown as DemoProcess)(ctx);
         });

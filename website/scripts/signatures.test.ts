@@ -52,6 +52,16 @@ test("follows re-exports, and keeps overloads and internal types apart", () => {
   expect([...internal.keys()]).toEqual(["Helper"]);
 });
 
+test("resolves a re-export from the folder of the module that contains it", () => {
+  const modules = new Map([
+    ["index", 'export { a } from "./tools/one.ts";'],
+    ["tools/one", 'export { a } from "./two.ts";'],
+    ["tools/two", 'export { a } from "../three.ts";'],
+    ["three", "export declare const a: 1;"],
+  ]);
+  expect([...readModule(modules, "index").exported.keys()]).toEqual(["a"]);
+});
+
 test.each([
   ['export * from "./a.ts";', "cannot read the statement"],
   ['export { a as b } from "./a.ts";', "cannot read the statement"],

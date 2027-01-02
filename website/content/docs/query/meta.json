@@ -9,7 +9,6 @@
     "invalidation",
     "mutations",
     "triggering-mutations",
-    "optimistic-updates",
-    "devtools"
+    "optimistic-updates"
   ]
 }

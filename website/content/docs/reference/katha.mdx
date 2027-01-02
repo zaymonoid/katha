@@ -59,7 +59,24 @@ interface StoreConfig<S, A extends Action, R> {
   readonly initialState: S;
   readonly reduce?: (state: S, action: A) => S | undefined;
   readonly process: Process<S, A, R>;
+  readonly restore?: (state: S) => S;
 }
+```
+
+`restore` returns a state that the store can continue from, when the state came from somewhere else. `makeStore` does not call `restore`. The [debugger](/docs/devtools/debugger) calls it on a state that you commit or import. For a state with queries and mutations, use [`makeRestoredState`](/docs/reference/query#makerestoredstate). The function must be pure.
+
+### StoreInstrument
+
+An [Effect reference](/docs/guides/services) to a function that wraps the config of every store. By default, the function returns the config unchanged. [`makeDebugger().layer`](/docs/reference/debugger#debugger) provides one that records the store. You need `StoreInstrument` only to write a tool.
+
+```ts twoslash signature
+import { Context } from "effect";
+import type { Action, StoreConfig } from "@zaymonoid/katha";
+// ---cut---
+type StoreInstrument = <S, A extends Action, R>(
+  config: StoreConfig<S, A, R>,
+) => StoreConfig<S, A, R>;
+declare const StoreInstrument: Context.Reference<StoreInstrument>;
 ```
 
 ### Store

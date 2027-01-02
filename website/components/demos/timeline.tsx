@@ -1,4 +1,5 @@
 "use client";
+import type { Debugger } from "@zaymonoid/katha/debugger";
 import {
   type CSSProperties,
   type ReactNode,
@@ -22,6 +23,7 @@ import {
   maxRecords,
   summarise,
 } from "@/components/demos/demo";
+import { Devtools } from "@/components/demos/devtools";
 
 /** How long the axis keeps moving after the last handler ends, in milliseconds. */
 const restDelay = 800;
@@ -41,6 +43,7 @@ const useHydrated = () =>
   );
 
 type Session = {
+  readonly appDebugger: Debugger;
   readonly clock: DemoClock;
   readonly dispatch: (duration: number) => void;
   readonly playBurst: (duration: number) => void;
@@ -62,13 +65,14 @@ const startSession = async (
   const { config, nextAction } = makeDemoStore(demo, clock.now, (record) => {
     if (!stopped) onRecord(record);
   });
-  const { handle, stop } = await runStore(config);
+  const { handle, appDebugger, stop } = await runStore(config);
   const dispatch = (duration: number) => {
     if (stopped) return;
     clock.resume();
     handle.dispatch(nextAction(duration));
   };
   return {
+    appDebugger,
     clock,
     dispatch,
     playBurst: (duration) => {
@@ -107,6 +111,7 @@ export function Timeline({ demo, examples, names, variant }: Props) {
   /** Null until the first dispatch, while the example is shown. */
   const [live, setLive] = useState<readonly DemoRecord[] | null>(null);
   const [status, setStatus] = useState<"ready" | "loading" | "failed">("ready");
+  const [appDebugger, setAppDebugger] = useState<Debugger | null>(null);
   const hydrated = useHydrated();
   const session = useRef<Promise<Session> | null>(null);
   const main = useRef<HTMLButtonElement>(null);
@@ -125,15 +130,23 @@ export function Timeline({ demo, examples, names, variant }: Props) {
 
   /** Load the store's code as soon as the visitor reaches for a button. */
   const start = () => {
-    session.current ??= startSession(demo, (record) =>
+    if (session.current !== null) return session.current;
+    const starting = startSession(demo, (record) =>
       setLive((current) => [...(current ?? []), record].slice(-maxRecords)),
     );
-    return session.current;
+    session.current = starting;
+    starting.then(
+      (started) => {
+        if (session.current === starting) setAppDebugger(started.appDebugger);
+      },
+      () => {
+        if (session.current === starting) session.current = null;
+      },
+    );
+    return starting;
   };
   const prepare = () => {
-    start().catch(() => {
-      session.current = null;
-    });
+    start().catch(() => {});
   };
   const stop = () => {
     session.current?.then(
@@ -141,6 +154,7 @@ export function Timeline({ demo, examples, names, variant }: Props) {
       () => {},
     );
     session.current = null;
+    setAppDebugger(null);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: stop reads a ref, on unmount only
   useEffect(() => stop, []);
@@ -152,7 +166,6 @@ export function Timeline({ demo, examples, names, variant }: Props) {
       act(await start());
       setStatus("ready");
     } catch (error) {
-      session.current = null;
       setStatus("failed");
       console.error("The demo's store failed to start", error);
     } finally {
@@ -192,75 +205,78 @@ export function Timeline({ demo, examples, names, variant }: Props) {
   );
 
   return (
-    <section
-      className={story ? "story" : "demo not-prose"}
-      aria-label={`${action} timeline`}
-      data-lanes={lanes.length}
-    >
-      <div className="demo-chart" ref={chart} data-live={live !== null}>
-        {story && <p lang="sa">कथा</p>}
-        {lanes.map((lane, index) => (
-          <div key={lane.process} className="demo-lane">
-            {!story && (
-              <div className="demo-head">
-                <span>
-                  {names[index]}
-                  {lane.process === "debounce" && <small> {lane.wait} ms</small>}
-                </span>
-                {index === 0 && (
+    <>
+      <section
+        className={story ? "story" : "demo not-prose"}
+        aria-label={`${action} timeline`}
+        data-lanes={lanes.length}
+      >
+        <div className="demo-chart" ref={chart} data-live={live !== null}>
+          {story && <p lang="sa">कथा</p>}
+          {lanes.map((lane, index) => (
+            <div key={lane.process} className="demo-lane">
+              {!story && (
+                <div className="demo-head">
                   <span>
-                    {message}
-                    {status === "ready" &&
-                      (live === null ? (
-                        "Example"
-                      ) : (
-                        <button type="button" onClick={clear}>
-                          Clear
-                        </button>
-                      ))}
+                    {names[index]}
+                    {lane.process === "debounce" && <small> {lane.wait} ms</small>}
                   </span>
-                )}
-              </div>
-            )}
-            <LaneLines demo={demo} lane={lane} lines={views[index]} />
-          </div>
-        ))}
-      </div>
-      <div className="demo-controls">
-        {button(
-          "button",
-          <>
-            Dispatch <code>{action}</code>
-          </>,
-          (running) => running.dispatch(duration),
-        )}
-        {burst.length > 1 &&
-          button("button secondary", "Play burst", (running) => running.playBurst(duration))}
-        {story && message}
-        {options.length > 1 && (
-          <Choice
-            label={label}
-            options={options.map((ms) => [ms, `${ms / 1000} s`])}
-            value={duration}
-            onChange={setDuration}
-          />
-        )}
-      </div>
-      <p className="sr-only" role="status">
-        {live !== null && settled
-          ? `${records.length === maxRecords ? `Last ${maxRecords} records: ` : ""}${plural(dispatched, "action")}. ${lanes.map((lane, index) => summarise(lane, views[index])).join(". ")}.`
-          : ""}
-      </p>
-      {records.length > 0 && (
-        <ol className="sr-only" aria-label={live === null ? "Example" : "Log"}>
-          {records.map((record) => (
-            <li key={`${record.kind}-${"lane" in record ? record.lane : ""}-${record.n}`}>
-              {(record.at / 1000).toFixed(2)} s, {describe(record, demo)}
-            </li>
+                  {index === 0 && (
+                    <span>
+                      {message}
+                      {status === "ready" &&
+                        (live === null ? (
+                          "Example"
+                        ) : (
+                          <button type="button" onClick={clear}>
+                            Clear
+                          </button>
+                        ))}
+                    </span>
+                  )}
+                </div>
+              )}
+              <LaneLines demo={demo} lane={lane} lines={views[index]} />
+            </div>
           ))}
-        </ol>
-      )}
-    </section>
+        </div>
+        <div className="demo-controls">
+          {button(
+            "button",
+            <>
+              Dispatch <code>{action}</code>
+            </>,
+            (running) => running.dispatch(duration),
+          )}
+          {burst.length > 1 &&
+            button("button secondary", "Play burst", (running) => running.playBurst(duration))}
+          {story && message}
+          {options.length > 1 && (
+            <Choice
+              label={label}
+              options={options.map((ms) => [ms, `${ms / 1000} s`])}
+              value={duration}
+              onChange={setDuration}
+            />
+          )}
+        </div>
+        <p className="sr-only" role="status">
+          {live !== null && settled
+            ? `${records.length === maxRecords ? `Last ${maxRecords} records: ` : ""}${plural(dispatched, "action")}. ${lanes.map((lane, index) => summarise(lane, views[index])).join(". ")}.`
+            : ""}
+        </p>
+        {records.length > 0 && (
+          <ol className="sr-only" aria-label={live === null ? "Example" : "Log"}>
+            {records.map((record) => (
+              <li key={`${record.kind}-${"lane" in record ? record.lane : ""}-${record.n}`}>
+                {(record.at / 1000).toFixed(2)} s, {describe(record, demo)}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      <Devtools appDebugger={appDebugger} start={start} />
+    </>
   );
 }
 

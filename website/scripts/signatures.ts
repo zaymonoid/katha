@@ -10,14 +10,19 @@ import { promisify } from "node:util";
 import { parseSync } from "rolldown/utils";
 
 /** Entry points by the name of their Reference page. */
-export const entryPoints = {
+const entryPoints = {
   katha: "index",
   react: "react",
   lit: "lit",
   query: "query",
-  "query-devtools": "query-devtools",
+  debugger: "debugger",
+  "query-inspector": "query-inspector",
+  "devtools-shell": "devtools-shell",
 } as const;
-export type EntryPoint = keyof typeof entryPoints;
+type EntryPoint = keyof typeof entryPoints;
+
+/** Entry points that also export the parts of their own view. Their pages print the public API only. */
+export const partialPages: ReadonlySet<EntryPoint> = new Set(["debugger", "devtools-shell"]);
 
 /** Declarations by name. An overloaded function has one string for each overload. */
 type Declarations = ReadonlyMap<string, readonly string[]>;
@@ -145,7 +150,9 @@ const compile = async (): Promise<ReadonlyMap<string, string>> => {
     const tsc = path.join(website, "node_modules/typescript/lib/tsc.js");
     await promisify(execFile)(process.execPath, [tsc, "-p", project]);
     const src = path.join(dir, "out/src");
-    const files = await readdir(src);
+    const files = (await readdir(src, { recursive: true })).filter((file) =>
+      file.endsWith(".d.ts"),
+    );
     return new Map(
       await Promise.all(
         files.map(
@@ -173,7 +180,8 @@ export const readModule = (
       (statement.exported ? exported : internal).push(statement.named);
       continue;
     }
-    const from = readModule(modules, statement.from.replace(/^\.\/|\.ts$/g, ""));
+    const source = path.posix.join(path.posix.dirname(name), statement.from.replace(/\.ts$/, ""));
+    const from = readModule(modules, source);
     for (const reexported of statement.names) {
       const texts = from.exported.get(reexported);
       if (texts === undefined) throw new Error(`${name}: cannot read the export "${reexported}"`);

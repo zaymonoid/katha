@@ -6,7 +6,7 @@ import { visit } from "unist-util-visit";
 
 export const parseMdx = (mdx: string): Root => remark().use(remarkMdx).parse(mdx);
 
-export type CodeBlock = {
+type CodeBlock = {
   readonly lang: string;
   /** Everything after the language: `twoslash title="store.ts"`. */
   readonly meta: string;

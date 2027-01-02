@@ -539,10 +539,10 @@ The ids of the actions that start and report runs. See [Responding to the result
 
 ```ts twoslash signature
 declare const MutationActionId: {
-  readonly run: "katha/mutation/run";
-  readonly started: "katha/mutation/started";
-  readonly success: "katha/mutation/success";
-  readonly error: "katha/mutation/error";
+  readonly run: "katha/query/mutation/run";
+  readonly started: "katha/query/mutation/started";
+  readonly success: "katha/query/mutation/success";
+  readonly error: "katha/query/mutation/error";
 };
 ```
 
@@ -619,6 +619,49 @@ type QueriesAction =
         readonly error: string;
       };
     };
+```
+
+## Restoring saved state
+
+### makeRestoredState
+
+Makes a saved state safe to continue from. Pass the function to `makeStore` as [`restore`](/docs/reference/katha#storeconfig), or call it on a state that you load yourself.
+
+```ts twoslash signature
+import type { QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+declare const makeRestoredState: <
+  S extends {
+    readonly queries: QueriesState;
+  },
+>(
+  state: S,
+) => S;
+```
+
+A saved state can contain a fetch or a mutation that was running when the state was saved. `makeRestoredState` changes the `queries` slice:
+
+- An entry that was being fetched becomes stale, so katha fetches it again. The old data stays visible.
+- A mutation that was pending gets the status `"error"`, and its optimistic update is removed. Its targets become stale.
+
+If nothing was running, the function returns the same object.
+
+### makeRestoredQueries
+
+Does the same for the `queries` slice alone.
+
+```ts twoslash signature
+import type { QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+declare const makeRestoredQueries: (state: QueriesState) => QueriesState;
+```
+
+### RESTORED_INTERRUPTED
+
+The `error` of a mutation that was pending in a restored state.
+
+```ts twoslash signature
+declare const RESTORED_INTERRUPTED = "Interrupted: restored with no handler running";
 ```
 
 ## Functions for tools

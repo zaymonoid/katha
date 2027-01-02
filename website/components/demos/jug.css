@@ -174,15 +174,3 @@
     margin-right: 0.4em;
   }
 }
-
-/* A transform makes the frame, not the window, the reference for the panel's fixed position. */
-.demo-devtools {
-  position: relative;
-  overflow: hidden;
-  height: max(24rem, 44vh);
-  margin-block: 1.5rem;
-  border: 1px solid var(--color-fd-border);
-  border-radius: 0.5rem;
-  background: var(--color-fd-card);
-  transform: translateZ(0);
-}

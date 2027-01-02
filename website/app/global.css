@@ -12,12 +12,10 @@
 @import "./katha-word.css";
 @import "../components/demos/jug.css";
 @import "../components/demos/life.css";
+@import "../components/demos/devtools.css";
 @import "../components/demos/toasts.css";
 @import "../components/link-card.css";
 @import "../components/diagrams/diagram.css";
-
-/* The devtools panel on its docs page uses these classes. */
-@source "../../src/query-devtools.ts";
 
 /*
  * Peacock is the interface colour. Marigold marks events: things that happened at a point in time.
@@ -215,7 +213,7 @@ body:has(.home) {
 
 .home-links {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
   gap: 1.5rem;
   margin-top: 4rem;
 }
@@ -244,7 +242,7 @@ body:has(.home) {
   color: var(--color-fd-muted-foreground);
 }
 
-/* Sidebar: about 40 pages in nine groups. The drawer on phones keeps taller rows for touch. */
+/* Sidebar. The drawer on phones keeps taller rows for touch. */
 :is(#nd-sidebar, #nd-sidebar-mobile) p {
   margin-top: 1.125rem;
   margin-bottom: 0.125rem;

@@ -6,7 +6,7 @@ import SearchDialog from "@/components/search";
 
 export function Provider({ children }: { children: ReactNode }) {
   return (
-    <RootProvider search={{ SearchDialog }}>
+    <RootProvider search={{ SearchDialog }} theme={{ hotKey: false }}>
       {children}
       <LinkCardRoot />
     </RootProvider>

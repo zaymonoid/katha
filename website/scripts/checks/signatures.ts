@@ -2,10 +2,14 @@ import { codeBlocks, hasFlag, visibleCode } from "../mdx";
 import { comparable, declarationsIn, type EntryDeclarations } from "../signatures";
 import type { Doc, Problem } from "./problem";
 
-/** Differences between the signatures on a Reference page and the declarations of ../src. */
+/**
+ * Differences between the signatures on a Reference page and the declarations of ../src.
+ * A partial page does not have to print every export.
+ */
 export const signatureProblems = (
   { file, content }: Doc,
   { exported, internal }: EntryDeclarations,
+  { partial = false }: { readonly partial?: boolean } = {},
 ): readonly Problem[] => {
   const blocks = codeBlocks(content).filter((block) => hasFlag(block, "signature"));
   const inBlocks = (select: (code: string) => string) =>
@@ -29,6 +33,7 @@ export const signatureProblems = (
 
   const incomplete = [...exported].flatMap(([name, texts]) => {
     const shown = printed.filter((signature) => signature.name === name);
+    if (partial && shown.length === 0) return [];
     const missing = texts.filter((text) => !shown.some((s) => s.text === comparable(text)));
     // Types that katha does not export are printed if a visible signature uses them.
     const unprinted = [...internal.keys()].filter(
