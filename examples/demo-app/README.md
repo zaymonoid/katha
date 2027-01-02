@@ -31,11 +31,13 @@ features/inbox/
   process.ts           mark read after a second; send archives after four
   select.ts            selectInboxView: everything the view renders, as data
   inbox-view.ts        <demo-app>
+  inbox_test.ts        the slice, the selectors and the processes
 ```
 
-`tests/demo_app_test.ts` tests the slice and the selectors as pure functions,
-and the processes against a fake `MailApi` on a test clock.
+`inbox_test.ts` tests the slice and the selectors as pure functions, and the
+processes against a fake `MailApi` on a test clock. Run it with `deno task test`
+here; the root `deno task test` runs it too.
 
 It is a [Deno workspace](https://docs.deno.com/runtime/fundamentals/workspaces/)
 member with a `name` (so the examples import it by name) but no `version`, so
-it is never published; it has no tasks of its own.
+it is never published.

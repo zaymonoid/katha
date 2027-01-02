@@ -24,10 +24,10 @@ import {
   type QueriesAction,
   type QueriesState,
   type QueryState,
-} from "../src/query.ts";
-import type { StoreHandle } from "../src/types.ts";
+} from "../../src/query.ts";
+import type { StoreHandle } from "../../src/types.ts";
 
-const { KathaQueryInspector } = await import("../src/query-inspector.ts");
+const { KathaQueryInspector } = await import("../../src/query-inspector.ts");
 
 // Lit and happy-dom manage their own timers; disable Deno's leak detection.
 const sanitize = { sanitizeResources: false, sanitizeOps: false };

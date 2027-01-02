@@ -14,8 +14,8 @@ Object.assign(globalThis, {
 
 import { assert, assertEquals } from "@std/assert";
 import { Effect } from "effect";
-import type { DebuggerAction, DebuggerState, HandlerRun } from "../src/debugger.ts";
-import { makeDebugger, makeDebuggerReducer, makeDebuggerState } from "../src/debugger.ts";
+import type { DebuggerAction, DebuggerState, HandlerRun } from "../../src/debugger.ts";
+import { makeDebugger, makeDebuggerReducer, makeDebuggerState } from "../../src/debugger.ts";
 import {
   ancestorsOf,
   chainOf,
@@ -42,15 +42,15 @@ import {
   stepLabel,
   timeWindow,
   traceTree,
-} from "../src/devtools/debugger-ui.ts";
+} from "../../src/devtools/debugger-ui.ts";
 import {
   makeViewState,
   reduceView,
   type ViewAction,
   type ViewState,
-} from "../src/devtools/view.ts";
-import { makeStore } from "../src/makeStore.ts";
-import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
+} from "../../src/devtools/view.ts";
+import { makeStore } from "../../src/makeStore.ts";
+import { reduce, type State, settle, type TestAction } from "../test-helpers.ts";
 
 const sanitize = { sanitizeResources: false, sanitizeOps: false };
 
@@ -301,7 +301,7 @@ Deno.test({
 
       const el = (yield* Effect.promise(async () =>
         devtools.load(),
-      )) as import("../src/devtools/debugger-element.ts").KathaDebugger;
+      )) as import("../../src/devtools/debugger-element.ts").KathaDebugger;
       assertEquals(el.tagName, "KATHA-DEBUGGER");
       assertEquals(el.handle, devtools.handle);
       el.active = true;
@@ -344,7 +344,7 @@ Deno.test({
   ...sanitize,
   fn: () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() => import("../src/devtools/debugger-element.ts"));
+      yield* Effect.promise(() => import("../../src/devtools/debugger-element.ts"));
       const debuggerForDebugger = makeDebugger();
       const appDebugger = makeDebugger({ instrumentSelf: debuggerForDebugger.instrument });
       const app = yield* makeStore(
@@ -354,7 +354,7 @@ Deno.test({
       yield* settle(() => appDebugger.handle.getState().steps.length === 1);
       const el = document.createElement(
         "katha-debugger",
-      ) as import("../src/devtools/debugger-element.ts").KathaDebugger;
+      ) as import("../../src/devtools/debugger-element.ts").KathaDebugger;
       el.active = true;
       el.handle = appDebugger.handle;
       document.body.appendChild(el);

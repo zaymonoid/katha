@@ -11,8 +11,8 @@ import {
   makeDebuggerState,
   toSession,
   visibleState,
-} from "../src/debugger.ts";
-import { reduce, type State, type TestAction } from "./test-helpers.ts";
+} from "../../src/debugger.ts";
+import { reduce, type State, type TestAction } from "../test-helpers.ts";
 
 type H = DebuggerState<State, TestAction>;
 type DA = DebuggerAction<State, TestAction>;

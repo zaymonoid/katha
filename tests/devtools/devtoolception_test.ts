@@ -2,9 +2,9 @@
 
 import { assert, assertEquals } from "@std/assert";
 import { Effect } from "effect";
-import { makeDebugger, visibleState } from "../src/debugger.ts";
-import { makeStore } from "../src/makeStore.ts";
-import { reduce, type State, settle, type TestAction } from "./test-helpers.ts";
+import { makeDebugger, visibleState } from "../../src/debugger.ts";
+import { makeStore } from "../../src/makeStore.ts";
+import { reduce, type State, settle, type TestAction } from "../test-helpers.ts";
 
 const setup = Effect.gen(function* () {
   const debuggerForDebugger = makeDebugger({ now: () => 0 });

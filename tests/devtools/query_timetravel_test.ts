@@ -18,8 +18,8 @@ import {
   type Session,
   toSession,
   visibleState,
-} from "../src/debugger.ts";
-import { combineReducers, makeStore } from "../src/index.ts";
+} from "../../src/debugger.ts";
+import { combineReducers, makeStore } from "../../src/index.ts";
 import {
   defineMutation,
   defineQuery,
@@ -29,10 +29,10 @@ import {
   type QueriesState,
   queriesReducer,
   RESTORED_INTERRUPTED,
-} from "../src/query.ts";
-import { CurrentTrigger } from "../src/trace.ts";
-import type { Action } from "../src/types.ts";
-import { captureLogs, settle } from "./test-helpers.ts";
+} from "../../src/query.ts";
+import { CurrentTrigger } from "../../src/trace.ts";
+import type { Action } from "../../src/types.ts";
+import { captureLogs, settle } from "../test-helpers.ts";
 
 // ---------------------------------------------------------------------------
 // App under debug: a nav slice choosing a user, a user query, a rename mutation

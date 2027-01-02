@@ -416,6 +416,7 @@
     "members": {
       "examples/demo-app": {
         "dependencies": [
+          "jsr:@std/assert@1",
           "npm:effect@4",
           "npm:lit@3"
         ]

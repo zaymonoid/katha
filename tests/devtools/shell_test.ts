@@ -19,12 +19,12 @@ Object.assign(globalThis, {
 
 import { assert, assertEquals, assertStrictEquals } from "@std/assert";
 import { Effect } from "effect";
-import { makeDebugger } from "../src/debugger.ts";
-import { initialQueriesState, type QueriesAction, type QueriesState } from "../src/query.ts";
-import type { StoreHandle } from "../src/types.ts";
-import { settle } from "./test-helpers.ts";
+import { makeDebugger } from "../../src/debugger.ts";
+import { initialQueriesState, type QueriesAction, type QueriesState } from "../../src/query.ts";
+import type { StoreHandle } from "../../src/types.ts";
+import { settle } from "../test-helpers.ts";
 
-const shellModule = await import("../src/devtools-shell.ts");
+const shellModule = await import("../../src/devtools-shell.ts");
 const {
   activeTab,
   clampHeight,
@@ -36,10 +36,10 @@ const {
   parsePrefs,
   SHELL_ATTRIBUTE,
 } = shellModule;
-type Devtool = import("../src/devtools-shell.ts").Devtool;
-type Shell = import("../src/devtools-shell.ts").KathaDevtoolsShell;
-type DebuggerTab = import("../src/debugger.ts").KathaDebugger;
-type QueryTab = import("../src/query-inspector.ts").KathaQueryInspector;
+type Devtool = import("../../src/devtools-shell.ts").Devtool;
+type Shell = import("../../src/devtools-shell.ts").KathaDevtoolsShell;
+type DebuggerTab = import("../../src/debugger.ts").KathaDebugger;
+type QueryTab = import("../../src/query-inspector.ts").KathaQueryInspector;
 
 // Lit and happy-dom manage their own timers; disable Deno's leak detection.
 const sanitize = { sanitizeResources: false, sanitizeOps: false };
@@ -363,7 +363,7 @@ Deno.test({
   fn: fresh(async () => {
     // A computed specifier: loaded at run time as a module of its own, and
     // kept out of type checking, where its global declarations would clash.
-    const specifier = "../src/devtools-shell.ts?copy=2";
+    const specifier = "../../src/devtools-shell.ts?copy=2";
     const copy: {
       KathaDevtoolsShell: unknown;
       ensureDevtoolsShell: () => HTMLElement;
@@ -381,7 +381,7 @@ Deno.test({
 // The real tools
 // ---------------------------------------------------------------------------
 
-const { makeQueryInspector } = await import("../src/query-inspector.ts");
+const { makeQueryInspector } = await import("../../src/query-inspector.ts");
 
 const queryStore: StoreHandle<{ queries: QueriesState }, QueriesAction> = {
   dispatch: () => {},

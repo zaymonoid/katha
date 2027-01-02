@@ -2,7 +2,7 @@
 
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { Cause, Effect, Exit, Scope } from "effect";
-import { combinators } from "../src/combinators.ts";
+import { combinators } from "../../src/combinators.ts";
 import {
   type DebuggerAction,
   type DebuggerState,
@@ -15,10 +15,10 @@ import {
   makeDebuggerState,
   runError,
   withHandlerTracer,
-} from "../src/debugger.ts";
-import { makeStore } from "../src/makeStore.ts";
-import type { Action, Process } from "../src/types.ts";
-import { captureLogs, letProcessSubscribe, settle } from "./test-helpers.ts";
+} from "../../src/debugger.ts";
+import { makeStore } from "../../src/makeStore.ts";
+import type { Action, Process } from "../../src/types.ts";
+import { captureLogs, letProcessSubscribe, settle } from "../test-helpers.ts";
 
 type State = { readonly log: readonly string[] };
 type Act =

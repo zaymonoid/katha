@@ -2,18 +2,18 @@
 
 import { assert, assertEquals } from "@std/assert";
 import { Context, Effect, Layer, ManagedRuntime, PubSub, Stream, SubscriptionRef } from "effect";
-import { takeEvery } from "../src/combinators.ts";
-import { makeDebugger, visibleState, withTrigger } from "../src/debugger.ts";
-import { makeStore } from "../src/makeStore.ts";
-import { createStoreRef } from "../src/ref.ts";
-import type { Store, StoreContext } from "../src/types.ts";
+import { takeEvery } from "../../src/combinators.ts";
+import { makeDebugger, visibleState, withTrigger } from "../../src/debugger.ts";
+import { makeStore } from "../../src/makeStore.ts";
+import { createStoreRef } from "../../src/ref.ts";
+import type { Store, StoreContext } from "../../src/types.ts";
 import {
   letProcessSubscribe,
   reduce,
   type State,
   settle,
   type TestAction,
-} from "./test-helpers.ts";
+} from "../test-helpers.ts";
 
 const setup = <R>(process: Parameters<typeof makeStore<State, TestAction, R>>[0]["process"]) =>
   Effect.gen(function* () {

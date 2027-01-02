@@ -1,24 +1,28 @@
 /**
- * The demo app is the example of how to structure a katha app, so it is
- * tested the way the docs suggest: the slice and the selectors as pure
- * functions, and the processes against a fake `MailApi` on a test clock.
+ * The inbox, tested the way the docs suggest: the slice and the selectors as
+ * pure functions, and the processes against a fake `MailApi` on a test clock.
  */
 
 import { assert, assertEquals, assertExists } from "@std/assert";
 import { MutationActionId } from "@zaymonoid/katha/query";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  MailApi,
-  MailError,
-  type MessageSummary,
-} from "../examples/demo-app/features/inbox/api.ts";
-import { inboxReducer, initialInboxState } from "../examples/demo-app/features/inbox/inbox.ts";
-import { archiveMessages } from "../examples/demo-app/features/inbox/mutations.ts";
-import { selectInboxView } from "../examples/demo-app/features/inbox/select.ts";
-import { initialState } from "../examples/demo-app/store/state.ts";
-import { AppStore, AppStoreLive } from "../examples/demo-app/store/store.ts";
-import { letProcessSubscribe, settle } from "./test-helpers.ts";
+import { initialState } from "../../store/state.ts";
+import { AppStore, AppStoreLive } from "../../store/store.ts";
+import { MailApi, MailError, type MessageSummary } from "./api.ts";
+import { inboxReducer, initialInboxState } from "./inbox.ts";
+import { archiveMessages } from "./mutations.ts";
+import { selectInboxView } from "./select.ts";
+
+/** Let forked fibers run: the store's processes, or a handler after a put. */
+const letProcessesRun = Effect.yieldNow.pipe(Effect.repeat({ times: 5 }));
+
+/** Yield until `holds()`. A test clock never fires a timeout, so this counts yields instead. */
+const settle = (holds: () => boolean) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 1000 && !holds(); i++) yield* Effect.yieldNow;
+    if (!holds()) return yield* Effect.die(new Error("settle: the condition never held"));
+  });
 
 const summary = (id: string, unread = false): MessageSummary => ({
   id,
@@ -150,7 +154,7 @@ const makeTestApi = (list: readonly MessageSummary[]) => {
 
 /** Let forked handlers reach their sleep, then move the test clock on. */
 const advance = (duration: Parameters<typeof TestClock.adjust>[0]) =>
-  Effect.andThen(letProcessSubscribe, TestClock.adjust(duration));
+  Effect.andThen(letProcessesRun, TestClock.adjust(duration));
 
 const runApp = <A>(
   list: readonly MessageSummary[],
@@ -159,7 +163,7 @@ const runApp = <A>(
   const api = makeTestApi(list);
   return Effect.gen(function* () {
     const app = yield* AppStore;
-    yield* letProcessSubscribe;
+    yield* letProcessesRun;
     yield* settle(() => selectInboxView(app.handle.getState()).messages !== null);
     return yield* test(app, api.writes);
   }).pipe(
