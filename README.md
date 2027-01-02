@@ -8,8 +8,6 @@ Saga-pattern state management built on [Effect-TS](https://effect.website) struc
 
 > ⚠️ **Pre-1.0 experimental release.** The API is unstable and may change between versions. Expect breaking changes without notice.
 
----
-
 ## In the Beginning
 
 As Effect grows in popularity, developers need a way to manage application state that leverages the runtime they're already using — without being locked to a specific UI library.
@@ -28,8 +26,6 @@ See it running in the [quick start](https://katha.zaymonoid.com/docs/quick-start
 
 **Leverage the power of Effect for state, and let UI libraries do the thing they're actually good at.** Bridge katha natively into your reactive UI library of choice — [React](https://katha.zaymonoid.com/docs/ui/react) via hooks, [Lit](https://katha.zaymonoid.com/docs/ui/lit) via reactive controllers, or [write your own](https://katha.zaymonoid.com/docs/ui/write-your-own). **Effect types never leak to the UI**: components read plain values and call `dispatch`.
 
----
-
 ## Install
 
 ```bash
@@ -42,8 +38,6 @@ deno add jsr:@zaymonoid/katha npm:effect@^4
 
 katha is compatible with [Effect 4](https://github.com/Effect-TS/effect).
 
----
-
 ## What's in the box
 
 - **[Combinators](https://katha.zaymonoid.com/docs/concepts/combinators)** — saga-style concurrency strategies for handling actions. Run them all, keep the latest, ignore the rest, or wait for quiet.
@@ -52,8 +46,6 @@ katha is compatible with [Effect 4](https://github.com/Effect-TS/effect).
 - **[Services](https://katha.zaymonoid.com/docs/guides/services)** — provide a dependency once, where you build the store. Leaving it out is a type error, not a runtime surprise.
 - **[Testing](https://katha.zaymonoid.com/docs/guides/testing)** — testing against a fake is the same wiring with a different layer.
 - **[Devtools](https://katha.zaymonoid.com/docs/devtools)** — time travel, state diffs, and which action caused which. [Try them on a running app](https://katha.zaymonoid.com/examples/devtools).
-
----
 
 ## License
 
