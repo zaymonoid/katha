@@ -201,7 +201,7 @@ export const visibleState = <S, A extends Action>(h: DebuggerState<S, A>): S =>
 export const isTravelling = <S, A extends Action>(h: DebuggerState<S, A>): boolean =>
   h.cursor !== null;
 
-/** The steps a given step caused, transitively — the saga chain it set off. */
+/** The steps a given step caused, transitively — the chain it set off. */
 export const effectsOf = <S, A extends Action>(h: DebuggerState<S, A>, seq: number): number[] => {
   const out: number[] = [];
   const frontier = [seq];

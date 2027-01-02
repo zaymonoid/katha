@@ -126,26 +126,11 @@ function DebuggerView({ appDebugger }: { readonly appDebugger: Debugger }) {
 
 /** Styles for inside a devtool's shadow root, which the page's CSS does not reach. */
 const inlineStyles = `
-:host { container-type: inline-size; }
+/* The library's own colours suit its dark palette only. */
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-:is(button, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The view is short. */
 .lanes-legend { display: none; }
 .chips { flex-wrap: nowrap; overflow-x: auto; }
-@container (max-width: 42rem) {
-  .toolbar { flex-wrap: wrap; }
-  .toolbar .sep { display: none; }
-  .slider { flex-wrap: wrap; }
-  .slider .pos { min-width: 0; margin-left: auto; }
-  .slider .track { flex: 1 0 100%; order: 1; margin: 0; }
-  .body { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr) !important; }
-  .split { display: none; }
-  .log, .rows { border-right: 0; }
-  .inspector { border-top: 2px solid var(--line); }
-}
-/* iOS zooms the page when a field with small text gets focus. */
-@media (pointer: coarse) {
-  input, select { font-size: 16px; }
-}
 `;
 
 /** One devtool's element. */

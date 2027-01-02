@@ -43,6 +43,7 @@ import {
   formatDelta,
   formatDuration,
   groupPattern,
+  isAtBottom,
   isLabelHidden,
   type LaneBar,
   labelCounts,
@@ -164,6 +165,8 @@ export class KathaDebugger extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener("keydown", this._onKey);
+    // Back in the page, perhaps after changes it missed: `willUpdate` subscribes again.
+    this.requestUpdate();
   }
 
   disconnectedCallback(): void {
@@ -177,7 +180,8 @@ export class KathaDebugger extends LitElement {
   protected willUpdate(changed: PropertyValues<this>): void {
     // Going out of sight stops playback.
     if (changed.get("active") && !this.active) this._dbg({ id: "debugger/playStopped" });
-    if (this.handle !== this._subscribedTo) {
+    // An update can run after the element has left the page, where nothing would unsubscribe it.
+    if (this.isConnected && this.handle !== this._subscribedTo) {
       this._unsubscribeDevtools();
       this._subscribedTo = this.handle;
       this._unsubscribe = this.handle?.subscribe(() => this.requestUpdate());
@@ -191,10 +195,23 @@ export class KathaDebugger extends LitElement {
   /** The step the log last showed as selected, to scroll only when it changes. */
   private _shownSeq: number | null | undefined;
 
+  /** Whether the log showed the live end with no step selected, to notice going back to it. */
+  private _following = false;
+
+  /** The log is scrolled to its end, so it stays there as steps arrive. */
+  private _atEnd = true;
+
+  private _onLogScroll = (e: Event) => {
+    const rows = e.currentTarget as HTMLElement;
+    // A hidden tab has no height, and says nothing about where the user left the log.
+    if (rows.clientHeight > 0) this._atEnd = isAtBottom(rows);
+  };
+
   /**
-   * While live and following, keep the newest step in view. Otherwise, when
-   * the selected step changes — the cursor moved, or a step was picked outside
-   * the log — scroll its row into view if it is off-screen.
+   * When the selected step changes — the cursor moved, or a step was picked
+   * outside the log — scroll its row into view if it is off-screen. Otherwise
+   * keep the newest step in view if the log was scrolled to its end, and leave
+   * the log alone if the user scrolled up. Going live returns to the end.
    */
   protected updated(): void {
     const h = this.handle?.getState();
@@ -204,12 +221,17 @@ export class KathaDebugger extends LitElement {
     const shown = ui.selected ?? h.steps[viewedIndex(h)]?.seq ?? null;
     const changed = shown !== this._shownSeq;
     this._shownSeq = shown;
-    if (!isTravelling(h) && ui.selected === null) {
-      rows.scrollTop = rows.scrollHeight;
-      return;
-    }
-    if (!changed || !ui.reveal || shown === null) return;
-    const row = rows.querySelector<HTMLElement>(`.row[data-seq="${shown}"]`);
+    const following = !isTravelling(h) && ui.selected === null;
+    if (following && !this._following) this._atEnd = true;
+    this._following = following;
+    if (!following && changed && ui.reveal && shown !== null) this._reveal(rows, shown);
+    else if (this._atEnd) rows.scrollTop = rows.scrollHeight;
+    // A shorter log (a filter, a revert) can reach its end without scrolling.
+    else if (rows.clientHeight > 0) this._atEnd = isAtBottom(rows);
+  }
+
+  private _reveal(rows: HTMLElement, seq: number): void {
+    const row = rows.querySelector<HTMLElement>(`.row[data-seq="${seq}"]`);
     if (!row) return;
     const view = rows.getBoundingClientRect();
     const box = row.getBoundingClientRect();
@@ -219,7 +241,9 @@ export class KathaDebugger extends LitElement {
       rows.scrollTop,
       rows.clientHeight,
     );
-    if (to !== undefined) rows.scrollTop = to;
+    if (to === undefined) return;
+    rows.scrollTop = to;
+    this._atEnd = isAtBottom(rows);
   }
 
   private _unsubscribeDevtools() {
@@ -327,7 +351,7 @@ export class KathaDebugger extends LitElement {
         ${this._renderToolbar(h)} ${this._renderSlider(h, viewed)}
         ${this._renderLanes(h, selectedSeq)}
         ${ui.error ? html`<div class="error" @click=${() => this._dbg({ id: "debugger/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
-        <div class="body" style="grid-template-columns:${splitColumns(ui.logWidth)}">
+        <div class="body" style="--split:${splitColumns(ui.logWidth)}">
           <div class="log">
             ${this._renderLog(ui, h, selectedSeq, viewed, chain)}
             <div
@@ -470,7 +494,7 @@ export class KathaDebugger extends LitElement {
           })}
         </div>
       </div>
-      <ol class="rows">
+      <ol class="rows" @scroll=${this._onLogScroll}>
         ${repeat(
           steps,
           (s) => s.seq,
@@ -506,7 +530,7 @@ export class KathaDebugger extends LitElement {
         <span class="label">${stepLabel(s)}</span>
         ${
           s.kind === "action"
-            ? html`<span class="src ${s.source}" title=${s.source === "process" ? "Put by a process" : "Put through the store handle"}>${s.source === "process" ? "saga" : "ui"}</span>`
+            ? html`<span class="src ${s.source}" title=${s.source === "process" ? "Put by a process" : "Put through the store handle"}>${s.source === "handle" ? "ui" : s.source}</span>`
             : html`<span class="src set">${s.label === "paused" ? "paused" : "set"}</span>`
         }
         ${
@@ -637,7 +661,7 @@ export class KathaDebugger extends LitElement {
           ${r.depth > 0 ? html`<span class="dim">└─</span>` : nothing}
           <span class="seq">#${r.seq}</span>
           <span class="label">${r.label}</span>
-          <span class="src ${r.source}">${r.source === "process" ? "saga" : r.source === "handle" ? "ui" : "set"}</span>
+          <span class="src ${r.source}">${r.source === "handle" ? "ui" : r.source}</span>
         </div>`,
       )}
     </div>`;
@@ -709,7 +733,7 @@ export class KathaDebugger extends LitElement {
     devtoolsControls,
     jsonTreeStyles,
     css`
-    :host { display: block; height: 100%; }
+    :host { display: block; height: 100%; container-type: inline-size; }
     .seq, .time, code, .diff, .trace { font-family: var(--mono); }
     .run-error { margin: 2px 0 6px 22px; padding: 4px 8px; color: var(--red); background: #f7768e14; border-left: 2px solid var(--red); font: 11px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -736,7 +760,7 @@ export class KathaDebugger extends LitElement {
     .pos { font-family: ui-monospace, Menlo, monospace; color: var(--dim); min-width: 64px; text-align: right; }
 
     .error { background: #f7768e22; color: var(--red); padding: 4px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
-    .body { flex: 1; display: grid; min-height: 0; }
+    .body { flex: 1; display: grid; grid-template-columns: var(--split); min-height: 0; }
     .log { position: relative; display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
     .split { position: absolute; top: 0; bottom: 0; right: -4px; width: 7px; cursor: col-resize; z-index: 2; touch-action: none; }
     .split:hover, :host([resizing]) .split { background: linear-gradient(to right, transparent 2px, var(--accent) 2px, var(--accent) 5px, transparent 5px); }
@@ -745,6 +769,7 @@ export class KathaDebugger extends LitElement {
     .filters input { width: 100%; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; }
     .chip { font-size: 11px; padding: 0 6px; border-radius: 9px; }
+    .chip:focus-visible { outline-offset: -2px; }
     .chip.off { opacity: .45; text-decoration: line-through; }
     .chip.group { border-style: dashed; }
     .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
@@ -772,7 +797,7 @@ export class KathaDebugger extends LitElement {
     .row-actions button { font-size: 10px; padding: 0 5px; }
     .row:hover .row-actions, .row.selected .row-actions { display: flex; }
     .dispatch { display: flex; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line); }
-    .dispatch input { flex: 1; }
+    .dispatch input { flex: 1; min-width: 0; }
 
     .inspector { display: flex; flex-direction: column; min-height: 0; }
     .insp-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
@@ -822,6 +847,20 @@ export class KathaDebugger extends LitElement {
     .handler { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-bottom: 1px solid #ffffff08; }
     .handler .kind { font-family: ui-monospace, Menlo, monospace; }
     .handler .label { font-family: ui-monospace, Menlo, monospace; color: var(--dim); }
+
+    /* Too narrow for two columns: the inspector goes below the log. */
+    @container (max-width: 672px) {
+      .toolbar, .slider { flex-wrap: wrap; }
+      .toolbar .sep, .lanes-legend, .split { display: none; }
+      .slider .pos { min-width: 0; margin-left: auto; }
+      .slider .track { flex: 1 0 100%; order: 1; margin: 0; }
+      .chips { flex-wrap: nowrap; overflow-x: auto; }
+      /* A short view scrolls as a whole, so that neither part shrinks to nothing. */
+      .dock { overflow-y: auto; }
+      .body { flex: 1 0 360px; grid-template: minmax(200px, 1fr) minmax(160px, 1fr) / minmax(0, 1fr); }
+      .log { border-right: 0; }
+      .inspector { border-top: 2px solid var(--line); }
+    }
   `,
   ];
 }

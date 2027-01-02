@@ -1,5 +1,4 @@
 "use client";
-import type { LitElement } from "lit";
 import { useEffect, useRef } from "react";
 
 let app: HTMLElement | undefined;
@@ -24,8 +23,6 @@ export function Example() {
   useEffect(() => {
     app ??= makeApp();
     container.current?.append(app);
-    // A debugger that returns to the page listens to its store again only after an update.
-    app.querySelector<LitElement>("katha-debugger")?.requestUpdate();
     import("../../../../examples/devtools/app").catch((error) =>
       console.error("The example failed to start", error),
     );

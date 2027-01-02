@@ -16,9 +16,10 @@ All notable changes to katha are recorded here. The format follows
 - The debugger, `@zaymonoid/katha/debugger`: a devtool for a whole katha instance, its store,
   processes and actions. `makeDebugger()` returns the debugger (`mountDevtool(appDebugger)`) and
   the instrument for the store it debugs (`appDebugger.instrument(config)` or
-  `appDebugger.layer`). Time travel with playback, state diffs, saga causality, handler runs with
-  their failures, session export and import, and a dispatch box into the store. Instrumenting
-  needs no UI library: the view, `<katha-debugger>`, loads when its tab first opens.
+  `appDebugger.layer`). Time travel with playback, state diffs, the cause of each action, handler runs with
+  their failures, session export and import, and a dispatch box into the store. In a narrow shell
+  the inspector goes below the log. Instrumenting needs no UI library: the view,
+  `<katha-debugger>`, loads when its tab first opens.
 - Devtoolception: debug the debugger with another one. `makeDebugger({ instrumentSelf })`
   instruments the debugger's own store with another debugger's `instrument` (default: none), and
   `<katha-devtools-shell>` takes an `instrument` property for its own store, which holds the tab on
