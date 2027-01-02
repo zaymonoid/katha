@@ -24,6 +24,7 @@ import {
   flattenTree,
   formatDelta,
   formatDuration,
+  isAtBottom,
   isLabelHidden,
   labelCounts,
   labelGroups,
@@ -248,6 +249,16 @@ Deno.test("reduceView: picking a row in the log keeps the log's scroll, anything
   // Moving the cursor (selection back to following) reveals.
   const travel = reduceView(picked as ViewState, { id: "debugger/selected", data: { seq: null } });
   assertEquals([travel?.selected, travel?.reveal], [null, true]);
+});
+
+Deno.test("isAtBottom: at the end, a rounding error off it, or with nothing to scroll", () => {
+  const at = (scrollTop: number, scrollHeight = 300) =>
+    isAtBottom({ scrollTop, clientHeight: 100, scrollHeight });
+  assertEquals(at(200), true);
+  assertEquals(at(199.4), true);
+  assertEquals(at(0, 100), true);
+  assertEquals(at(190), false);
+  assertEquals(at(0), false);
 });
 
 Deno.test("revealScroll scrolls only when the row is not fully in view", () => {

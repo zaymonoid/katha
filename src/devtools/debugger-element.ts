@@ -43,6 +43,7 @@ import {
   formatDelta,
   formatDuration,
   groupPattern,
+  isAtBottom,
   isLabelHidden,
   type LaneBar,
   labelCounts,
@@ -191,10 +192,23 @@ export class KathaDebugger extends LitElement {
   /** The step the log last showed as selected, to scroll only when it changes. */
   private _shownSeq: number | null | undefined;
 
+  /** Whether the log showed the live end with no step selected, to notice going back to it. */
+  private _following = false;
+
+  /** The log is scrolled to its end, so it stays there as steps arrive. */
+  private _atEnd = true;
+
+  private _onLogScroll = (e: Event) => {
+    const rows = e.currentTarget as HTMLElement;
+    // A hidden tab has no height, and says nothing about where the user left the log.
+    if (rows.clientHeight > 0) this._atEnd = isAtBottom(rows);
+  };
+
   /**
-   * While live and following, keep the newest step in view. Otherwise, when
-   * the selected step changes — the cursor moved, or a step was picked outside
-   * the log — scroll its row into view if it is off-screen.
+   * When the selected step changes — the cursor moved, or a step was picked
+   * outside the log — scroll its row into view if it is off-screen. Otherwise
+   * keep the newest step in view if the log was scrolled to its end, and leave
+   * the log alone if the user scrolled up. Going live returns to the end.
    */
   protected updated(): void {
     const h = this.handle?.getState();
@@ -204,12 +218,17 @@ export class KathaDebugger extends LitElement {
     const shown = ui.selected ?? h.steps[viewedIndex(h)]?.seq ?? null;
     const changed = shown !== this._shownSeq;
     this._shownSeq = shown;
-    if (!isTravelling(h) && ui.selected === null) {
-      rows.scrollTop = rows.scrollHeight;
-      return;
-    }
-    if (!changed || !ui.reveal || shown === null) return;
-    const row = rows.querySelector<HTMLElement>(`.row[data-seq="${shown}"]`);
+    const following = !isTravelling(h) && ui.selected === null;
+    if (following && !this._following) this._atEnd = true;
+    this._following = following;
+    if (!following && changed && ui.reveal && shown !== null) this._reveal(rows, shown);
+    else if (this._atEnd) rows.scrollTop = rows.scrollHeight;
+    // A shorter log (a filter, a revert) can reach its end without scrolling.
+    else if (rows.clientHeight > 0) this._atEnd = isAtBottom(rows);
+  }
+
+  private _reveal(rows: HTMLElement, seq: number): void {
+    const row = rows.querySelector<HTMLElement>(`.row[data-seq="${seq}"]`);
     if (!row) return;
     const view = rows.getBoundingClientRect();
     const box = row.getBoundingClientRect();
@@ -219,7 +238,9 @@ export class KathaDebugger extends LitElement {
       rows.scrollTop,
       rows.clientHeight,
     );
-    if (to !== undefined) rows.scrollTop = to;
+    if (to === undefined) return;
+    rows.scrollTop = to;
+    this._atEnd = isAtBottom(rows);
   }
 
   private _unsubscribeDevtools() {
@@ -470,7 +491,7 @@ export class KathaDebugger extends LitElement {
           })}
         </div>
       </div>
-      <ol class="rows">
+      <ol class="rows" @scroll=${this._onLogScroll}>
         ${repeat(
           steps,
           (s) => s.seq,

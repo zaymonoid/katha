@@ -287,6 +287,13 @@ export const timeWindow = <S, A extends Action>(
 // The log's scroll
 // ---------------------------------------------------------------------------
 
+/** Whether a scroll container shows its end. Browsers round, so a pixel off still counts. */
+export const isAtBottom = (view: {
+  readonly scrollTop: number;
+  readonly clientHeight: number;
+  readonly scrollHeight: number;
+}): boolean => view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
+
 /**
  * Where a scroll container must scroll to bring a row fully into view, or
  * `undefined` when the row is already fully visible. Row and view are given
