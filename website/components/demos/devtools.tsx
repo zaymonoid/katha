@@ -17,7 +17,7 @@ type Props = {
   readonly start?: () => Promise<unknown>;
 };
 
-/** Opens katha's devtools under a demo, for the demo's own store. */
+/** The footer of a demo's card, which opens katha's devtools for the demo's own store. */
 export function Devtools(props: Props) {
   const [open, setOpen] = useState(false);
   const id = useId();
