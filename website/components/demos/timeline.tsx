@@ -24,6 +24,7 @@ import {
   summarise,
 } from "@/components/demos/demo";
 import { Devtools } from "@/components/demos/devtools";
+import { KathaWord } from "@/components/demos/katha-word";
 
 /** How long the axis keeps moving after the last handler ends, in milliseconds. */
 const restDelay = 800;
@@ -212,7 +213,7 @@ export function Timeline({ demo, examples, names, variant }: Props) {
         data-lanes={lanes.length}
       >
         <div className="demo-chart" ref={chart} data-live={live !== null}>
-          {story && <p lang="sa">कथा</p>}
+          {story && <KathaWord />}
           {lanes.map((lane, index) => (
             <div key={lane.process} className="demo-lane">
               {!story && (
@@ -275,13 +276,14 @@ export function Timeline({ demo, examples, names, variant }: Props) {
           </ol>
         )}
       </section>
-      <Devtools appDebugger={appDebugger} start={start} />
+      {/* The landing page shows no state, so there is nothing to see in time travel. */}
+      {!story && <Devtools appDebugger={appDebugger} start={start} />}
     </>
   );
 }
 
 function LaneLines({
-  demo: { action, data },
+  demo: { action, data, maxLines = data.length },
   lane,
   lines,
 }: {
@@ -298,7 +300,7 @@ function LaneLines({
       aria-hidden="true"
     >
       {lines
-        .filter((line) => !isReplaced(line, lines, rows))
+        .filter((line) => !isReplaced(line, lines, maxLines))
         .map(({ n, at, startedAt, endedAt, status }) => {
           const end = endedAt === null ? "var(--now)" : endedAt / 1000;
           // The end of a toast's handler is an action too.

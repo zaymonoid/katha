@@ -2,6 +2,8 @@
 export type Demo = {
   /** The data of each dispatch, in turn. Each text has its own row. */
   readonly data: readonly string[];
+  /** How many lines are drawn at once. Default: one for each text. */
+  readonly maxLines?: number;
   /** When the example dispatches each action, in milliseconds. Empty: no example. */
   readonly burst: readonly number[];
   /** How long a handler runs, in milliseconds. A visitor chooses from `options`. */
@@ -88,10 +90,10 @@ export const linesOf = (
 export const isSettled = ({ status }: Line): boolean =>
   status !== "waiting" && status !== "running";
 
-/** Drawn lines share a few rows. A new line replaces an old one that is still near in its row. */
-export const isReplaced = (line: Line, lines: readonly Line[], rows: number): boolean =>
+/** A new line replaces the one `maxLines` before it, if that one is still near. */
+export const isReplaced = (line: Line, lines: readonly Line[], maxLines: number): boolean =>
   lines.some(
-    ({ n, at }) => n === line.n + rows && (line.endedAt === null || at < line.endedAt + 2000),
+    ({ n, at }) => n === line.n + maxLines && (line.endedAt === null || at < line.endedAt + 2000),
   );
 
 /** "takeLatest: 1 finished, 3 interrupted" */
