@@ -717,7 +717,7 @@ Mutations are the write side of the data layer. `defineMutation` builds one from
 | `updateUser.select(state)`    | Lifecycle of the latest run: `{ status: "idle" }` \| pending \| success \| error.                            |
 | `updateUser.process(ctx)`     | The process that runs it. Register it next to your query processes.                                          |
 
-Mutation state lives in the same `queries` slice and the trigger is a queries action (`katha/mutation/run`, carrying the mutation name), so there is no new reducer or action type to add.
+Mutation state lives in the same `queries` slice and the trigger is a queries action (`katha/query/mutation/run`, carrying the mutation name), so there is no new reducer or action type to add.
 
 #### Defining a mutation
 
@@ -746,7 +746,7 @@ const addTransaction = defineMutation("addTransaction", {
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `query`       | The query the mutation writes to. Overlaid while the run is pending, soft-invalidated when it ends (on error only if overlaid). |
 | `key`         | Multi-key targets only: which entry (`cache[name][key]`) a run touches, resolved from its variables.                            |
-| `run`         | The mutation effect. Its success value is unused; failures and defects alike become `katha/mutation/error`.                     |
+| `run`         | The mutation effect. Its success value is unused; failures and defects alike become `katha/query/mutation/error`.               |
 | `optimistic`  | `(data, variables) => data`, folded over the target's cached data while the run is in flight.                                   |
 | `invalidates` | Extra queries to soft-invalidate (every key) on success. The target query is always included.                                   |
 | `concurrency` | `"every"` (default) runs every trigger concurrently; `"leading"` ignores triggers while one is in flight.                       |
@@ -763,9 +763,9 @@ const rootProcess: Process<AppState, AppAction> = (ctx) =>
 
 **Optimism lives on the read path.** The canonical cache is never optimistically written. Dispatching `updateUser.makeAction(vars)` records a pending _intent_ — plain data in `state.queries.overlays` — and the target query's own `select`/`selectByKey` fold pending intents over cached data. Every consumer sees the optimistic view without importing anything mutation-related, and rollback is a non-event: on error the intent is removed, and the next select derives the pre-mutation view. No snapshots, no compensating actions, and interleaved mutations stay correct by construction — each surviving intent simply re-derives over the canonical data.
 
-**Success always reconciles with the server.** The optimistic function only has to be approximately right for the pending window: on success the mutation soft-invalidates its target queries and the overlay is held ("settling") until the refetched data lands. Both happen in the single `katha/mutation/success` transition, and the reducer releases the overlay in the same action that writes the fresh data, so the optimistic view hands off to server truth with no flash at either edge. A response that was already in flight when the mutation succeeded never releases the overlay — the reconciler refetches and that data settles it. If the refetch itself fails, the overlay is released and the last data the cache trusted shows with the entry's error. That data was read before the mutation, so the change disappears from view until you re-invalidate to retry.
+**Success always reconciles with the server.** The optimistic function only has to be approximately right for the pending window: on success the mutation soft-invalidates its target queries and the overlay is held ("settling") until the refetched data lands. Both happen in the single `katha/query/mutation/success` transition, and the reducer releases the overlay in the same action that writes the fresh data, so the optimistic view hands off to server truth with no flash at either edge. A response that was already in flight when the mutation succeeded never releases the overlay — the reconciler refetches and that data settles it. If the refetch itself fails, the overlay is released and the last data the cache trusted shows with the entry's error. That data was read before the mutation, so the change disappears from view until you re-invalidate to retry.
 
-**Responses are discarded while an intent is open.** A fetch can't tell whether it read the server before or after the mutation's write. A background refetch in flight when the mutation starts, or one started while it runs, may already include the change, and folding the overlay over it would count the write twice. So while an intent is open on an entry, responses for that entry are not trusted. An intent is open while its mutation is pending, and while it is settling for a response that predates its success invalidation. Such a response is discarded: its data is not written, a failure is not recorded, and nothing settles. The fetch simply ends. Every way an intent can exit soft-invalidates its targets, on success and on `katha/mutation/error` alike, so the reconciler fetches truth once the window closes, and that response lands normally.
+**Responses are discarded while an intent is open.** A fetch can't tell whether it read the server before or after the mutation's write. A background refetch in flight when the mutation starts, or one started while it runs, may already include the change, and folding the overlay over it would count the write twice. So while an intent is open on an entry, responses for that entry are not trusted. An intent is open while its mutation is pending, and while it is settling for a response that predates its success invalidation. Such a response is discarded: its data is not written, a failure is not recorded, and nothing settles. The fetch simply ends. Every way an intent can exit soft-invalidates its targets, on success and on `katha/query/mutation/error` alike, so the reconciler fetches truth once the window closes, and that response lands normally.
 
 The same rule covers an entry with no data yet: a first load, or a reload after a hard invalidate, that lands while an intent is open is discarded too. The entry stays loading until the mutation finishes, and then loads.
 
@@ -796,7 +796,7 @@ const complexMutation = defineMutation<"complexMutation", Vars, AppState>("compl
 
 #### Triggering a mutation from a component
 
-`updateUser.makeAction(variables)` is the mutation's action constructor — plain data, no side effects. It returns the `katha/mutation/run` action for this mutation, typed by its variables, so no id string appears at the call site. Dispatch it through your app's `StoreHandle` (the `ref` from [`createStoreRef`](#createstoreref), or `makeStore(...).handle`) and read the lifecycle back with `updateUser.select`:
+`updateUser.makeAction(variables)` is the mutation's action constructor — plain data, no side effects. It returns the `katha/query/mutation/run` action for this mutation, typed by its variables, so no id string appears at the call site. Dispatch it through your app's `StoreHandle` (the `ref` from [`createStoreRef`](#createstoreref), or `makeStore(...).handle`) and read the lifecycle back with `updateUser.select`:
 
 ```ts
 import { store } from "./store.ts"; // your app's StoreHandle
@@ -853,7 +853,7 @@ See the [React integration](#react) for the full hook.
 
 #### Triggering a mutation from a process
 
-The same constructor works from a process — send it with `ctx.put`. A process can turn an app action into a mutation run, and because every id the data layer uses is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/mutation/started`, then `katha/mutation/success` — which carries the soft invalidations — or `katha/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
+The same constructor works from a process — send it with `ctx.put`. A process can turn an app action into a mutation run, and because every id the data layer uses is namespaced under `katha/` and exported as `QueryActionId` / `MutationActionId`, it can also react to the outcome. The lifecycle ids (`katha/query/mutation/started`, then `katha/query/mutation/success` — which carries the soft invalidations — or `katha/query/mutation/error`, then the refetch) are shared by every mutation, so match on `data.name` to pick out one:
 
 ```ts
 import { MutationActionId } from "@zaymonoid/katha/query";
@@ -875,19 +875,31 @@ const notifySaved = takeEvery([MutationActionId.success], (action, ctx) =>
 
 The whole lifecycle is visible in the action history, and none of the `katha/` ids can collide with your own.
 
-### Query devtools
+### Query inspector
+
+A devtool for the query cache: see [Devtools](#devtools).
+
+## Devtools
+
+The devtools shell (`@zaymonoid/katha/devtools-shell`) hosts katha's devtools, each a tab: a trigger button and a docked, resizable set of tabs. Alt+Shift+D toggles it; open state, tab, height and edge persist in `localStorage`.
 
 ```ts
-import "@zaymonoid/katha/query-devtools";
+import { makeDebugger } from "@zaymonoid/katha/debugger";
+import { mountDevtool } from "@zaymonoid/katha/devtools-shell";
+import { makeQueryInspector } from "@zaymonoid/katha/query-inspector";
+
+const appDebugger = makeDebugger();
+const store = yield* makeStore(appDebugger.instrument({ initialState, reduce, process }));
+// or build the store's layer under appDebugger.layer
+
+mountDevtool(appDebugger);
+mountDevtool(makeQueryInspector({ store: store.handle }));
 ```
 
-```html
-<query-devtools .store="${store}"></query-devtools>
-```
+- **The debugger** debugs a whole katha instance: its store, processes and actions. Time travel, state diffs, causality, handler runs, session export and import, and a dispatch box into the store. Instrumenting needs no UI library: the debugger's view loads the first time its tab opens.
+- **The query inspector** lists cached queries, their status and timestamps, and invalidates them.
 
-Implemented in Lit and available as a standard web component — drop it into any framework! Renders a panel showing all cached queries, their status, timestamps, and manual invalidation controls.
-
-![Query devtools panel](docs/query-devtools.png)
+Any devtool mounts the same way: `mountDevtool({ id, title, order, load })`, where `load` returns the tab's element (or a promise of it, to import its view lazily). Whichever devtool mounts first creates the shell. To set defaults, place the shell yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
 
 ---
 

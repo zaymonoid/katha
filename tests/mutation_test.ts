@@ -61,14 +61,14 @@ const qs = (partial: Partial<QueriesState> = {}): QueriesState => ({
 });
 
 // ---------------------------------------------------------------------------
-// katha/mutation/started
+// katha/query/mutation/started
 // ---------------------------------------------------------------------------
 
-Deno.test("katha/mutation/started records lifecycle and appends intent, cache untouched", () => {
+Deno.test("katha/query/mutation/started records lifecycle and appends intent, cache untouched", () => {
   const targets: IntentTarget[] = [{ query: "user", key: "1" }];
   const before = qs({ cache: { user: { "1": entry({ name: "Zed" }) } } });
   const state = queriesReducer(before, {
-    id: "katha/mutation/started",
+    id: "katha/query/mutation/started",
     data: {
       name: "updateUser",
       intentId: "i1",
@@ -100,9 +100,9 @@ Deno.test("katha/mutation/started records lifecycle and appends intent, cache un
   assertStrictEquals(state?.cache, before.cache);
 });
 
-Deno.test("katha/mutation/started with no targets records lifecycle only", () => {
+Deno.test("katha/query/mutation/started with no targets records lifecycle only", () => {
   const state = queriesReducer(initialQueriesState, {
-    id: "katha/mutation/started",
+    id: "katha/query/mutation/started",
     data: { name: "ping", intentId: "i1", variables: null, targets: [], submittedAt: 1 },
   });
   assertEquals(state?.overlays, []);
@@ -111,7 +111,7 @@ Deno.test("katha/mutation/started with no targets records lifecycle only", () =>
 
 Deno.test("two starts of the same mutation: latest lifecycle, ordered intents", () => {
   const first = queriesReducer(initialQueriesState, {
-    id: "katha/mutation/started",
+    id: "katha/query/mutation/started",
     data: {
       name: "m",
       intentId: "i1",
@@ -122,7 +122,7 @@ Deno.test("two starts of the same mutation: latest lifecycle, ordered intents", 
   });
   // biome-ignore lint/style/noNonNullAssertion: first is a handled action
   const second = queriesReducer(first!, {
-    id: "katha/mutation/started",
+    id: "katha/query/mutation/started",
     data: {
       name: "m",
       intentId: "i2",
@@ -144,10 +144,10 @@ Deno.test("two starts of the same mutation: latest lifecycle, ordered intents", 
 });
 
 // ---------------------------------------------------------------------------
-// katha/mutation/success / katha/mutation/error
+// katha/query/mutation/success / katha/query/mutation/error
 // ---------------------------------------------------------------------------
 
-Deno.test("katha/mutation/success settles the intent and keeps variables", () => {
+Deno.test("katha/query/mutation/success settles the intent and keeps variables", () => {
   const before = qs({
     cache: { user: { "1": entry({ name: "Zed" }) } },
     overlays: [intent()],
@@ -161,7 +161,7 @@ Deno.test("katha/mutation/success settles the intent and keeps variables", () =>
     },
   });
   const state = queriesReducer(before, {
-    id: "katha/mutation/success",
+    id: "katha/query/mutation/success",
     data: { name: "updateUser", intentId: "i1", invalidations: [{ query: "user", key: "1" }] },
   });
   assertEquals(state?.overlays[0]?.phase, "settling");
@@ -174,7 +174,7 @@ Deno.test("katha/mutation/success settles the intent and keeps variables", () =>
   });
 });
 
-Deno.test("katha/mutation/success drops targets with no cache entry (no stranded intents)", () => {
+Deno.test("katha/query/mutation/success drops targets with no cache entry (no stranded intents)", () => {
   const partial = qs({
     cache: { user: { "1": entry({ name: "Zed" }) } },
     overlays: [
@@ -187,7 +187,7 @@ Deno.test("katha/mutation/success drops targets with no cache entry (no stranded
     ],
   });
   const settled = queriesReducer(partial, {
-    id: "katha/mutation/success",
+    id: "katha/query/mutation/success",
     data: { name: "updateUser", intentId: "i1", invalidations: [] },
   });
   // Only the target that has an entry to wait on survives
@@ -195,7 +195,7 @@ Deno.test("katha/mutation/success drops targets with no cache entry (no stranded
 
   const orphan = qs({ overlays: [intent({ targets: [{ query: "neverFetched", key: "1" }] })] });
   const dropped = queriesReducer(orphan, {
-    id: "katha/mutation/success",
+    id: "katha/query/mutation/success",
     data: { name: "updateUser", intentId: "i1", invalidations: [] },
   });
   assertEquals(dropped?.overlays, []);
@@ -204,7 +204,7 @@ Deno.test("katha/mutation/success drops targets with no cache entry (no stranded
 Deno.test("a superseded run's completion does not overwrite the latest lifecycle", () => {
   const run = (n: string, id: string) =>
     ({
-      id: "katha/mutation/started",
+      id: "katha/query/mutation/started",
       data: { name: n, intentId: id, variables: id, targets: [], submittedAt: 1 },
     }) as const;
   let state = queriesReducer(initialQueriesState, run("m", "i1"));
@@ -213,25 +213,25 @@ Deno.test("a superseded run's completion does not overwrite the latest lifecycle
 
   // The older run finishing (either way) must not touch the newer lifecycle
   const afterOldSuccess = queriesReducer(state, {
-    id: "katha/mutation/success",
+    id: "katha/query/mutation/success",
     data: { name: "m", intentId: "i1", invalidations: [] },
   });
   assertEquals(afterOldSuccess?.mutations.m?.status, "pending");
   const afterOldError = queriesReducer(state, {
-    id: "katha/mutation/error",
+    id: "katha/query/mutation/error",
     data: { name: "m", intentId: "i1", error: "late" },
   });
   assertEquals(afterOldError?.mutations.m?.status, "pending");
 
   // The latest run's completion applies
   const afterNewSuccess = queriesReducer(state, {
-    id: "katha/mutation/success",
+    id: "katha/query/mutation/success",
     data: { name: "m", intentId: "i2", invalidations: [] },
   });
   assertEquals(afterNewSuccess?.mutations.m?.status, "success");
 });
 
-Deno.test("katha/mutation/error removes the intent (rollback), leaves siblings, soft-invalidates its targets", () => {
+Deno.test("katha/query/mutation/error removes the intent (rollback), leaves siblings, soft-invalidates its targets", () => {
   const before = qs({
     cache: { user: { "1": entry({ name: "Zed" }) } },
     overlays: [intent(), intent({ intentId: "i2", mutation: "other" })],
@@ -245,7 +245,7 @@ Deno.test("katha/mutation/error removes the intent (rollback), leaves siblings, 
     },
   });
   const state = queriesReducer(before, {
-    id: "katha/mutation/error",
+    id: "katha/query/mutation/error",
     data: { name: "updateUser", intentId: "i1", error: "boom" },
   });
   assertEquals(
@@ -265,14 +265,14 @@ Deno.test("katha/mutation/error removes the intent (rollback), leaves siblings, 
   });
 });
 
-Deno.test("katha/mutation/success/error with unknown intentId leave lifecycle untouched", () => {
+Deno.test("katha/query/mutation/success/error with unknown intentId leave lifecycle untouched", () => {
   const s1 = queriesReducer(initialQueriesState, {
-    id: "katha/mutation/success",
+    id: "katha/query/mutation/success",
     data: { name: "m", intentId: "nope", invalidations: [] },
   });
   assertEquals(s1?.mutations, {});
   const s2 = queriesReducer(initialQueriesState, {
-    id: "katha/mutation/error",
+    id: "katha/query/mutation/error",
     data: { name: "m", intentId: "nope", error: "e" },
   });
   assertEquals(s2?.mutations, {});
@@ -379,7 +379,7 @@ Deno.test("a first load landing while an intent is open is discarded; the entry 
   // The intent's exit marks it stale, so the reconciler loads it then
   // biome-ignore lint/style/noNonNullAssertion: handled action
   const exited = queriesReducer(state!, {
-    id: "katha/mutation/error",
+    id: "katha/query/mutation/error",
     data: { name: "updateUser", intentId: "i1", error: "boom" },
   });
   assertEquals(exited?.cache.user?.["1"]?.isStale, true);
@@ -500,7 +500,7 @@ Deno.test("a settling target waits behind a pending intent on the same entry", (
   assertStrictEquals(success?.overlays, before.overlays);
 });
 
-Deno.test("katha/mutation/success marks its invalidations stale in the same transition", () => {
+Deno.test("katha/query/mutation/success marks its invalidations stale in the same transition", () => {
   const before = qs({
     cache: {
       user: { "1": entry({ name: "Zed" }) },
@@ -510,7 +510,7 @@ Deno.test("katha/mutation/success marks its invalidations stale in the same tran
     overlays: [intent()],
   });
   const state = queriesReducer(before, {
-    id: "katha/mutation/success",
+    id: "katha/query/mutation/success",
     data: {
       name: "updateUser",
       intentId: "i1",
@@ -801,7 +801,7 @@ Deno.test("two keyed overlays from one mutation on one query apply to their own 
 
 Deno.test("definitions build their own actions: makeAction and makeInvalidateAction", () => {
   assertEquals(selRename.makeAction({ name: "Ada" }), {
-    id: "katha/mutation/run",
+    id: "katha/query/mutation/run",
     data: { name: "selRename", variables: { name: "Ada" } },
   });
   assertEquals(selUser.makeInvalidateAction(), {
@@ -1063,7 +1063,7 @@ Deno.test("process: a defect in run fails the mutation instead of stranding it",
     }));
 
     // A rejected promise is a defect, not a typed failure — the most common
-    // way to wrap an API call must still reach katha/mutation/error.
+    // way to wrap an API call must still reach katha/query/mutation/error.
     const m = defineMutation("dRename", {
       query: q,
       run: (_vars: { name: string }) => Effect.promise(() => Promise.reject(new Error("network"))),
@@ -1557,11 +1557,11 @@ onQueryKey(
 );
 
 const _run: MutationRunAction<"m", { a: number }> = {
-  id: "katha/mutation/run",
+  id: "katha/query/mutation/run",
   data: { name: "m", variables: { a: 1 } },
 };
 const _badRun: MutationRunAction<"m", { a: number }> = {
-  id: "katha/mutation/run",
+  id: "katha/query/mutation/run",
   // @ts-expect-error: payload must match the mutation's variables type
   data: { name: "m", variables: { b: 2 } },
 };

@@ -1,0 +1,10 @@
+{
+  "tasks": {
+    "build": "deno check app.ts && deno bundle --platform browser --code-splitting app.ts --outdir dist",
+    "serve": "deno task build && deno run --allow-net --allow-read jsr:@std/http@1/file-server ."
+  },
+  "imports": {
+    "effect": "npm:effect@^4.0.0",
+    "lit": "npm:lit@^3.0.0"
+  }
+}

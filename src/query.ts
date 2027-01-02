@@ -37,6 +37,7 @@ import {
   requireQuery,
 } from "./query-registry.ts";
 import type { Reducer } from "./reducer.ts";
+import { CurrentHandlerTracer, forkReported, type HandlerOutcome, withTrigger } from "./trace.ts";
 import type { Action, ActionOf, StoreContext } from "./types.ts";
 
 // ---------------------------------------------------------------------------
@@ -167,10 +168,10 @@ export const QueryActionId = {
 
 /** Ids of the mutation actions. `run` is the trigger a definition's `makeAction(variables)` builds. */
 export const MutationActionId = {
-  run: "katha/mutation/run",
-  started: "katha/mutation/started",
-  success: "katha/mutation/success",
-  error: "katha/mutation/error",
+  run: "katha/query/mutation/run",
+  started: "katha/query/mutation/started",
+  success: "katha/query/mutation/success",
+  error: "katha/query/mutation/error",
 } as const;
 
 /**
@@ -599,6 +600,80 @@ export const queriesReducer: Reducer<QueriesState, QueriesAction> = (state, acti
 };
 
 // ---------------------------------------------------------------------------
+// Restore
+// ---------------------------------------------------------------------------
+
+/** The error a run gets when a restore finds it pending with no handler left to settle it. */
+export const RESTORED_INTERRUPTED = "Interrupted: restored with no handler running";
+
+/**
+ * Take back what a queries slice claims is in progress, for a state no
+ * process of this store produced — imported, committed by the debugger, or
+ * otherwise restored. Pure, and the same state when there is nothing to take
+ * back.
+ *
+ * - An entry marked `isFetching` has no fetch behind it: it goes stale, so the
+ *   reconciler fetches it (data, if any, stays visible meanwhile).
+ * - A `pending` intent has no handler left to settle it: it is dropped, as an
+ *   error would, and its targets go stale — responses were discarded while it
+ *   was open. Its run becomes an `error`. Without this the overlay shows
+ *   forever and every refetch of its entries is discarded.
+ * - `settling` intents are kept: they wait only on a refetch of their (stale)
+ *   targets, which the reconciler makes.
+ */
+export const makeRestoredQueries = (state: QueriesState): QueriesState => {
+  let cache = state.cache;
+  for (const [query, byKey] of Object.entries(state.cache)) {
+    for (const [key, entry] of Object.entries(byKey)) {
+      if (!entry.isFetching) continue;
+      cache = withEntry(cache, { query, key }, { ...entry, isFetching: false, isStale: true });
+    }
+  }
+  const pending = state.overlays.filter((intent) => intent.phase === "pending");
+  if (pending.length > 0)
+    cache = markStale(
+      cache,
+      pending.flatMap((intent) => intent.targets),
+    );
+  const pendingRuns = Object.entries(state.mutations).filter(([, run]) => run.status === "pending");
+  if (cache === state.cache && pending.length === 0 && pendingRuns.length === 0) return state;
+  return {
+    cache,
+    overlays:
+      pending.length === 0
+        ? state.overlays
+        : state.overlays.filter((intent) => intent.phase !== "pending"),
+    mutations:
+      pendingRuns.length === 0
+        ? state.mutations
+        : {
+            ...state.mutations,
+            ...Object.fromEntries(
+              pendingRuns.map(([name, run]) => [
+                name,
+                { ...run, status: "error" as const, error: RESTORED_INTERRUPTED },
+              ]),
+            ),
+          },
+  };
+};
+
+/**
+ * {@linkcode makeRestoredQueries} over an app state's `queries` slice — the
+ * store's `restore`:
+ *
+ * ```ts
+ * makeStore({ initialState, reduce, process, restore: makeRestoredState });
+ * ```
+ *
+ * Compose it with your own when other processes keep memory outside state.
+ */
+export const makeRestoredState = <S extends { readonly queries: QueriesState }>(state: S): S => {
+  const queries = makeRestoredQueries(state.queries);
+  return queries === state.queries ? state : { ...state, queries };
+};
+
+// ---------------------------------------------------------------------------
 // QueryEntry
 // ---------------------------------------------------------------------------
 
@@ -787,8 +862,15 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
 
   const process = <A extends Action>(ctx: StoreContext<S, A>) =>
     Effect.gen(function* () {
+      // Read once: a process's environment is fixed when it starts. Unset
+      // (no debugger), nothing below costs more than this read.
+      const tracer = yield* CurrentHandlerTracer;
       // Keyed by entry key alone: this map is per query, so the name is implied.
-      const inflight = yield* Ref.make(new Map<string, Fiber.Fiber<void, never>>());
+      const inflight = yield* Ref.make(new Map<string, Fiber.Fiber<HandlerOutcome, never>>());
+      // Keys whose last fetch interrupted itself: it reports nothing, so its
+      // entry keeps `isFetching`. Not orphans — refetching them on every state
+      // change would retry a fetch that gave up. Cleared on the next fetch.
+      const abandoned = new Set<string>();
 
       // Query actions (katha/query/started, katha/query/success, katha/query/error) are always
       // part of the store's action union via queriesReducer in combineReducers.
@@ -805,9 +887,12 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
 
       // Scoped per fetch: a resource the fetch acquires is released when the
       // fetch ends, not held in the store's scope until the store closes.
+      // Returns how the fetch ended, for the debugger's process monitor.
       const doFetch = (key: string, fetchEffect: Effect.Effect<T, unknown, R>) =>
         Effect.gen(function* () {
           const exit = yield* fetchEffect.pipe(Effect.scoped, Effect.exit);
+          const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
+          if (interrupted) abandoned.add(key);
 
           yield* reportExit(
             exit,
@@ -822,7 +907,36 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
                 yield* put({ id: QueryActionId.error, data: { query: name, key, error } });
               }),
           );
+          const outcome: HandlerOutcome = Exit.isSuccess(exit)
+            ? "completed"
+            : interrupted
+              ? "interrupted"
+              : "failed";
+          return outcome;
         }).pipe(Effect.ensuring(removeFromInflight(key)));
+
+      // With a debugger, each fetch is a handler run of kind `query`,
+      // triggered by the reconcile's cause or, with none, by its `started`.
+      const forkFetch = (
+        key: string,
+        fetchEffect: Effect.Effect<T, unknown, R>,
+        started: QueriesAction,
+        cause: Action | undefined,
+      ) => {
+        const fork = Effect.forkScoped(doFetch(key, fetchEffect));
+        if (tracer === undefined) return fork;
+        return forkReported(
+          tracer,
+          { kind: "query", trigger: cause ?? started, label: `${name}:${key}` },
+          fork,
+          (exit) =>
+            Exit.isSuccess(exit)
+              ? exit.value
+              : Cause.hasInterruptsOnly(exit.cause)
+                ? "interrupted"
+                : "failed",
+        );
+      };
 
       /**
        * Reconciler. An entry is "fresh" when it exists and is not stale.
@@ -838,12 +952,16 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
        * │ absent │ yes      │ hard-invalidated mid-flight — interrupt,      │
        * │        │          │ refetch                                        │
        * └────────┴──────────┴────────────────────────────────────────────────┘
+       * An entry marked `isFetching` with no fiber here is an orphan — no
+       * fetch of ours will ever settle it — so it counts as stale (`stale │
+       * no`). This relies on read-your-writes: a fetch puts its outcome
+       * before leaving `inflight`, so `ctx.select()` must already show it.
        */
       // The stream is only a trigger: a streamed snapshot may predate this
       // fiber's own `started` puts, so decide on the latest state instead.
-      const reconcile = () =>
+      // `cause` is the action that produced `state`, when a debugger knows it.
+      const reconcile = (state: S, cause?: Action) =>
         Effect.gen(function* () {
-          const state = yield* ctx.select();
           const entries = normalise(derive(state));
           const currentInflight = yield* Ref.get(inflight);
 
@@ -859,8 +977,14 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
             if (seen.has(key)) continue;
             seen.add(key);
             const cached = entryOf(state.queries.cache, { query: name, key });
-            const fresh = cached !== undefined && !cached.isStale;
             const existingFiber = currentInflight.get(key);
+            // An entry claiming a fetch with no fiber of ours behind it was
+            // put there by something other than this reconciler: an initial
+            // or hydrated state, or a debugger commit or import.
+            // Nothing will ever settle it, so fetch it.
+            const orphaned =
+              cached?.isFetching === true && existingFiber === undefined && !abandoned.has(key);
+            const fresh = cached !== undefined && !cached.isStale && !orphaned;
 
             if (fresh) continue;
 
@@ -870,8 +994,13 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
 
             // `started` is put here, not in the fetch fiber, so every state
             // this reconciler sees afterwards already has the loading entry.
-            yield* put({ id: QueryActionId.started, data: { query: name, key } });
-            const fiber = yield* Effect.forkScoped(doFetch(key, entry.fetch));
+            const started: QueriesAction = {
+              id: QueryActionId.started,
+              data: { query: name, key },
+            };
+            yield* put(started);
+            abandoned.delete(key);
+            const fiber = yield* forkFetch(key, entry.fetch, started, cause);
             yield* Ref.update(inflight, (m) => new Map(m).set(key, fiber));
           }
         });
@@ -882,8 +1011,24 @@ export function defineQuery<T, S extends { queries: QueriesState }, R>(
       // keeps throwing logs once, then again only after a reconcile succeeds
       // or the failure changes.
       const isolateReconcile = isolateDeduped(`Query ${name} reconcile failed`);
+      const causeOf = tracer?.causeOf;
+      // With a debugger, reconcile under the action that produced the state
+      // it acts on, so `started` — and, through the forked fetch, `success` /
+      // `error` — link back to it. The state changes still decide *when*: some
+      // reach processes with no transition (going live, a commit, a restore),
+      // and those have no cause.
+      const next =
+        causeOf === undefined
+          ? () => Effect.flatMap(ctx.select(), (state) => reconcile(state))
+          : () =>
+              Effect.flatMap(ctx.select(), (state) => {
+                const cause = causeOf(state);
+                return cause === undefined
+                  ? reconcile(state)
+                  : withTrigger(cause)(reconcile(state, cause));
+              });
       yield* SubscriptionRef.changes(ctx.state).pipe(
-        Stream.runForEach(() => isolateReconcile(reconcile())),
+        Stream.runForEach(() => isolateReconcile(next())),
         Effect.forkScoped,
       );
     });
@@ -923,7 +1068,7 @@ const isRunOf = (action: Action, name: string): action is MutationRunAction<stri
  * concurrency policy. The handler gets the state the run action's own
  * reduction produced — not the store's current state, which by the time the
  * fiber runs may already reflect later actions (the user navigating away).
- * Every mutation shares the `katha/mutation/run` id and is told apart by
+ * Every mutation shares the `katha/query/mutation/run` id and is told apart by
  * `data.name`, so matching happens on the payload here rather than
  * through `takeEvery` / `takeLeading` — those match on id alone, and a
  * `"leading"` gate over the shared id would block unrelated mutations. If a
@@ -934,10 +1079,13 @@ const onMutationRun = <S, A extends Action, R>(
   ctx: StoreContext<S, A>,
   name: string,
   concurrency: "every" | "leading",
-  handler: (variables: unknown, state: S) => Effect.Effect<void, never, R>,
+  handler: (variables: unknown, state: S) => Effect.Effect<HandlerOutcome, never, R>,
 ): Effect.Effect<void, never, R | Scope.Scope> =>
   Effect.gen(function* () {
     const queue = yield* PubSub.subscribe(ctx.transitions);
+    // Read once: a process's environment is fixed when it starts.
+    const tracer = yield* CurrentHandlerTracer;
+    const label = `Mutation ${name} handler failed`;
     let inflight: Fiber.Fiber<void> | null = null;
     yield* Effect.forkScoped(
       Effect.forever(
@@ -945,10 +1093,34 @@ const onMutationRun = <S, A extends Action, R>(
           const { action, state } = yield* PubSub.take(queue);
           if (!isRunOf(action, name)) return;
           if (concurrency === "leading" && inflight !== null) {
-            if (inflight.pollUnsafe() === undefined) return; // still running — drop this trigger
+            if (inflight.pollUnsafe() === undefined) {
+              // Still running: drop this trigger.
+              tracer?.emit({
+                type: "dropped",
+                id: tracer.nextId(),
+                kind: "mutation",
+                trigger: action,
+                label: name,
+              });
+              return;
+            }
           }
-          inflight = yield* forkHandler(`Mutation ${name} handler failed`, () =>
-            handler(action.data.variables, state),
+          if (tracer === undefined) {
+            inflight = yield* forkHandler(label, () => handler(action.data.variables, state));
+            return;
+          }
+          // With a debugger: run under its trigger, so the mutation's started /
+          // success / error puts link back to the run action, and report the
+          // run. A handler that dies before reporting is isolated: failed.
+          let outcome: HandlerOutcome = "failed";
+          const recorded = Effect.map(handler(action.data.variables, state), (o) => {
+            outcome = o;
+          });
+          inflight = yield* forkReported(
+            tracer,
+            { kind: "mutation", trigger: action, label: name },
+            forkHandler(label, () => withTrigger(action)(recorded)),
+            (exit) => (Exit.isFailure(exit) ? "interrupted" : outcome),
           );
         }),
       ),
@@ -1099,7 +1271,7 @@ export const resolveTargets = <V>(
 
 interface MutationConfigBase<V, R = never> {
   /**
-   * The mutation effect. Its success value is unused; failures and defects alike become `katha/mutation/error`.
+   * The mutation effect. Its success value is unused; failures and defects alike become `katha/query/mutation/error`.
    * What it requires (`R`) becomes a requirement of the mutation's `process`. Each run gets a scope of its own.
    */
   readonly run: (variables: V) => Effect.Effect<unknown, unknown, R>;
@@ -1273,6 +1445,12 @@ export function defineMutation<Name extends string, T, V, S extends { queries: Q
               yield* put({ id: MutationActionId.error, data: { name, intentId, error } });
             }),
         );
+        // How the run ended, for the debugger's process monitor.
+        return Exit.isSuccess(exit)
+          ? "completed"
+          : Cause.hasInterruptsOnly(exit.cause)
+            ? "interrupted"
+            : "failed";
       });
 
     return onMutationRun(ctx, name, config.concurrency ?? "every", (variables, state) =>

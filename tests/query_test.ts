@@ -1,14 +1,17 @@
 /// <reference lib="deno.ns" />
 
 import { assertEquals, assertStrictEquals } from "@std/assert";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { combineReducers, makeStore } from "../src/index.ts";
 import {
   defineQuery,
   initialQueriesState,
+  makeRestoredQueries,
+  makeRestoredState,
   type QueriesState,
   type QueryState,
   queriesReducer,
+  RESTORED_INTERRUPTED,
 } from "../src/query.ts";
 
 // ---------------------------------------------------------------------------
@@ -1076,3 +1079,183 @@ Deno.test("process: soft invalidation on error entry refetches", () =>
     );
     assertEquals(store.handle.getState().queries.cache.softerr?.["2026-1"]?.data, { total: 2 });
   }).pipe(Effect.scoped, Effect.runPromise));
+
+// ---------------------------------------------------------------------------
+// Orphaned fetching entries (no debugger involved)
+// ---------------------------------------------------------------------------
+
+const fetchingEntry: QueryState<unknown> = {
+  status: "loading",
+  data: undefined,
+  error: undefined,
+  isFetching: true,
+  isStale: false,
+  dataUpdatedAt: undefined,
+};
+
+Deno.test("process: an initial state claiming a fetch is fetched once (hydrated mid-fetch)", () =>
+  Effect.gen(function* () {
+    let fetchCount = 0;
+    const q = defineQuery<{ total: number }, TestState>("hydrated", (state) =>
+      state.nav.selectedMonth === null
+        ? null
+        : { key: state.nav.selectedMonth, fetch: Effect.sync(() => ({ total: ++fetchCount })) },
+    );
+    const store = yield* makeStore({
+      initialState: {
+        nav: { selectedMonth: "2026-1" },
+        queries: { ...initialQueriesState, cache: { hydrated: { "2026-1": fetchingEntry } } },
+      },
+      reduce: rootReducer,
+      process: (ctx) => q.process(ctx),
+    });
+    const entry = () => store.handle.getState().queries.cache.hydrated?.["2026-1"];
+    yield* settle(() => entry()?.status === "success");
+    store.handle.put({ id: "select-month", data: "2026-1" });
+    yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+    assertEquals(fetchCount, 1);
+    assertEquals(entry()?.isFetching, false);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("process: a fetch in flight is not taken for an orphan, however often state changes", () =>
+  Effect.gen(function* () {
+    let fetchCount = 0;
+    const gate = yield* Deferred.make<void>();
+    const q = defineQuery<{ total: number }, TestState>("slow", (state) =>
+      state.nav.selectedMonth === null
+        ? null
+        : {
+            key: "k",
+            fetch: Effect.gen(function* () {
+              fetchCount++;
+              yield* Deferred.await(gate);
+              return { total: fetchCount };
+            }),
+          },
+    );
+    const store = yield* makeStore({
+      initialState,
+      reduce: rootReducer,
+      process: (ctx) => q.process(ctx),
+    });
+    yield* letProcessSubscribe;
+    for (let i = 0; i < 20; i++) {
+      store.handle.put({ id: "select-month", data: `m${i}` });
+      yield* Effect.yieldNow;
+    }
+    yield* Deferred.succeed(gate, undefined);
+    yield* settle(() => store.handle.getState().queries.cache.slow?.k?.status === "success");
+    store.handle.put({ id: "select-month", data: "again" });
+    yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+    assertEquals(fetchCount, 1);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+Deno.test("process: a fetch that interrupts itself is not retried on every state change", () =>
+  Effect.gen(function* () {
+    let fetchCount = 0;
+    const q = defineQuery<{ total: number }, TestState>("gaveUp", (state) =>
+      state.nav.selectedMonth === null
+        ? null
+        : {
+            key: "k",
+            fetch: Effect.suspend(() => {
+              fetchCount++;
+              return Effect.interrupt;
+            }),
+          },
+    );
+    const store = yield* makeStore({
+      initialState,
+      reduce: rootReducer,
+      process: (ctx) => q.process(ctx),
+    });
+    yield* letProcessSubscribe;
+    store.handle.put({ id: "select-month", data: "a" });
+    yield* settle(() => fetchCount === 1);
+    for (let i = 0; i < 5; i++) {
+      store.handle.put({ id: "select-month", data: `m${i}` });
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }));
+    }
+    // As before orphans were refetched: an interrupted fetch reports nothing,
+    // so its entry keeps `isFetching` until something invalidates it.
+    assertEquals(fetchCount, 1);
+    assertEquals(store.handle.getState().queries.cache.gaveUp?.k?.isFetching, true);
+    store.handle.put(q.makeInvalidateAction({ soft: true }));
+    yield* settle(() => fetchCount === 2);
+  }).pipe(Effect.scoped, Effect.runPromise));
+
+// ---------------------------------------------------------------------------
+// makeRestoredQueries
+// ---------------------------------------------------------------------------
+
+const settled: QueryState<unknown> = {
+  status: "success",
+  data: { name: "Ada" },
+  error: undefined,
+  isFetching: false,
+  isStale: false,
+  dataUpdatedAt: 1,
+};
+
+Deno.test("makeRestoredQueries returns the same state when nothing is in progress", () => {
+  const state: QueriesState = {
+    cache: { user: { "1": settled } },
+    overlays: [],
+    mutations: { rename: { status: "success", intentId: "i", variables: "Bob", submittedAt: 1 } },
+  };
+  assertStrictEquals(makeRestoredQueries(state), state);
+  const app = { nav: { selectedMonth: null }, queries: state };
+  assertStrictEquals(makeRestoredState(app), app);
+});
+
+Deno.test("makeRestoredQueries turns fetching entries stale, keeping their data", () => {
+  const refetching = { ...settled, isFetching: true };
+  const restored = makeRestoredQueries({
+    ...initialQueriesState,
+    cache: { user: { "1": fetchingEntry, "2": refetching, "3": settled } },
+  });
+  assertEquals(restored.cache.user, {
+    "1": { ...fetchingEntry, isFetching: false, isStale: true },
+    "2": { ...settled, isStale: true },
+    "3": settled,
+  });
+});
+
+Deno.test("makeRestoredQueries ends pending intents as errors would, and keeps settling ones", () => {
+  const restored = makeRestoredQueries({
+    cache: { user: { "1": settled, "2": { ...settled, isStale: true } } },
+    overlays: [
+      {
+        intentId: "p",
+        mutation: "rename",
+        variables: "Bob",
+        phase: "pending",
+        targets: [{ query: "user", key: "1" }],
+      },
+      {
+        intentId: "s",
+        mutation: "retitle",
+        variables: "Dr",
+        phase: "settling",
+        targets: [{ query: "user", key: "2" }],
+      },
+    ],
+    mutations: {
+      rename: { status: "pending", intentId: "p", variables: "Bob", submittedAt: 5 },
+      retitle: { status: "success", intentId: "s", variables: "Dr", submittedAt: 4 },
+    },
+  });
+  assertEquals(
+    restored.overlays.map((i) => i.intentId),
+    ["s"],
+  );
+  assertEquals(restored.cache.user?.["1"]?.isStale, true);
+  assertEquals(restored.mutations.rename, {
+    status: "error",
+    intentId: "p",
+    variables: "Bob",
+    submittedAt: 5,
+    error: RESTORED_INTERRUPTED,
+  });
+  assertEquals(restored.mutations.retitle.status, "success");
+});
