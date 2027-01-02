@@ -197,6 +197,7 @@ export class KathaQueryInspector extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this._subscribeToStore();
+    if (this.active) this._startRefresh();
   }
 
   disconnectedCallback() {
@@ -205,6 +206,8 @@ export class KathaQueryInspector extends LitElement {
   }
 
   updated(changed: PropertyValues<this>) {
+    // Out of the page, nothing would stop these; `connectedCallback` starts them.
+    if (!this.isConnected) return;
     if (changed.has("store")) {
       this._cleanup();
       this._subscribeToStore();
@@ -383,7 +386,7 @@ export class KathaQueryInspector extends LitElement {
     devtoolsControls,
     jsonTreeStyles,
     css`
-      :host { display: block; height: 100%; }
+      :host { display: block; height: 100%; container-type: inline-size; }
       .root { height: 100%; background: var(--bg); display: flex; flex-direction: column; }
 
       .toolbar {
@@ -424,6 +427,13 @@ export class KathaQueryInspector extends LitElement {
       .error-text { color: var(--red); word-break: break-all; }
       .section { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
       .empty { color: var(--dim); padding: 12px; }
+
+      /* Too narrow for two columns: the inspector goes below the list. */
+      @container (max-width: 672px) {
+        .body { grid-template: minmax(100px, 1fr) minmax(140px, 1fr) / minmax(0, 1fr); overflow-y: auto; }
+        .rows { border-right: 0; }
+        .inspector { border-top: 2px solid var(--line); }
+      }
     `,
   ];
 }

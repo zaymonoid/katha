@@ -456,28 +456,34 @@ export class KathaDevtoolsShell extends LitElement {
     .dock.bottom { bottom: 0; border-top: 1px solid var(--line); }
     .dock.top { top: 0; border-bottom: 1px solid var(--line); flex-direction: column-reverse; }
     .dock.top .bar { border-bottom: none; border-top: 1px solid var(--line); }
-    .resize { height: 4px; margin: -2px 0; cursor: ns-resize; position: relative; z-index: 1; }
+    .resize { height: 4px; margin: -2px 0; cursor: ns-resize; position: relative; z-index: 1; touch-action: none; }
     .resize:hover { background: var(--accent); }
+    @media (pointer: coarse) {
+      .resize::before { content: ""; position: absolute; inset: -10px 0; }
+    }
 
     .bar {
       display: flex; align-items: center; gap: 4px; padding: 0 8px; flex-shrink: 0;
-      background: var(--bg2); border-bottom: 1px solid var(--line);
+      background: var(--bg2); border-bottom: 1px solid var(--line); container-type: inline-size;
     }
     .mark { color: var(--accent); font-size: 15px; margin-right: 4px; }
     .title { font-weight: 700; letter-spacing: .02em; margin-right: 10px; white-space: nowrap; }
     .dim { color: var(--dim); }
-    .tabs { display: flex; gap: 2px; }
-    .tab { padding: 6px 10px; color: var(--dim); border-bottom: 2px solid transparent; }
+    .tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .tab { flex-shrink: 0; white-space: nowrap; padding: 6px 10px; color: var(--dim); border-bottom: 2px solid transparent; }
     .tab:hover { color: var(--fg); }
     .tab.active { color: var(--fg); border-bottom-color: var(--accent); }
     .tabs.single .tab { border-bottom-color: transparent; font-weight: 600; cursor: default; }
     .grow { flex: 1; }
-    .icon { width: 24px; height: 24px; border-radius: 4px; color: var(--dim); font-size: 15px; line-height: 1; }
+    .tab:focus-visible { outline-offset: -2px; }
+    .icon { flex-shrink: 0; width: 24px; height: 24px; border-radius: 4px; color: var(--dim); font-size: 15px; line-height: 1; }
     .icon:hover { color: var(--fg); background: #ffffff10; }
     .close { font-size: 18px; }
     .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     ::slotted(*) { flex: 1; min-height: 0; }
     .placeholder { color: var(--dim); padding: 12px; }
+    /* Leaves the room to the tabs. */
+    @container (max-width: 480px) { .title { display: none; } }
   `,
   ];
 }

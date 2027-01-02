@@ -351,6 +351,62 @@ Deno.test({
 });
 
 Deno.test({
+  name: "<katha-debugger> follows its store again after it is moved or put back, and not in between",
+  ...sanitize,
+  fn: () =>
+    Effect.gen(function* () {
+      const devtools = makeDebugger();
+      const app = yield* makeStore(
+        devtools.instrument({ initialState: { count: 0 }, reduce, process: () => Effect.void }),
+      );
+      const el = (yield* Effect.promise(async () =>
+        devtools.load(),
+      )) as import("../../src/devtools/debugger-element.ts").KathaDebugger;
+      let listeners = 0;
+      el.handle = {
+        ...devtools.handle,
+        subscribe: (fn) => {
+          listeners++;
+          const off = devtools.handle.subscribe(fn);
+          return () => {
+            listeners--;
+            off();
+          };
+        },
+      };
+      document.body.append(el);
+      const rows = () => el.shadowRoot?.querySelectorAll(".row").length;
+      app.handle.dispatch({ id: "inc" });
+      yield* settle(() => rows() === 1);
+
+      // Moved: removed and added back at once.
+      const elsewhere = document.createElement("div");
+      document.body.append(elsewhere);
+      elsewhere.append(el);
+      app.handle.dispatch({ id: "inc" });
+      yield* settle(() => rows() === 2);
+      assertEquals(listeners, 1);
+
+      // Out of the page, an update doesn't subscribe it.
+      el.remove();
+      el.active = true;
+      yield* Effect.promise(() => el.updateComplete);
+      assertEquals(listeners, 0);
+
+      // Put back, it shows what it missed, then what comes next.
+      app.handle.dispatch({ id: "inc" });
+      yield* settle(() => devtools.handle.getState().steps.length === 3);
+      document.body.append(el);
+      yield* settle(() => rows() === 3);
+      app.handle.dispatch({ id: "inc" });
+      yield* settle(() => rows() === 4);
+      assertEquals(listeners, 1);
+      el.remove();
+      elsewhere.remove();
+    }).pipe(Effect.scoped, Effect.runPromise),
+});
+
+Deno.test({
   name: "<katha-debugger> rewinds whole when its debugger is debugged",
   ...sanitize,
   fn: () =>

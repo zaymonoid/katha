@@ -111,6 +111,36 @@ Deno.test({
 });
 
 Deno.test({
+  name: "<katha-query-inspector> still ticks after it is moved, and not out of the page",
+  ...sanitize,
+  fn: async () => {
+    const { el } = await mount((e) => {
+      e.active = true;
+    });
+    const ticking = () =>
+      (el as unknown as { _refreshInterval?: unknown })._refreshInterval !== undefined;
+    assert(ticking());
+    const elsewhere = document.createElement("div");
+    document.body.append(elsewhere);
+    elsewhere.append(el);
+    await el.updateComplete;
+    assert(ticking());
+
+    el.remove();
+    assert(!ticking());
+    el.active = false;
+    await el.updateComplete;
+    el.active = true;
+    await el.updateComplete;
+    assert(!ticking(), "an update out of the page starts nothing");
+    document.body.append(el);
+    assert(ticking());
+    el.remove();
+    elsewhere.remove();
+  },
+});
+
+Deno.test({
   name: "<katha-query-inspector> lists entries, shows the selected one and invalidates its query",
   ...sanitize,
   fn: async () => {

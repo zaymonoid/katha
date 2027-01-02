@@ -165,6 +165,8 @@ export class KathaDebugger extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener("keydown", this._onKey);
+    // Back in the page, perhaps after changes it missed: `willUpdate` subscribes again.
+    this.requestUpdate();
   }
 
   disconnectedCallback(): void {
@@ -178,7 +180,8 @@ export class KathaDebugger extends LitElement {
   protected willUpdate(changed: PropertyValues<this>): void {
     // Going out of sight stops playback.
     if (changed.get("active") && !this.active) this._dbg({ id: "debugger/playStopped" });
-    if (this.handle !== this._subscribedTo) {
+    // An update can run after the element has left the page, where nothing would unsubscribe it.
+    if (this.isConnected && this.handle !== this._subscribedTo) {
       this._unsubscribeDevtools();
       this._subscribedTo = this.handle;
       this._unsubscribe = this.handle?.subscribe(() => this.requestUpdate());
@@ -348,7 +351,7 @@ export class KathaDebugger extends LitElement {
         ${this._renderToolbar(h)} ${this._renderSlider(h, viewed)}
         ${this._renderLanes(h, selectedSeq)}
         ${ui.error ? html`<div class="error" @click=${() => this._dbg({ id: "debugger/errorSet", data: { error: null } })}>${ui.error} <span class="dim">(click to dismiss)</span></div>` : nothing}
-        <div class="body" style="grid-template-columns:${splitColumns(ui.logWidth)}">
+        <div class="body" style="--split:${splitColumns(ui.logWidth)}">
           <div class="log">
             ${this._renderLog(ui, h, selectedSeq, viewed, chain)}
             <div
@@ -730,7 +733,7 @@ export class KathaDebugger extends LitElement {
     devtoolsControls,
     jsonTreeStyles,
     css`
-    :host { display: block; height: 100%; }
+    :host { display: block; height: 100%; container-type: inline-size; }
     .seq, .time, code, .diff, .trace { font-family: var(--mono); }
     .run-error { margin: 2px 0 6px 22px; padding: 4px 8px; color: var(--red); background: #f7768e14; border-left: 2px solid var(--red); font: 11px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -757,7 +760,7 @@ export class KathaDebugger extends LitElement {
     .pos { font-family: ui-monospace, Menlo, monospace; color: var(--dim); min-width: 64px; text-align: right; }
 
     .error { background: #f7768e22; color: var(--red); padding: 4px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
-    .body { flex: 1; display: grid; min-height: 0; }
+    .body { flex: 1; display: grid; grid-template-columns: var(--split); min-height: 0; }
     .log { position: relative; display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
     .split { position: absolute; top: 0; bottom: 0; right: -4px; width: 7px; cursor: col-resize; z-index: 2; touch-action: none; }
     .split:hover, :host([resizing]) .split { background: linear-gradient(to right, transparent 2px, var(--accent) 2px, var(--accent) 5px, transparent 5px); }
@@ -766,6 +769,7 @@ export class KathaDebugger extends LitElement {
     .filters input { width: 100%; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; }
     .chip { font-size: 11px; padding: 0 6px; border-radius: 9px; }
+    .chip:focus-visible { outline-offset: -2px; }
     .chip.off { opacity: .45; text-decoration: line-through; }
     .chip.group { border-style: dashed; }
     .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
@@ -793,7 +797,7 @@ export class KathaDebugger extends LitElement {
     .row-actions button { font-size: 10px; padding: 0 5px; }
     .row:hover .row-actions, .row.selected .row-actions { display: flex; }
     .dispatch { display: flex; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line); }
-    .dispatch input { flex: 1; }
+    .dispatch input { flex: 1; min-width: 0; }
 
     .inspector { display: flex; flex-direction: column; min-height: 0; }
     .insp-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
@@ -843,6 +847,20 @@ export class KathaDebugger extends LitElement {
     .handler { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-bottom: 1px solid #ffffff08; }
     .handler .kind { font-family: ui-monospace, Menlo, monospace; }
     .handler .label { font-family: ui-monospace, Menlo, monospace; color: var(--dim); }
+
+    /* Too narrow for two columns: the inspector goes below the log. */
+    @container (max-width: 672px) {
+      .toolbar, .slider { flex-wrap: wrap; }
+      .toolbar .sep, .lanes-legend, .split { display: none; }
+      .slider .pos { min-width: 0; margin-left: auto; }
+      .slider .track { flex: 1 0 100%; order: 1; margin: 0; }
+      .chips { flex-wrap: nowrap; overflow-x: auto; }
+      /* A short view scrolls as a whole, so that neither part shrinks to nothing. */
+      .dock { overflow-y: auto; }
+      .body { flex: 1 0 360px; grid-template: minmax(200px, 1fr) minmax(160px, 1fr) / minmax(0, 1fr); }
+      .log { border-right: 0; }
+      .inspector { border-top: 2px solid var(--line); }
+    }
   `,
   ];
 }

@@ -47,4 +47,9 @@ export const devtoolsControls: CSSResult = css`
     border-radius: 4px; padding: 3px 6px;
   }
   input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+  :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* iOS zooms the page when a field with smaller text gets focus. */
+  @media (pointer: coarse) {
+    input, select, textarea { font-size: 16px; }
+  }
 `;
