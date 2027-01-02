@@ -8,8 +8,6 @@ debugger (`makeDebugger()`) and the query inspector
 (bottom-right) opens it; Alt+Shift+D toggles it; drag its edge to resize, ⤒/⤓
 to dock it at the top or bottom.
 
-![Both tools in the shared shell](../../docs/devtools-shell-both.png)
-
 ```sh
 cd examples/devtools
 deno task serve   # type-checks, bundles app.ts → dist/, serves this folder
@@ -38,9 +36,6 @@ port). Things to try:
   `inbox/body`. Invalidate one to refetch it;
 - play history back with ▶, ←/→ to step, Esc to go live, export and re-import
   the session.
-
-See `docs/devtools-query-timetravel.md` for what time travel does to the query
-cache.
 
 ## How it's wired
 

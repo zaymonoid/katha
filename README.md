@@ -899,8 +899,6 @@ mountDevtool(makeQueryInspector({ store: store.handle }));
 - **The debugger** debugs a whole katha instance: its store, processes and actions. Time travel, state diffs, causality, handler runs, session export and import, and a dispatch box into the store. Instrumenting needs no UI library: the debugger's view loads the first time its tab opens.
 - **The query inspector** lists cached queries, their status and timestamps, and invalidates them.
 
-![The debugger and the query inspector in the devtools shell](docs/devtools-shell-both.png)
-
 Any devtool mounts the same way: `mountDevtool({ id, title, order, load })`, where `load` returns the tab's element (or a promise of it, to import its view lazily). Whichever devtool mounts first creates the shell. To set defaults, place the shell yourself: `<katha-devtools-shell data-katha-devtools-shell position="top" button-position="bottom-left">`.
 
 ---

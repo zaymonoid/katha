@@ -10,8 +10,6 @@ top debugs that one:
 - **Debugger for shell** debugs the shell, whose one piece of state is
   the tab it shows: `ensureDevtoolsShell().instrument`.
 
-![Devtoolception: the debugger's debuggers at the top, the app's at the bottom](../../docs/devtoolception.png)
-
 ```sh
 cd examples/devtoolception
 deno task serve   # type-checks, bundles app.ts → dist/, serves this folder

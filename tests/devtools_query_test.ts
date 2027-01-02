@@ -2,9 +2,8 @@
 
 /**
  * Time travel × katha/query: what happens to the query cache, the reconciler
- * and mutations when the debugger travels, commits and imports. See
- * docs/devtools-query-timetravel.md for the write-up; each test there is named
- * after a case. Tests named "currently: …" pin behaviour we believe is wrong
+ * and mutations when the debugger travels, commits and imports. Tests named
+ * "currently: …" pin behaviour we believe is wrong
  * and have not fixed yet.
  */
 
