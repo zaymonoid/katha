@@ -1,0 +1,164 @@
+---
+title: "katha/debugger"
+description: "The API of @zaymonoid/katha/debugger: the function that makes a debugger, its options and the format of an exported session."
+---
+
+```ts twoslash
+import { makeDebugger } from "@zaymonoid/katha/debugger";
+```
+
+The debugger's view needs `lit`, and loads when its tab first opens. Recording a store needs no UI library. See [Debugger](/docs/devtools/debugger).
+
+The module also exports the parts of the debugger's own view, which can change in any version. They are in the [source](https://github.com/zaymonoid/katha/blob/main/src/debugger.ts).
+
+## makeDebugger
+
+Makes a debugger for one store.
+
+```ts twoslash signature
+import type { Debugger, DebuggerOptions } from "@zaymonoid/katha/debugger";
+// ---cut---
+declare function makeDebugger(options?: DebuggerOptions): Debugger;
+```
+
+## DebuggerOptions
+
+```ts twoslash signature
+import type { StoreInstrument } from "@zaymonoid/katha";
+// ---cut---
+interface DebuggerOptions {
+  readonly maxAge?: number;
+  readonly now?: () => number;
+  readonly instrumentSelf?: StoreInstrument;
+}
+```
+
+| Option           | Meaning                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `maxAge`         | The number of steps to keep, 500 by default. Older steps are merged into the starting state |
+| `now`            | The clock for the time of each step, `Date.now` by default                                  |
+| `instrumentSelf` | Another debugger's `instrument`, to debug this debugger. The [devtoolception example](https://github.com/zaymonoid/katha/tree/main/examples/devtoolception) uses this option |
+
+## Debugger
+
+A [`Devtool`](/docs/reference/devtools-shell#devtool), with the members that connect the debugger to a store. Pass the debugger to [`mountDevtool`](/docs/reference/devtools-shell#mountdevtool) to show it.
+
+```ts twoslash signature
+import type { Layer } from "effect";
+import type { StoreInstrument } from "@zaymonoid/katha";
+import type { DebuggerHandle, Devtool } from "@zaymonoid/katha/debugger";
+// ---cut---
+interface Debugger extends Devtool {
+  readonly handle: DebuggerHandle;
+  readonly instrument: StoreInstrument;
+  readonly layer: Layer.Layer<never>;
+}
+```
+
+| Member       | Meaning                                                                                        |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `layer`      | A [layer](/docs/guides/services) that connects the debugger to the store built under the layer |
+| `instrument` | Wraps the config that you pass to `makeStore`, for a store without a layer                     |
+| `handle`     | The [store handle](/docs/concepts/store#store-handle) of the debugger's own store              |
+
+Use `layer` or `instrument`, not both. If a second store uses the same debugger, the console shows a warning and the second store is not recorded.
+
+To show the debugger outside the shell, call `load()`. It returns a promise of a `<katha-debugger>` element, which fills its container. Set the element's `active` attribute to turn on the keyboard shortcuts.
+
+## DebuggerHandle
+
+The type of `handle`.
+
+```ts twoslash signature
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+import type { DebuggerAction, DebuggerState } from "@zaymonoid/katha/debugger";
+// ---cut---
+type DebuggerHandle = StoreHandle<
+  DebuggerState<unknown, Action>,
+  DebuggerAction<unknown, Action>
+>;
+```
+
+## Session
+
+The content of an [exported file](/docs/devtools/debugger#export-and-import-a-session).
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+import type { Step } from "@zaymonoid/katha/debugger";
+// ---cut---
+interface Session<S, A extends Action> {
+  readonly version: 1;
+  readonly base: S;
+  readonly steps: readonly Step<S, A>[];
+}
+```
+
+`base` is the state before the first step.
+
+## toSession
+
+Makes a session from the debugger's state, for example to attach it to a bug report: `toSession(appDebugger.handle.getState())`.
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+import type { DebuggerState, Session } from "@zaymonoid/katha/debugger";
+// ---cut---
+declare const toSession: <S, A extends Action>(
+  h: DebuggerState<S, A>,
+) => Session<S, A>;
+```
+
+## Step
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+import type { ActionStep, SetStep } from "@zaymonoid/katha/debugger";
+// ---cut---
+type Step<S, A extends Action> = ActionStep<A> | SetStep<S>;
+```
+
+## ActionStep
+
+An action that the store received.
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+import type { Source } from "@zaymonoid/katha/debugger";
+// ---cut---
+interface ActionStep<A extends Action> {
+  readonly kind: "action";
+  readonly seq: number;
+  readonly at: number;
+  readonly action: A;
+  readonly source: Source;
+  readonly cause?: number;
+}
+```
+
+`seq` is the number in the log, `at` is the time in milliseconds, and `cause` is the `seq` of the step whose handler put the action.
+
+## SetStep
+
+A state that was set without an action: the result of the actions sent while recording was paused, or the state that [`restore`](/docs/reference/katha#storeconfig) returned.
+
+```ts twoslash signature
+interface SetStep<S> {
+  readonly kind: "set";
+  readonly seq: number;
+  readonly at: number;
+  readonly state: S;
+  readonly label: string;
+  readonly count: number;
+}
+```
+
+`count` is the number of actions that the step replaces.
+
+## Source
+
+Where an action came from: `store.dispatch` or a process.
+
+```ts twoslash signature
+type Source = "handle" | "process";
+```

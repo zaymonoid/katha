@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>katha</title>
+  <rect width="32" height="32" rx="6" fill="#0a6470" />
+  <path d="M5 9h22" stroke="#f7faf9" stroke-width="4" />
+  <path d="M11 9v15" stroke="#f7faf9" stroke-width="4" />
+  <path d="M21 9v9" stroke="#f2b440" stroke-width="4" />
+</svg>

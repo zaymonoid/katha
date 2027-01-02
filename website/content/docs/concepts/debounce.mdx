@@ -1,0 +1,55 @@
+---
+title: "debounce"
+description: "debounce is a combinator that runs a handler after a length of time with no matching action. Each new action restarts the wait."
+---
+
+import { drafts } from "./debounce.demo";
+
+<Timeline demo={drafts} />
+
+## Example: saving a draft
+
+```ts twoslash
+// @filename: api.ts
+export { saveDraft } from "@/snippets/fakes";
+// @filename: auto-save.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { saveDraft } from "./api.ts";
+
+type State = { readonly text: string; readonly savedText: string };
+type Action =
+  | { readonly id: "draft/edit"; readonly data: string }
+  | { readonly id: "draft/saved"; readonly data: string }
+  | { readonly id: "draft/failed"; readonly data: string };
+
+const { debounce } = combinators<State, Action>();
+
+const autoSave = debounce("500 millis", ["draft/edit"], (action, ctx) =>
+  saveDraft(action.data).pipe(
+    Effect.flatMap(() => ctx.put({ id: "draft/saved", data: action.data })),
+    Effect.catch((error) => ctx.put({ id: "draft/failed", data: error.message })),
+  ),
+);
+```
+
+## Overlapping actions
+
+The handler runs once per burst, with the last [action](/docs/concepts/actions).
+
+## Interruption and finalizers
+
+<Callout type="warn" title="A new action interrupts a handler that is already running">
+If the writer types again during a save, the save is interrupted, and a new save starts after the next pause.
+</Callout>
+
+Interrupting a save does not undo a write that the server has already received. Repeating the save in the example does no harm, because each save sends the whole text. For a write that must not run twice, use [`takeLeading`](/docs/concepts/take-leading).
+
+As with [`takeLatest`](/docs/concepts/take-latest#interruption-and-finalizers), a request is cancelled only if the Effect cancels the request, and `debounce` waits for the interrupted handler's finalizers. A save that is not cancelled can reach the server after the next save, and replace the newer text.
+
+## Limits
+
+- The wait delays every result, including the result of a single action.
+- `debounce` has no maximum wait. While matching actions keep arriving, the handler does not run.
+- An action still waiting when the [store](/docs/concepts/store) closes is lost.

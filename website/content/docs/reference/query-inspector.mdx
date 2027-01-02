@@ -1,0 +1,78 @@
+---
+title: "katha/query-inspector"
+description: "Every export of @zaymonoid/katha/query-inspector: the function that makes the query inspector, and its element."
+---
+
+```ts twoslash
+import { makeQueryInspector } from "@zaymonoid/katha/query-inspector";
+```
+
+This entry point needs `lit`. Import it in a browser only, because the module registers the `<katha-query-inspector>` element. See [Query inspector](/docs/devtools/query-inspector).
+
+## makeQueryInspector
+
+Makes a [devtool](/docs/reference/devtools-shell#devtool) that shows the query cache of a store. Pass the result to [`mountDevtool`](/docs/reference/devtools-shell#mountdevtool).
+
+```ts twoslash signature
+import type { Devtool } from "@zaymonoid/katha/devtools-shell";
+import type { QueryInspectorOptions } from "@zaymonoid/katha/query-inspector";
+// ---cut---
+declare const makeQueryInspector: ({ store }: QueryInspectorOptions) => Devtool;
+```
+
+The devtool's `id` is `katha-query-inspector`, and its `order` is 10.
+
+## QueryInspectorOptions
+
+```ts twoslash signature
+import type { StoreHandle } from "@zaymonoid/katha";
+import type { QueriesAction, QueriesState } from "@zaymonoid/katha/query";
+type Store = StoreHandle<{
+    queries: QueriesState;
+}, QueriesAction>;
+// ---cut---
+interface QueryInspectorOptions {
+  readonly store: Store;
+}
+```
+
+`store` is a [store ref](/docs/concepts/store-ref) or a [store handle](/docs/concepts/store#store-handle) whose state has a `queries` slice. katha does not export its type:
+
+```ts twoslash signature
+import type { StoreHandle } from "@zaymonoid/katha";
+import type { QueriesAction, QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+type Store = StoreHandle<
+  {
+    queries: QueriesState;
+  },
+  QueriesAction
+>;
+```
+
+## KathaQueryInspector
+
+The class of the `<katha-query-inspector>` element. To show the query inspector outside the shell, put the element in a container with a height and set `store`.
+
+```ts twoslash signature
+import type { CSSResultGroup, LitElement, PropertyDeclarations, PropertyValues, TemplateResult } from "lit";
+import type { StoreHandle } from "@zaymonoid/katha";
+import type { QueriesAction, QueriesState } from "@zaymonoid/katha/query";
+type Store = StoreHandle<{
+    queries: QueriesState;
+}, QueriesAction>;
+// ---cut---
+declare class KathaQueryInspector extends LitElement {
+  static properties: PropertyDeclarations;
+  store: Store | undefined;
+  active: boolean;
+  constructor();
+  connectedCallback(): void;
+  disconnectedCallback(): void;
+  updated(changed: PropertyValues<this>): void;
+  render(): TemplateResult;
+  static styles: CSSResultGroup;
+}
+```
+
+Set `store` as a property. An attribute named `store` does nothing. While `active` is true, the relative times update every second. The element has one CSS part, `root`.

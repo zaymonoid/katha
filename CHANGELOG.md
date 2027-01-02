@@ -73,7 +73,8 @@ returns is an Effect that finishes after the reducer has run, and is not depreca
   ([#18](https://github.com/zaymonoid/katha/pull/18)). Whatever a query's `fetch` or a mutation's
   `run` requires becomes a requirement of its `process`, and so of the store, so you provide it once
   where the store is built instead of with `Effect.provide` on each definition. Existing
-  `defineQuery<T, S>(…)` call sites compile unchanged; see "Using services" in the README.
+  `defineQuery<T, S>(…)` call sites compile unchanged; see
+  [Services](https://katha.zaymonoid.com/docs/guides/services).
 
 ### Changed
 

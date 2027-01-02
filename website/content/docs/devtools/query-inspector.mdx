@@ -1,0 +1,28 @@
+---
+title: "Query inspector"
+description: "The query inspector lists the cached entries of every query, with their status, data and error, and can invalidate a query."
+---
+
+[Set up the devtools](/docs/devtools#setup) first, or use the [running example](/examples/devtools).
+
+The list has one row for each [query](/docs/query). Click a query to see its [entries](/docs/query/cache), and click an entry to see its data, its error and when it was updated. `fetching` appears beside an entry while a fetch is running.
+
+The dot beside a query shows the worst status of its entries.
+
+## Invalidate
+
+<Callout type="warn" title="Invalidate removes every entry of the query">
+The button removes all keys, including the ones you did not select. Components that show the query go back to their loading state.
+</Callout>
+
+The button dispatches a [hard invalidation](/docs/query/invalidation#hard-invalidation) for the query. katha then fetches the entries that the current state needs. The other entries stay out of the cache until the state needs them.
+
+## With the debugger
+
+When you [step back](/docs/devtools/debugger#step-back) in the debugger, the query inspector shows the cache at that step. An invalidation that you send at that time has an effect only when you go live.
+
+## Limits
+
+- The query inspector shows the cache, which does not contain [optimistic updates](/docs/query/optimistic-updates). During a [mutation](/docs/query/mutations), components can show different data.
+- The status of a mutation and whether an entry is stale are not shown. Look for both in the debugger's State tab, under `queries`.
+- A `Map`, a `Set` or a `Date` in the data appears as `{}`.

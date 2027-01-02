@@ -1,0 +1,43 @@
+---
+title: "Introduction"
+description: "katha is a state library for TypeScript, built on Effect. Reducers compute the state, and processes perform side effects."
+---
+
+> **katha** (<span lang="sa">कथा</span>) /kə.tʰɑː/ _n. Sanskrit_: a story; a narrative told in sequence, where each event arises from the last and shapes what follows.
+
+katha keeps the state of an application in a [store](/docs/concepts/store). To change the state, send an [action](/docs/concepts/actions) to the store. An action is an object that describes an event or a request.
+
+Two kinds of code respond to an action:
+
+- A [reducer](/docs/concepts/reducers) is a pure function that computes the next state from the current state and the action.
+- A [process](/docs/concepts/processes) is a long-running [Effect](https://effect.website) that waits for actions, performs side effects such as requests and timers, and puts new actions.
+
+<StoreDiagram />
+
+<Callout type="warn" title="Pre-1.0 experimental release">
+The API is unstable, and any minor version may contain breaking changes.
+</Callout>
+
+## Side effects as processes
+
+A process can use Effect's retries, timeouts, scheduling and dependency injection.
+
+A [combinator](/docs/concepts/combinators) builds a process from action ids and a handler, and decides what happens when another action arrives before the handler has finished. For example, [`takeLatest`](/docs/concepts/take-latest) stops the running handler and starts a new one.
+
+## UI integrations
+
+katha includes integrations for [React](/docs/ui/react) and [Lit](/docs/ui/lit). To connect another UI library, [write your own](/docs/ui/write-your-own) with the [store handle](/docs/concepts/store#store-handle), a plain JavaScript object.
+
+## Server data
+
+[`katha/query`](/docs/query) fetches server data and caches the results. Its [mutations](/docs/query/mutations) write to the server, and can show their result before the server responds.
+
+## Devtools
+
+The [debugger](/docs/devtools/debugger) lists every action with the state it produced and the handlers that ran, and can step back to an earlier state. The [query inspector](/docs/devtools/query-inspector) shows the cached server data. [Add both to an app](/docs/devtools) during development.
+
+## Before you choose katha
+
+- katha requires Effect 4. To write a process, you need the basics of Effect: `Effect.gen`, `yield*` and layers.
+- Code that only reads the store and dispatches actions does not need Effect.
+- Cached server data does not expire. katha fetches the data again only after an [invalidation](/docs/query/invalidation).

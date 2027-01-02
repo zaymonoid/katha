@@ -1,0 +1,391 @@
+---
+title: "katha"
+description: "Every export of @zaymonoid/katha: the store, the combinators, the reducer functions and their types."
+---
+
+```ts twoslash
+import { combineReducers, makeStore } from "@zaymonoid/katha";
+```
+
+The reference pages use these type parameters:
+
+| Parameter | Stands for                                                              |
+| --------- | ----------------------------------------------------------------------- |
+| `S`       | The type of the state                                                   |
+| `A`       | The [action](/docs/concepts/actions) union                              |
+| `K`       | The ids that a combinator matches                                       |
+| `R`       | The [services](/docs/guides/services) that an Effect requires           |
+
+## Store
+
+### makeStore
+
+Creates a store and starts the [root process](/docs/concepts/processes#the-root-process). See [Store](/docs/concepts/store#makestore).
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { Action, Store, StoreConfig } from "@zaymonoid/katha";
+// ---cut---
+declare function makeStore<S, A extends Action, R>(
+  config: StoreConfig<S, A, R>,
+): Effect.Effect<Store<S, A>, never, R | Scope.Scope>;
+```
+
+The Effect returns after the root process has run to its first asynchronous step.
+
+### createStoreRef
+
+Creates a store handle that works before the store has started. See [Store ref](/docs/concepts/store-ref).
+
+```ts twoslash signature
+import type { Action, Store, StoreHandle } from "@zaymonoid/katha";
+// ---cut---
+declare function createStoreRef<S, A extends Action>(
+  initialState: S,
+): {
+  ref: StoreHandle<S, A>;
+  attach: (store: Store<S, A>) => void;
+};
+```
+
+### StoreConfig
+
+The argument of `makeStore`. See [makeStore](/docs/concepts/store#makestore).
+
+```ts twoslash signature
+import type { Action, Process } from "@zaymonoid/katha";
+// ---cut---
+interface StoreConfig<S, A extends Action, R> {
+  readonly initialState: S;
+  readonly reduce?: (state: S, action: A) => S | undefined;
+  readonly process: Process<S, A, R>;
+  readonly restore?: (state: S) => S;
+}
+```
+
+`restore` returns a state that the store can continue from, when the state came from somewhere else. `makeStore` does not call `restore`. The [debugger](/docs/devtools/debugger) calls it on a state that you commit or import. For a state with queries and mutations, use [`makeRestoredState`](/docs/reference/query#makerestoredstate). The function must be pure.
+
+### StoreInstrument
+
+An [Effect reference](/docs/guides/services) to a function that wraps the config of every store. By default, the function returns the config unchanged. [`makeDebugger().layer`](/docs/reference/debugger#debugger) provides one that records the store. You need `StoreInstrument` only to write a tool.
+
+```ts twoslash signature
+import { Context } from "effect";
+import type { Action, StoreConfig } from "@zaymonoid/katha";
+// ---cut---
+type StoreInstrument = <S, A extends Action, R>(
+  config: StoreConfig<S, A, R>,
+) => StoreConfig<S, A, R>;
+declare const StoreInstrument: Context.Reference<StoreInstrument>;
+```
+
+### Store
+
+The value that `makeStore` produces. See [makeStore](/docs/concepts/store#makestore).
+
+```ts twoslash signature
+import type { Effect, PubSub, SubscriptionRef } from "effect";
+import type { Action, StoreHandle, Transition } from "@zaymonoid/katha";
+// ---cut---
+interface Store<S, A extends Action> {
+  readonly put: (action: A) => Effect.Effect<void>;
+  readonly select: () => Effect.Effect<S>;
+  readonly transitions: PubSub.PubSub<Transition<S, A>>;
+  readonly state: SubscriptionRef.SubscriptionRef<S>;
+  readonly handle: StoreHandle<S, A>;
+}
+```
+
+### StoreHandle
+
+The plain JavaScript interface of a store, for user interface code. See [Store handle](/docs/concepts/store#store-handle).
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+// ---cut---
+interface StoreHandle<S, A extends Action> {
+  readonly dispatch: (action: A) => void;
+  /** @deprecated Use dispatch */
+  readonly put: (action: A) => void;
+  readonly subscribe: (fn: (state: S) => void) => () => void;
+  readonly getState: () => S;
+}
+```
+
+### StoreContext
+
+The argument of a process, and the second argument of a handler. See [Store context](/docs/concepts/store-context).
+
+```ts twoslash signature
+import type { Effect, PubSub, SubscriptionRef } from "effect";
+import type { Action, Transition } from "@zaymonoid/katha";
+// ---cut---
+interface StoreContext<S, A extends Action> {
+  readonly transitions: PubSub.PubSub<Transition<S, A>>;
+  readonly state: SubscriptionRef.SubscriptionRef<S>;
+  readonly put: (action: A) => Effect.Effect<void>;
+  readonly select: () => Effect.Effect<S>;
+}
+```
+
+## Actions and transitions
+
+### Action
+
+The type that every action extends. See [Actions](/docs/concepts/actions).
+
+```ts twoslash signature
+type Action = {
+  readonly id: string;
+};
+```
+
+### ActionOf
+
+Selects the members of an action union that have the given ids. See [Action unions](/docs/concepts/actions#action-unions).
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+// ---cut---
+type ActionOf<A extends Action, K extends A["id"]> = A extends {
+  id: K;
+}
+  ? A
+  : never;
+```
+
+### Transition
+
+An action and the state that the action produced. See [Transitions](/docs/concepts/transitions).
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+// ---cut---
+interface Transition<S, A extends Action> {
+  readonly action: A;
+  readonly state: S;
+}
+```
+
+## Reducers
+
+### Reducer
+
+A pure function that computes the next state. `undefined` means no change. See [Reducers](/docs/concepts/reducers).
+
+```ts twoslash signature
+import type { Action } from "@zaymonoid/katha";
+// ---cut---
+type Reducer<S, A extends Action> = (state: S, action: A) => S | undefined;
+```
+
+### combineReducers
+
+Builds one reducer from an object of reducers, one for each slice. See [Combining reducers](/docs/concepts/reducers#combining-reducers).
+
+```ts twoslash signature
+import type { Reducer } from "@zaymonoid/katha";
+type Prettify<T> = { [K in keyof T]: T[K] } & {};
+type CombinedState<M extends Record<string, Reducer<any, any>>> = Prettify<{
+    [K in keyof M]: M[K] extends Reducer<infer S, any> ? S : never;
+}>;
+type CombinedAction<M extends Record<string, Reducer<any, any>>> = Parameters<M[keyof M]>[1];
+// ---cut---
+declare function combineReducers<M extends Record<string, Reducer<any, any>>>(
+  reducers: M,
+): (state: CombinedState<M>, action: CombinedAction<M>) => CombinedState<M>;
+```
+
+katha does not export the two helper types:
+
+```ts twoslash signature
+import type { Reducer } from "@zaymonoid/katha";
+type Prettify<T> = { [K in keyof T]: T[K] } & {};
+// ---cut---
+type CombinedState<M extends Record<string, Reducer<any, any>>> = Prettify<{
+  [K in keyof M]: M[K] extends Reducer<infer S, any> ? S : never;
+}>;
+
+type CombinedAction<M extends Record<string, Reducer<any, any>>> = Parameters<M[keyof M]>[1];
+```
+
+`Prettify<T>` has the same properties as `T`.
+
+### StateOf
+
+The state type of a reducer. See [StateOf and ActionsOf](/docs/concepts/reducers#stateof-and-actionsof).
+
+```ts twoslash signature
+import type { Reducer } from "@zaymonoid/katha";
+// ---cut---
+type StateOf<R extends Reducer<any, any>> = R extends Reducer<infer S, any> ? S : never;
+```
+
+### ActionsOf
+
+The action union of a reducer. See [StateOf and ActionsOf](/docs/concepts/reducers#stateof-and-actionsof).
+
+```ts twoslash signature
+import type { Reducer } from "@zaymonoid/katha";
+// ---cut---
+type ActionsOf<R extends Reducer<any, any>> = R extends Reducer<any, infer A> ? A : never;
+```
+
+## Processes and combinators
+
+### Process
+
+A function from the store context to a long-running Effect. See [Processes](/docs/concepts/processes).
+
+```ts twoslash signature
+import type { Effect, Scope } from "effect";
+import type { Action, StoreContext } from "@zaymonoid/katha";
+// ---cut---
+type Process<S, A extends Action, R = never> = (
+  ctx: StoreContext<S, A>,
+) => Effect.Effect<void, never, R | Scope.Scope>;
+```
+
+### combinators
+
+Returns the four combinators with `S` and `A` filled in. See [Binding the types](/docs/concepts/combinators#binding-the-types).
+
+```ts twoslash signature
+import type { Action, CombinatorSet } from "@zaymonoid/katha";
+// ---cut---
+declare function combinators<S, A extends Action>(): CombinatorSet<S, A>;
+```
+
+### CombinatorSet
+
+The object that `combinators` returns. See [Binding the types](/docs/concepts/combinators#binding-the-types).
+
+```ts twoslash signature
+import type { Duration, Effect } from "effect";
+import type { Action, ActionOf, Process, StoreContext, debounce, takeEvery, takeLatest, takeLeading } from "@zaymonoid/katha";
+// ---cut---
+interface CombinatorSet<S, A extends Action> {
+  takeEvery<K extends A["id"], R>(
+    ids: K[],
+    handler: (
+      action: ActionOf<A, K>,
+      ctx: StoreContext<S, A>,
+      state: S,
+    ) => Effect.Effect<void, never, R>,
+  ): Process<S, A, R>;
+  takeLatest<K extends A["id"], R>(
+    ids: K[],
+    handler: (
+      action: ActionOf<A, K>,
+      ctx: StoreContext<S, A>,
+      state: S,
+    ) => Effect.Effect<void, never, R>,
+  ): Process<S, A, R>;
+  takeLeading<K extends A["id"], R>(
+    ids: K[],
+    handler: (
+      action: ActionOf<A, K>,
+      ctx: StoreContext<S, A>,
+      state: S,
+    ) => Effect.Effect<void, never, R>,
+  ): Process<S, A, R>;
+  debounce<K extends A["id"], R>(
+    duration: Duration.Input,
+    ids: K[],
+    handler: (
+      action: ActionOf<A, K>,
+      ctx: StoreContext<S, A>,
+      state: S,
+    ) => Effect.Effect<void, never, R>,
+  ): Process<S, A, R>;
+}
+```
+
+### takeEvery
+
+Runs the handler for every matching action. The handlers run concurrently. See [takeEvery](/docs/concepts/take-every).
+
+```ts twoslash signature
+import type { Effect } from "effect";
+import type { Action, ActionOf, Process, StoreContext } from "@zaymonoid/katha";
+// ---cut---
+declare function takeEvery<S, A extends Action, K extends A["id"], R>(
+  ids: K[],
+  handler: (
+    action: ActionOf<A, K>,
+    ctx: StoreContext<S, A>,
+    state: S,
+  ) => Effect.Effect<void, never, R>,
+): Process<S, A, R>;
+```
+
+### takeLatest
+
+Interrupts the running handler when a matching action arrives, then runs the handler for the new action. See [takeLatest](/docs/concepts/take-latest).
+
+```ts twoslash signature
+import type { Effect } from "effect";
+import type { Action, ActionOf, Process, StoreContext } from "@zaymonoid/katha";
+// ---cut---
+declare function takeLatest<S, A extends Action, K extends A["id"], R>(
+  ids: K[],
+  handler: (
+    action: ActionOf<A, K>,
+    ctx: StoreContext<S, A>,
+    state: S,
+  ) => Effect.Effect<void, never, R>,
+): Process<S, A, R>;
+```
+
+### takeLeading
+
+Ignores matching actions while a handler runs. See [takeLeading](/docs/concepts/take-leading).
+
+```ts twoslash signature
+import type { Effect } from "effect";
+import type { Action, ActionOf, Process, StoreContext } from "@zaymonoid/katha";
+// ---cut---
+declare function takeLeading<S, A extends Action, K extends A["id"], R>(
+  ids: K[],
+  handler: (
+    action: ActionOf<A, K>,
+    ctx: StoreContext<S, A>,
+    state: S,
+  ) => Effect.Effect<void, never, R>,
+): Process<S, A, R>;
+```
+
+### debounce
+
+Runs the handler after a time with no matching action. See [debounce](/docs/concepts/debounce).
+
+```ts twoslash signature
+import type { Duration, Effect } from "effect";
+import type { Action, ActionOf, Process, StoreContext } from "@zaymonoid/katha";
+// ---cut---
+declare function debounce<S, A extends Action, K extends A["id"], R>(
+  duration: Duration.Input,
+  ids: K[],
+  handler: (
+    action: ActionOf<A, K>,
+    ctx: StoreContext<S, A>,
+    state: S,
+  ) => Effect.Effect<void, never, R>,
+): Process<S, A, R>;
+```
+
+`duration` is an Effect duration: a string such as `"500 millis"`, or a number of milliseconds.
+
+### take
+
+Waits for one matching action and returns the action. See [take](/docs/concepts/take).
+
+```ts twoslash signature
+import type { Effect } from "effect";
+import type { Action, ActionOf, StoreContext } from "@zaymonoid/katha";
+// ---cut---
+declare function take<S, A extends Action, K extends A["id"]>(
+  ctx: StoreContext<S, A>,
+  ids: K[],
+): Effect.Effect<ActionOf<A, K>>;
+```

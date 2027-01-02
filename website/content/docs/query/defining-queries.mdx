@@ -1,0 +1,130 @@
+---
+title: "Defining queries"
+description: "A query is a description of data to fetch, computed from the application's state. Create a query with defineQuery."
+---
+
+The function passed to `defineQuery` is called `derive`.
+
+```ts twoslash title="queries.ts"
+import type { QueriesState } from "@zaymonoid/katha/query";
+// ---cut---
+import { defineQuery } from "@zaymonoid/katha/query";
+import { Data, Effect } from "effect";
+
+type User = { readonly id: string; readonly name: string };
+
+type AppState = {
+  readonly queries: QueriesState;
+  readonly selection: {
+    readonly userId: string | null;
+    readonly expandedCategories: readonly string[];
+  };
+};
+
+class ApiError extends Data.TaggedError("ApiError")<{ readonly message: string }> {}
+
+const fetchUser = (id: string) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const response = await fetch(`/api/users/${encodeURIComponent(id)}`, { signal });
+      if (!response.ok) throw new Error(`The server answered ${response.status}`);
+      return (await response.json()) as User;
+    },
+    catch: (cause) => new ApiError({ message: String(cause) }),
+  });
+
+export const userQuery = defineQuery("user", ({ selection }: AppState) =>
+  selection.userId ? { key: selection.userId, fetch: fetchUser(selection.userId) } : null,
+);
+```
+
+- `key` identifies the data. katha fetches once for each key.
+- `fetch` runs only when katha needs the data.
+- `null` means that the state needs nothing from this query.
+
+Annotate the parameter of `derive`, as above, so that TypeScript infers the data and the required [services](/docs/guides/services).
+
+<Callout type="warn" title="Put every input of the fetch in the key">
+katha compares keys, and does not look inside `fetch`. If the fetch uses a page number that is not in the key, changing the page fetches nothing. Combine several inputs into one string, for example `${userId}:${page}`.
+</Callout>
+
+`derive` runs after every action and each time you read the query, so keep `derive` pure and fast. The name must be unique in the application. Two queries with the same name share cached entries, and [mutations](/docs/query/mutations) find only the one defined last.
+
+## Several entries at once
+
+Return an array from `derive` to keep several [entries](/docs/query/cache) at once:
+
+```ts twoslash
+import { type AppState, fetchTransactions } from "@/snippets/app";
+import { defineQuery } from "@zaymonoid/katha/query";
+// ---cut---
+const categoryTxQuery = defineQuery("categoryTx", ({ selection }: AppState) =>
+  selection.expandedCategories.map((category) => ({
+    key: category,
+    fetch: fetchTransactions(category),
+  })),
+);
+```
+
+The fetches run at the same time.
+
+## Reading a query
+
+A query that returns one entry has `select`. A query that returns an array has `selectByKey`.
+
+```ts twoslash
+import { categoryTxQuery, store, userQuery } from "@/snippets/app";
+// ---cut---
+const user = userQuery.select(store.getState());
+//    ^?
+
+const groceries = categoryTxQuery.selectByKey(store.getState(), "groceries");
+//    ^?
+```
+
+Both return a `QueryState` or `undefined`:
+
+| Field           | Meaning                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| `status`        | `"loading"`, `"success"` or `"error"`                                                                |
+| `data`          | The latest data, or `undefined`. A failed refetch keeps the previous data                            |
+| `error`         | The error as a string, or `undefined`                                                                |
+| `isFetching`    | `true` while a fetch runs, including a refetch                                                       |
+| `isStale`       | `true` after an [invalidation](/docs/query/invalidation) has marked the entry as out of date         |
+| `dataUpdatedAt` | The time the data was written, in milliseconds since 1970, or `undefined`                            |
+
+<Callout type="warn" title="select can return undefined">
+`select` returns `undefined` when `derive` returns `null`, and before the first fetch of an entry has started.
+</Callout>
+
+`status` keeps its value during a refetch, so show a refresh indicator with `isFetching`. Check `data` before `status`, so that a failed refetch does not hide the data the user is reading.
+
+## Failed fetches
+
+When a fetch fails, the entry's `status` becomes `"error"`, and `error` contains `String(error)`. Give your error classes a `message`, or the user sees only the class name.
+
+<Callout type="warn" title="A failed fetch is not retried">
+The entry stays in `"error"` until something [invalidates](/docs/query/invalidation) the entry. Selecting another user and coming back does not fetch again.
+</Callout>
+
+To retry, add `Effect.retry` to the fetch:
+
+```ts twoslash
+import { type AppState, fetchUser } from "@/snippets/app";
+import { defineQuery } from "@zaymonoid/katha/query";
+// ---cut---
+import { Effect, Schedule } from "effect";
+
+const userQuery = defineQuery("user", ({ selection }: AppState) =>
+  selection.userId
+    ? {
+        key: selection.userId,
+        fetch: fetchUser(selection.userId).pipe(
+          Effect.retry({ times: 3, schedule: Schedule.exponential("200 millis") }),
+        ),
+      }
+    : null,
+);
+```
+
+A fetch that interrupts its own fiber never finishes, and `isFetching` stays `true`. [Turn the interruption into a failure](/docs/guides/errors#interruption-inside-a-fetch-or-a-run).

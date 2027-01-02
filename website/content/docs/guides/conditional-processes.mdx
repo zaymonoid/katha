@@ -1,0 +1,116 @@
+---
+title: "Conditional processes"
+description: "Start and stop a process with actions, such as a connection that is open only while a chat room is open."
+---
+
+The [root process](/docs/concepts/processes#the-root-process) starts each [process](/docs/concepts/processes) once, and the process runs until the [store](/docs/concepts/store) closes. Some work should run for a shorter time: a connection while a chat room is open, or autosave while a document is being edited.
+
+Use one [action](/docs/concepts/actions) to start the work and another to stop it, and pass both to [`takeLatest`](/docs/concepts/take-latest).
+
+## Start and stop
+
+This process connects to a chat room when the user opens it, and disconnects when the user closes it:
+
+```ts twoslash title="chat.ts"
+import { type Effect as E, type Scope, Stream as St } from "effect";
+declare const connect: (room: string) => E.Effect<St.Stream<string>, never, Scope.Scope>;
+// ---cut---
+import { combinators, type StoreContext } from "@zaymonoid/katha";
+import { Effect, Stream } from "effect";
+
+type State = { readonly messages: readonly string[] };
+type Action =
+  | { readonly id: "room/open"; readonly data: string }
+  | { readonly id: "room/close" }
+  | { readonly id: "message/received"; readonly data: string };
+
+const { takeLatest } = combinators<State, Action>();
+
+const listen = (ctx: StoreContext<State, Action>, room: string) =>
+  Effect.gen(function* () {
+    const messages = yield* connect(room); // disconnects when the scope closes
+    yield* Stream.runForEach(messages, (text) =>
+      ctx.put({ id: "message/received", data: text }),
+    );
+  }).pipe(Effect.scoped);
+
+export const chat = takeLatest(["room/open", "room/close"], (action, ctx) =>
+  action.id === "room/open" ? listen(ctx, action.data) : Effect.void,
+);
+```
+
+`takeLatest` interrupts the running handler when either action arrives. After `room/close`, the new handler does nothing, so nothing is running. Opening another room disconnects from the first before connecting to the second.
+
+`Effect.scoped` closes the connection when `listen` is interrupted. Without it, the connection [stays open until the store closes](/docs/guides/startup-and-lifetime#resources-in-handlers).
+
+## Start and stop other processes
+
+A handler can also start processes built with [combinators](/docs/concepts/combinators). This editor saves two seconds after the last change, but only in edit mode:
+
+```ts twoslash title="editor.ts"
+import { combinators, type Process } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+type State = { readonly mode: "view" | "edit"; readonly text: string };
+type Action =
+  | { readonly id: "editor/setMode"; readonly data: State["mode"] }
+  | { readonly id: "editor/change"; readonly data: string }
+  | { readonly id: "editor/save"; readonly data: string };
+
+const { debounce, takeLatest } = combinators<State, Action>();
+
+const autosave = debounce("2 seconds", ["editor/change"], (action, ctx) =>
+  ctx.put({ id: "editor/save", data: action.data }),
+);
+
+const editing: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    yield* autosave(ctx);
+    // start more processes for edit mode here
+    yield* Effect.never;
+  }).pipe(Effect.scoped);
+
+export const editor = takeLatest(["editor/setMode"], (action, ctx) =>
+  action.data === "edit" ? editing(ctx) : Effect.void,
+);
+```
+
+`autosave` does not check the mode. Leaving edit mode stops it, and cancels a save that is still waiting for its two seconds.
+
+<Callout type="warn" title="Effect.never and Effect.scoped are both needed">
+`autosave` starts a [watcher](/docs/concepts/combinators#several-ids) and returns. `Effect.scoped` stops the watcher when `editing` ends, and `Effect.never` keeps `editing` from ending early. Without `Effect.scoped`, each change to edit mode starts another watcher, and none of them stop until the store closes.
+</Callout>
+
+## Starting in a mode
+
+The initial state is not the result of an action, so a store that starts in edit mode does not start `editing`. Put the action at the end of the root process, as in [Work at startup](/docs/guides/startup-and-lifetime#work-at-startup).
+
+## When no single action decides
+
+Sometimes the work depends on a value computed from several parts of the state, such as the open project in [Defaults](/docs/guides/structuring-an-app#defaults): the project that the user selected, or else the first in a list from the server. Listing every action that can change the value is easy to get wrong. Follow the value in the state instead:
+
+```ts twoslash title="project-updates.ts"
+import type { Process, StoreContext } from "@zaymonoid/katha";
+import { Effect, Stream, SubscriptionRef } from "effect";
+type State = { readonly selectedId: string | null; readonly ids: readonly string[] };
+type Action = { readonly id: "projects/updated"; readonly data: string };
+const selectProjectId = (state: State): string | null => state.selectedId ?? state.ids[0] ?? null;
+declare const followProject: (
+  ctx: StoreContext<State, Action>,
+  id: string,
+) => Effect.Effect<void>;
+// ---cut---
+export const projectUpdates: Process<State, Action> = (ctx) =>
+  SubscriptionRef.changes(ctx.state).pipe(
+    Stream.map(selectProjectId),
+    Stream.changes,
+    Stream.switchMap((id) =>
+      id === null ? Stream.empty : Stream.fromEffectDrain(followProject(ctx, id)),
+    ),
+    Stream.runDrain,
+    Effect.forkScoped,
+    Effect.asVoid,
+  );
+```
+
+`Stream.changes` skips every state in which the id is the same. When the id changes, `Stream.switchMap` interrupts `followProject` and starts it again with the new id. The stream begins with the current state, so this process also works at startup.

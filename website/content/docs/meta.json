@@ -1,0 +1,19 @@
+{
+  "title": "katha",
+  "pages": [
+    "---Start---",
+    "index",
+    "installation",
+    "quick-start",
+    "tutorial",
+    "...concepts",
+    "---UI integrations---",
+    "...ui",
+    "...query",
+    "...devtools",
+    "---Guides---",
+    "...guides",
+    "---Reference---",
+    "...reference"
+  ]
+}

@@ -1,0 +1,12 @@
+.timer {
+  display: block;
+  height: 3px;
+  background: currentColor;
+  transform-origin: left;
+}
+
+@keyframes run-out {
+  to {
+    transform: scaleX(0);
+  }
+}

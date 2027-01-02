@@ -1,0 +1,116 @@
+---
+title: "Optimistic updates"
+description: "An optimistic update shows the expected result of a mutation before the server has answered."
+---
+
+Add `optimistic` to a [mutation](/docs/query/mutations):
+
+```ts twoslash
+import { api, userQuery } from "@/snippets/app";
+import { defineMutation } from "@zaymonoid/katha/query";
+// ---cut---
+const updateUser = defineMutation("updateUser", {
+  query: userQuery,
+  run: (vars: { id: string; name: string }) => api.updateUser(vars),
+  optimistic: (user, vars) => ({ ...user, name: vars.name }),
+});
+```
+
+You write no rollback code, because katha never writes optimistic data to the [cache](/docs/query/cache).
+
+## How the value is computed
+
+When a run starts, katha records an **intent**: the mutation's name, the variables and the entries to change. Intents are stored at `state.queries.overlays`.
+
+An **overlay** is the change that `optimistic` makes to the cached data. Each time you call `select`, the [query](/docs/query/defining-queries) takes the cached data and applies the overlay of every open intent, in the order the runs started. An intent is open from the start of the run until katha removes the intent.
+
+| Phase      | Meaning                                                                          |
+| ---------- | -------------------------------------------------------------------------------- |
+| `pending`  | `run` has not finished                                                           |
+| `settling` | `run` succeeded. The overlay stays until the refetched data is in the cache       |
+
+katha removes the intent when one of these happens:
+
+| Result                      | What the user sees                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------------------- |
+| `run` and the refetch succeed | One state change writes the new data and removes the intent, so the old value never shows in between |
+| `run` fails                 | The cached data without the change. katha refetches the entry                                       |
+| `run` succeeds and the refetch fails | The data from before the mutation, with the entry's `status` set to `"error"`. [Invalidate](/docs/query/invalidation) the entry to try again |
+
+## Example: dropping a pebble
+
+<OptimisticDemo />
+
+## Rules for optimistic
+
+- `optimistic` must be pure, because the function runs on every read while an intent is open. Create ids and times before the run, and pass them in the variables.
+- `optimistic` does not run while an entry has never loaded. Components show the loading state.
+- For a query that returns one entry, the intent records the key at the moment of the trigger. If the user selects another person during the run, the change does not appear on the other person.
+
+## Discarded responses
+
+A fetch that runs at the same time as a mutation may read the server before or after the write, and katha cannot tell which.
+
+While a run is pending on an entry, katha discards every fetch response for the entry. After a successful run, katha also discards a response to a fetch that started before the success. The refetch that follows the last pending run is written to the cache.
+
+The rule has costs:
+
+- Changes made by other people do not appear on an entry while runs are pending on the entry.
+- An entry that has not loaded yet stays in its loading state until the runs finish.
+
+## One write that changes several queries
+
+Leave out `query`, and pass a list to `optimistic`:
+
+```ts twoslash title="move-transaction.ts"
+// @filename: api.ts
+export { api } from "@/snippets/app";
+// @filename: state.ts
+export type { AppState } from "@/snippets/app";
+// @filename: queries.ts
+export { categoryTxQuery, totalsQuery } from "@/snippets/app";
+// @filename: move-transaction.ts
+// ---cut---
+import { defineMutation, onQuery, onQueryKey } from "@zaymonoid/katha/query";
+import { api } from "./api.ts";
+import { categoryTxQuery, totalsQuery } from "./queries.ts";
+import type { AppState } from "./state.ts";
+
+type Transaction = { readonly id: string; readonly category: string; readonly amount: number };
+type Move = { readonly tx: Transaction; readonly from: string; readonly to: string };
+
+export const moveTransaction = defineMutation<"moveTransaction", Move, AppState>(
+  "moveTransaction",
+  {
+    run: (move) => api.moveTransaction(move),
+    optimistic: [
+      onQueryKey(
+        categoryTxQuery,
+        (move) => move.from,
+        (transactions, { tx }) => transactions.filter((other) => other.id !== tx.id),
+      ),
+      onQueryKey(
+        categoryTxQuery,
+        (move) => move.to,
+        (transactions, { tx, to }) => [...transactions, { ...tx, category: to }],
+      ),
+      // The data is Record<string, number>, the total of each category.
+      onQuery(totalsQuery, (totals, { tx, from, to }) => ({
+        ...totals,
+        [from]: (totals[from] ?? 0) - tx.amount,
+        [to]: (totals[to] ?? 0) + tx.amount,
+      })),
+    ],
+  },
+);
+```
+
+Use `onQuery` for a query that returns one entry, and `onQueryKey` for a query that returns several.
+
+Each overlay stays until the refetch of its own entry has finished.
+
+A mutation without `query` needs [explicit type arguments](/docs/query/mutations#a-mutation-without-a-target).
+
+## Reading during a mutation
+
+While an overlay applies, `select` returns a new object on each call. In a [`store.subscribe`](/docs/concepts/store#subscribe) listener, compare the parts you need instead of the object.

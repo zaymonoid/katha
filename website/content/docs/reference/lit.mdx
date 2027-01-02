@@ -1,0 +1,51 @@
+---
+title: "katha/lit"
+description: "Every export of @zaymonoid/katha/lit: the function fromStore."
+---
+
+The [Lit](/docs/ui/lit) entry point needs `lit` 3.
+
+```ts twoslash
+import { fromStore } from "@zaymonoid/katha/lit";
+```
+
+## fromStore
+
+Creates a reactive controller that reads a value from the [store](/docs/concepts/store) and updates the component when the value changes. See [fromStore](/docs/ui/lit#fromstore).
+
+```ts twoslash signature
+import type { ReactiveController, ReactiveControllerHost } from "lit";
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+declare class StoreController<S, A extends Action, T> implements ReactiveController {
+    constructor(host: ReactiveControllerHost, store: StoreHandle<S, A>, select: (s: S) => T);
+    get value(): T;
+    hostConnected(): void;
+    hostUpdated(): void;
+    hostDisconnected(): void;
+}
+// ---cut---
+declare function fromStore<S, A extends Action, T>(
+  host: ReactiveControllerHost,
+  store: StoreHandle<S, A>,
+  select: (s: S) => T,
+): StoreController<S, A, T>;
+```
+
+## The controller
+
+katha does not export the controller's class.
+
+```ts twoslash signature
+import type { ReactiveController, ReactiveControllerHost } from "lit";
+import type { Action, StoreHandle } from "@zaymonoid/katha";
+// ---cut---
+declare class StoreController<S, A extends Action, T> implements ReactiveController {
+  constructor(host: ReactiveControllerHost, store: StoreHandle<S, A>, select: (s: S) => T);
+  get value(): T;
+  hostConnected(): void;
+  hostUpdated(): void;
+  hostDisconnected(): void;
+}
+```
+
+Lit calls the three `host` methods.

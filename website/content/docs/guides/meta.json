@@ -1,0 +1,12 @@
+{
+  "title": "Guides",
+  "pages": [
+    "structuring-an-app",
+    "conditional-processes",
+    "services",
+    "errors",
+    "startup-and-lifetime",
+    "testing-an-app",
+    "testing"
+  ]
+}

@@ -1,0 +1,126 @@
+/* The devtools are the footer of the demo's card. Closed, there is only the button. */
+.demo:has(+ .devtools) {
+  margin-bottom: 0;
+  border-bottom: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.devtools {
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0 0 0.5rem 0.5rem;
+  background: var(--color-fd-card);
+}
+
+.devtools > button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 1rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.devtools > button::before {
+  border: solid transparent;
+  border-width: 0.25rem 0 0.25rem 0.35rem;
+  border-left-color: currentColor;
+  content: "";
+}
+
+.devtools > button[aria-expanded="true"]::before {
+  rotate: 90deg;
+}
+
+.devtools > button:hover {
+  color: var(--color-fd-foreground);
+}
+
+.devtools :focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+
+.devtools-view {
+  height: 28rem;
+  border-top: 1px solid var(--color-fd-border);
+}
+
+/* The log and the inspector are one above the other. */
+@media (max-width: 44rem) {
+  .devtools-view {
+    height: 34rem;
+  }
+}
+
+.devtools-keys,
+.devtools-tool {
+  height: 100%;
+  outline: none;
+}
+
+.devtools-message {
+  padding: 0.75rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+
+.devtools-tabs {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.devtools-tabs > [role="tablist"] {
+  display: flex;
+  border-bottom: 1px solid var(--color-fd-border);
+}
+
+.devtools-tabs [role="tab"] {
+  padding: 0.375rem 0.75rem;
+  border-bottom: 2px solid transparent;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.devtools-tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--color-fd-primary);
+  color: var(--color-fd-foreground);
+}
+
+.devtools-tabs > [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The devtools' own palette is dark only. These are its custom properties, in the site's colours. */
+.devtools-tool > * {
+  --bg: var(--color-fd-card);
+  --bg2: var(--color-fd-background);
+  --bg3: var(--color-fd-secondary);
+  --line: var(--color-fd-border);
+  --fg: var(--color-fd-foreground);
+  --dim: var(--color-fd-muted-foreground);
+  --accent: var(--color-fd-primary);
+  --green: #2c6e1f;
+  --red: #b3243c;
+  --amber: #8f5200;
+  --purple: #6a3fb5;
+  --cyan: #0b6a80;
+  --mono: var(--font-mono);
+  color-scheme: light;
+}
+
+.dark .devtools-tool > * {
+  --green: #9ece6a;
+  --red: #f7768e;
+  --amber: var(--event);
+  --purple: #bb9af7;
+  --cyan: #7dcfff;
+  color-scheme: dark;
+}

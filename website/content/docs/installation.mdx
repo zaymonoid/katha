@@ -1,0 +1,40 @@
+---
+title: "Installation"
+description: "Install katha and Effect, and the packages the UI integrations need."
+---
+
+katha requires [Effect 4](https://github.com/Effect-TS/effect).
+
+```bash title="npm"
+npm install @zaymonoid/katha effect@^4
+```
+
+```bash title="Deno"
+deno add jsr:@zaymonoid/katha npm:effect@^4
+```
+
+## Entry points
+
+| Import                            | Contents                                                        | Also install                          |
+| --------------------------------- | --------------------------------------------------------------- | ------------------------------------- |
+| `@zaymonoid/katha`                | [Store](/docs/concepts/store), [reducers](/docs/concepts/reducers) and [combinators](/docs/concepts/combinators) | Nothing                               |
+| `@zaymonoid/katha/react`          | [React](/docs/ui/react) hooks                                   | `react` and `use-sync-external-store` |
+| `@zaymonoid/katha/lit`            | [Lit](/docs/ui/lit) controller                                  | `lit`                                 |
+| `@zaymonoid/katha/query`          | [Queries](/docs/query) and [mutations](/docs/query/mutations)   | Nothing                               |
+| `@zaymonoid/katha/debugger`        | [Debugger](/docs/devtools/debugger)                             | `lit`                                 |
+| `@zaymonoid/katha/query-inspector` | [Query inspector](/docs/devtools/query-inspector)               | `lit`                                 |
+| `@zaymonoid/katha/devtools-shell`  | [The shell that shows the devtools](/docs/devtools#the-shell)   | `lit`                                 |
+
+## React
+
+React 18 and 19 are supported.
+
+```bash
+npm install react use-sync-external-store
+```
+
+## Lit
+
+```bash
+npm install lit
+```

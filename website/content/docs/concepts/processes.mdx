@@ -1,0 +1,117 @@
+---
+title: "Processes"
+description: "A process is a long-running Effect that waits for actions and performs side effects."
+---
+
+```ts twoslash
+import type { Toast, ToastState } from "@/snippets/toast";
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+type ToastAction =
+  | { readonly id: "toast/show"; readonly data: Omit<Toast, "id"> }
+  | { readonly id: "toast/clear"; readonly data: { readonly id: number } };
+
+const { takeEvery } = combinators<ToastState, ToastAction>();
+
+const autoDismiss = takeEvery(["toast/show"], (action, ctx, state) =>
+  Effect.gen(function* () {
+    yield* Effect.sleep(action.data.durationMs);
+    yield* ctx.put({ id: "toast/clear", data: { id: state.lastId } });
+  }),
+);
+```
+
+The [reducer](/docs/concepts/reducers) numbers each toast, and `state` is [the state that this action produced](/docs/concepts/store-context#state-at-the-time-of-the-action). `state.lastId` is therefore the id of the new toast.
+
+Most processes are built with a [combinator](/docs/concepts/combinators), such as [`takeEvery`](/docs/concepts/take-every).
+
+## The Process type
+
+```ts twoslash
+import type { Action, Process as KathaProcess, StoreContext } from "@zaymonoid/katha";
+import type { Effect, Scope } from "effect";
+// ---cut---
+type Process<S, A extends Action, R = never> = (
+  ctx: StoreContext<S, A>,
+) => Effect.Effect<void, never, R | Scope.Scope>;
+// ---cut-after---
+type Same<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
+const same: Same<Process<number, Action, "r">, KathaProcess<number, Action, "r">> = true;
+```
+
+The error type is `never`, so a process must handle its failures. `R` is the [services](/docs/guides/services) the process requires. Provide them where you build the [store](/docs/concepts/store).
+
+## The root process
+
+The store starts one process, the **root process**. The root process starts the others with `yield*`:
+
+```ts twoslash
+import type { Process } from "@zaymonoid/katha";
+import type { Action, State } from "@/snippets/search";
+declare const search: Process<State, Action>;
+declare const autoSave: Process<State, Action>;
+// ---cut---
+import { Effect } from "effect";
+
+const rootProcess: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    yield* search(ctx);
+    yield* autoSave(ctx);
+  });
+```
+
+A process built by a combinator starts a [watcher](/docs/concepts/combinators#several-ids) and returns immediately, so `search` and `autoSave` run at the same time.
+
+<Callout type="warn" title="Errors in the root process are not logged">
+If the root process throws, katha logs nothing. The processes that have started continue to run, and the rest never start.
+</Callout>
+
+Log the cause yourself:
+
+```ts twoslash
+import type { Process } from "@zaymonoid/katha";
+import type { Action, State } from "@/snippets/search";
+declare const search: Process<State, Action>;
+declare const autoSave: Process<State, Action>;
+// ---cut---
+import { Effect } from "effect";
+
+const rootProcess: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    yield* search(ctx);
+    yield* autoSave(ctx);
+  }).pipe(Effect.tapCause((cause) => Effect.logError("Root process failed", cause)));
+```
+
+Handlers passed to a combinator do not need this code, because katha logs their errors.
+
+## Processes that wait
+
+A process that waits, for example with [`take`](/docs/concepts/take), blocks the root process. Fork the process instead:
+
+```ts twoslash
+import type { Process } from "@zaymonoid/katha";
+import type { Action, State } from "@/snippets/search";
+declare const search: Process<State, Action>;
+// ---cut---
+import { take } from "@zaymonoid/katha";
+import { Effect } from "effect";
+
+const firstSearch: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    const action = yield* take(ctx, ["search/run"]);
+    yield* Effect.log(`first search: ${action.data}`);
+  });
+
+const rootProcess: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    yield* Effect.forkScoped(firstSearch(ctx), { startImmediately: true });
+    yield* search(ctx);
+  });
+```
+
+`startImmediately: true` lets `firstSearch` start waiting for actions before the root process continues.
+
+The root process does not log an error in a forked process. Add the same `tapCause` to the forked process.

@@ -1,0 +1,47 @@
+---
+title: "Value equality"
+description: "Value equality means that two values are equal when their contents are equal, even if they are different objects."
+---
+
+The [React](/docs/ui/react) and [Lit](/docs/ui/lit) integrations use value equality to decide whether a component renders again.
+
+A **selector** is a function that computes a value from the state. This selector returns a new array on every call:
+
+```tsx twoslash
+import { store } from "@/snippets/counter";
+// ---cut---
+import { useSelector } from "@zaymonoid/katha/react";
+
+function ActiveCount() {
+  const active = useSelector(store, (state) => state.items.filter((item) => item.active));
+  return <p>{active.length} active</p>;
+}
+```
+
+If the contents are equal, the component does not render, and `active` keeps the previous array.
+
+## Comparisons that use references
+
+Other parts of katha compare references:
+
+- The [store](/docs/concepts/store) keeps the current state object when the [reducer](/docs/concepts/reducers) returns `undefined`.
+- [`combineReducers`](/docs/concepts/reducers#combining-reducers) returns the current state object when no slice's reducer returned a new value. An equal copy counts as a new value.
+- `store.subscribe` compares nothing. Compare the state objects in the listener:
+
+```ts twoslash
+import { store } from "@/snippets/counter";
+// ---cut---
+let previous = store.getState();
+
+store.subscribe((state) => {
+  if (state === previous) return;
+  previous = state;
+  console.log("state changed", state);
+});
+```
+
+## Cost
+
+When the state changes, every selector in every mounted component runs, and the comparison visits the whole selected value. Select the smallest value the component needs.
+
+The comparison is `deepEqual` from the `fast-equals` package.

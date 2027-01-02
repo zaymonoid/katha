@@ -1,0 +1,100 @@
+---
+title: "katha/devtools-shell"
+description: "The API of @zaymonoid/katha/devtools-shell: the functions that mount devtools, the shell's element and the Devtool type."
+---
+
+```ts twoslash
+import { mountDevtool } from "@zaymonoid/katha/devtools-shell";
+```
+
+This entry point needs `lit`. Import it in a browser only, because the module registers the `<katha-devtools-shell>` element. See [Devtools](/docs/devtools).
+
+The module also exports the parts of the shell's own view, which can change in any version. They are in the [source](https://github.com/zaymonoid/katha/blob/main/src/devtools-shell.ts).
+
+## mountDevtool
+
+Adds a tab to the page's shell, and creates the shell if the page has none. Returns a function that removes the tab.
+
+```ts twoslash signature
+import type { Devtool } from "@zaymonoid/katha/devtools-shell";
+// ---cut---
+declare const mountDevtool: (tool: Devtool) => (() => void);
+```
+
+## Devtool
+
+One tab of the shell. `@zaymonoid/katha/debugger` exports this type too.
+
+```ts twoslash signature
+interface Devtool {
+  readonly id: string;
+  readonly title: string;
+  readonly order?: number;
+  readonly load: () => HTMLElement | Promise<HTMLElement>;
+}
+```
+
+| Field   | Meaning                                                                                      |
+| ------- | -------------------------------------------------------------------------------------------- |
+| `id`    | Identifies the tab. Mounting the same `id` again replaces the tab                            |
+| `title` | The text on the tab                                                                          |
+| `order` | The position of the tab, 0 by default. Tabs with the same `order` are sorted by `id`         |
+| `load`  | Returns the content. The shell calls `load` once, when the tab first opens                   |
+
+The shell sets the `active` attribute on the content while the tab is on screen. If `load` fails, the tab shows the error.
+
+## ensureDevtoolsShell
+
+Returns the page's shell, and creates the shell if the page has none.
+
+```ts twoslash signature
+import type { KathaDevtoolsShell } from "@zaymonoid/katha/devtools-shell";
+// ---cut---
+declare const ensureDevtoolsShell: () => KathaDevtoolsShell;
+```
+
+The page's shell is the first element with the `data-katha-devtools-shell` attribute.
+
+## KathaDevtoolsShell
+
+The class of the `<katha-devtools-shell>` element.
+
+```ts twoslash signature
+import type { CSSResultGroup, LitElement, nothing, PropertyDeclarations, TemplateResult } from "lit";
+import type { StoreInstrument } from "@zaymonoid/katha";
+import type { Devtool } from "@zaymonoid/katha/devtools-shell";
+// ---cut---
+declare class KathaDevtoolsShell extends LitElement {
+  static properties: PropertyDeclarations;
+  buttonPosition: string | null;
+  instrument: StoreInstrument | undefined;
+  constructor();
+  connectedCallback(): void;
+  disconnectedCallback(): void;
+  mount(tool: Devtool): () => void;
+  get tabIds(): string[];
+  get open(): boolean;
+  set open(open: boolean);
+  select(id: string): void;
+  protected willUpdate(): void;
+  render(): TemplateResult | typeof nothing;
+  static styles: CSSResultGroup;
+}
+```
+
+| Member       | Meaning                                                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `mount`      | Adds a tab to this shell, and returns a function that removes the tab                           |
+| `tabIds`     | The ids of the tabs, in the order the shell shows them                                          |
+| `open`       | Whether the shell is open. Set the property to open or close the shell                          |
+| `select`     | Opens the shell on the tab with this id                                                         |
+| `instrument` | Another debugger's `instrument`, to debug the shell itself. Set the property right after you create the shell |
+
+| Attribute         | Meaning                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `open`            | The shell starts open                                                                    |
+| `position`        | The edge that the shell docks to: `bottom` (the default) or `top`                        |
+| `button-position` | The corner of the button: `bottom-right` (the default), `bottom-left`, `top-right` or `top-left` |
+| `storage-key`     | The `localStorage` key for the shell's settings. Give a second shell its own key         |
+
+Settings in `localStorage` override `open` and `position`.

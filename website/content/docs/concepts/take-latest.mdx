@@ -1,0 +1,67 @@
+---
+title: "takeLatest"
+description: "takeLatest is a combinator that runs one handler at a time. A new matching action interrupts the running handler and starts another."
+---
+
+import { destinations } from "./take-latest.demo";
+
+<Timeline demo={destinations} />
+
+## Example: planning a journey
+
+```ts twoslash
+// @filename: api.ts
+export { type Route, planRoute } from "@/snippets/fakes";
+// @filename: routes.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { type Route, planRoute } from "./api.ts";
+
+type State = { readonly route: Route | null; readonly error: string | null };
+type Action =
+  | { readonly id: "destination/change"; readonly data: string }
+  | { readonly id: "route/planned"; readonly data: Route }
+  | { readonly id: "route/failed"; readonly data: string };
+
+const { takeLatest } = combinators<State, Action>();
+
+const routes = takeLatest(["destination/change"], (action, ctx) =>
+  planRoute(action.data).pipe(
+    Effect.flatMap((route) => ctx.put({ id: "route/planned", data: route })),
+    Effect.catch((error) => ctx.put({ id: "route/failed", data: error.message })),
+  ),
+);
+```
+
+## Overlapping actions
+
+`Effect.catch` does not run for an interrupted handler, because interruption is not a failure.
+
+One [watcher](/docs/concepts/combinators#several-ids) waits for every action the combinator matches. A new destination for one journey would interrupt the request for another, so use [`takeEvery`](/docs/concepts/take-every) for items that load independently.
+
+## Interruption and finalizers
+
+A request is cancelled only if the Effect cancels the request. With `fetch`, pass the `AbortSignal` that `Effect.tryPromise` provides:
+
+```ts twoslash
+import { Data, Effect } from "effect";
+
+class RouteError extends Data.TaggedError("RouteError")<{ readonly message: string }> {}
+
+const getRoute = (to: string) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const response = await fetch(`/api/routes?to=${encodeURIComponent(to)}`, { signal });
+      if (!response.ok) throw new Error(`The server answered ${response.status}`);
+      return response.json();
+    },
+    catch: (cause) => new RouteError({ message: String(cause) }),
+  });
+```
+
+A **finalizer** is an Effect that runs when another Effect ends, for example one added with `Effect.onInterrupt`. `takeLatest` waits for the interrupted handler's finalizers before the next handler starts. Keep finalizers short.
+
+<Callout type="warn" title="Writes to a server">
+Interrupting a request does not undo a write that the server has already received. For a write that must not run twice, use [`takeLeading`](/docs/concepts/take-leading), or a mutation with [`concurrency: "leading"`](/docs/query/mutations#repeated-triggers).
+</Callout>

@@ -1,0 +1,54 @@
+---
+title: "Transitions"
+description: "A transition is an action paired with the state that the reducer produced from the action."
+---
+
+The [store](/docs/concepts/store) publishes one transition for each [action](/docs/concepts/actions), in the order the actions were reduced.
+
+```ts twoslash
+import type { Action, Transition as KathaTransition } from "@zaymonoid/katha";
+// ---cut---
+interface Transition<S, A extends Action> {
+  readonly action: A;
+  readonly state: S;
+}
+// ---cut-after---
+type Same<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
+const same: Same<keyof Transition<1, Action>, keyof KathaTransition<1, Action>> = true;
+const one = (t: Transition<1, Action>): KathaTransition<1, Action> => t;
+const two = (t: KathaTransition<1, Action>): Transition<1, Action> => t;
+```
+
+An action that changes nothing also has a transition. The initial state has none, and neither does an action whose [reducer](/docs/concepts/reducers) throws.
+
+## Subscribing to transitions
+
+Use `ctx.transitions` to write a [process](/docs/concepts/processes) that needs every action, such as a logger:
+
+```ts twoslash
+import type { Process } from "@zaymonoid/katha";
+import type { Action, State } from "@/snippets/search";
+// ---cut---
+import { Effect, PubSub } from "effect";
+
+const logActions: Process<State, Action> = (ctx) =>
+  Effect.gen(function* () {
+    const subscription = yield* PubSub.subscribe(ctx.transitions);
+    yield* Effect.forkScoped(
+      Effect.forever(
+        Effect.gen(function* () {
+          const { action, state } = yield* PubSub.take(subscription);
+          yield* Effect.log(action.id, state);
+        }),
+      ),
+    );
+  });
+```
+
+## Subscribing early
+
+A subscription contains only the transitions published after the subscription was made. Subscribe before the process waits on anything asynchronous, or the process can miss the first actions.
+
+## Memory
+
+`ctx.transitions` has no size limit. A subscription keeps every transition, with its state, until the process takes it. Take from the subscription in a loop.

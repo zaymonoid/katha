@@ -1,0 +1,61 @@
+---
+title: "takeEvery"
+description: "takeEvery is a combinator that runs a handler for every matching action. Handlers that overlap run concurrently."
+---
+
+import { photos } from "./take-every.demo";
+
+<Timeline demo={photos} />
+
+## Example: uploading photos
+
+```ts twoslash title="uploads.ts"
+// @filename: api.ts
+export { type Photo, uploadPhoto } from "@/snippets/fakes";
+// @filename: uploads.ts
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { Effect } from "effect";
+import { type Photo, uploadPhoto } from "./api.ts";
+
+export type State = { readonly uploaded: readonly string[]; readonly failed: readonly string[] };
+export type Action =
+  | { readonly id: "photo/add"; readonly data: Photo }
+  | { readonly id: "photo/uploaded"; readonly data: string }
+  | { readonly id: "photo/failed"; readonly data: string };
+
+const { takeEvery } = combinators<State, Action>();
+
+export const uploads = takeEvery(["photo/add"], (action, ctx) =>
+  uploadPhoto(action.data).pipe(
+    Effect.flatMap(() => ctx.put({ id: "photo/uploaded", data: action.data.id })),
+    Effect.catch(() => ctx.put({ id: "photo/failed", data: action.data.id })),
+  ),
+);
+```
+
+## Overlapping actions
+
+Handlers can finish in a different order from the [actions](/docs/concepts/actions) that started them, so `photo/uploaded` contains the photo's id.
+
+## Limits
+
+`takeEvery` has no concurrency limit. Two hundred photos start two hundred uploads. To limit the number of uploads, create an Effect `Semaphore` outside the handler:
+
+```ts twoslash
+import { combinators } from "@zaymonoid/katha";
+import { uploadPhoto } from "@/snippets/fakes";
+import type { Action, State } from "@/snippets/uploads";
+const { takeEvery } = combinators<State, Action>();
+// ---cut---
+import { Effect, Semaphore } from "effect";
+
+const threeAtOnce = Semaphore.makeUnsafe(3);
+
+const uploads = takeEvery(["photo/add"], (action, ctx) =>
+  Semaphore.withPermit(threeAtOnce, uploadPhoto(action.data)).pipe(
+    Effect.flatMap(() => ctx.put({ id: "photo/uploaded", data: action.data.id })),
+    Effect.catch(() => ctx.put({ id: "photo/failed", data: action.data.id })),
+  ),
+);
+```

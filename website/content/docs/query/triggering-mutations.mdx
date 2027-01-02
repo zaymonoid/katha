@@ -1,0 +1,150 @@
+---
+title: "Triggering mutations"
+description: "Start a mutation from a component or a process, and respond to the result."
+---
+
+Dispatch the [action](/docs/concepts/actions) that `makeAction` builds:
+
+```ts twoslash
+import { store, updateUser } from "@/snippets/app";
+// ---cut---
+store.dispatch(updateUser.makeAction({ id: "u1", name: "Ada" }));
+```
+
+## From a component
+
+<IntegrationTabs>
+<ReactExample>
+
+```tsx twoslash title="save-button.tsx"
+// @filename: store.ts
+export { store } from "@/snippets/app";
+// @filename: mutations.ts
+export { updateUser } from "@/snippets/app";
+// @filename: save-button.tsx
+// ---cut---
+import { useMutation } from "@zaymonoid/katha/react";
+import { updateUser } from "./mutations.ts";
+import { store } from "./store.ts";
+
+export function SaveButton() {
+  const save = useMutation(store, updateUser);
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={save.isPending}
+        onClick={() => save.trigger({ id: "u1", name: "Ada" })}
+      >
+        Save
+      </button>
+      {save.error && <p role="alert">{save.error}</p>}
+    </>
+  );
+}
+```
+
+</ReactExample>
+<LitExample>
+
+```ts twoslash title="save-button.ts"
+// @filename: store.ts
+export { store } from "@/snippets/app";
+// @filename: mutations.ts
+export { updateUser } from "@/snippets/app";
+// @filename: save-button.ts
+// ---cut---
+import { fromStore } from "@zaymonoid/katha/lit";
+import { html, LitElement, nothing } from "lit";
+import { updateUser } from "./mutations.ts";
+import { store } from "./store.ts";
+
+export class SaveButton extends LitElement {
+  private save = fromStore(this, store, updateUser.select);
+
+  render() {
+    const save = this.save.value;
+    return html`
+      <button
+        ?disabled=${save.status === "pending"}
+        @click=${() => store.dispatch(updateUser.makeAction({ id: "u1", name: "Ada" }))}
+      >
+        Save
+      </button>
+      ${save.status === "error" ? html`<p role="alert">${save.error}</p>` : nothing}
+    `;
+  }
+}
+```
+
+</LitExample>
+</IntegrationTabs>
+
+The [store](/docs/concepts/store) keeps one status for each [mutation](/docs/query/mutations). A list with a save button in each row disables every button during one save. Compare the variables to find the row that is saving:
+
+```ts twoslash
+import { store, updateUser } from "@/snippets/app";
+// ---cut---
+const isSaving = (userId: string) => {
+  const save = updateUser.select(store.getState());
+  return save.status === "pending" && save.variables.id === userId;
+};
+```
+
+When two rows save at the same time, the status describes only the run that started last.
+
+## From a process
+
+A [process](/docs/concepts/processes) puts the same action:
+
+```ts twoslash
+import { type AppAction, type AppState, updateUser } from "@/snippets/app";
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+
+// AppAction includes { id: "profile/submit"; data: { id: string; name: string } }.
+const { takeEvery } = combinators<AppState, AppAction>();
+
+const submitProfile = takeEvery(["profile/submit"], (action, ctx) =>
+  ctx.put(updateUser.makeAction({ id: action.data.id, name: action.data.name })),
+);
+```
+
+`ctx.put` does not wait for the server.
+
+## Responding to the result
+
+Every mutation uses the same action ids:
+
+| `MutationActionId` | Id                               | Data                                                       |
+| ------------------ | -------------------------------- | ---------------------------------------------------------- |
+| `run`              | `katha/query/mutation/run`       | `name`, `variables`                                        |
+| `started`          | `katha/query/mutation/started`   | `name`, `intentId`, `variables`, `targets`, `submittedAt`  |
+| `success`          | `katha/query/mutation/success`   | `name`, `intentId`, `invalidations`                        |
+| `error`            | `katha/query/mutation/error`     | `name`, `intentId`, `error`                                |
+
+Compare `action.data.name` to respond to one mutation:
+
+```ts twoslash
+import { type AppAction, type AppState, updateUser } from "@/snippets/app";
+// ---cut---
+import { combinators } from "@zaymonoid/katha";
+import { MutationActionId } from "@zaymonoid/katha/query";
+import { Effect } from "effect";
+
+const { takeEvery } = combinators<AppState, AppAction>();
+
+const notifySaved = takeEvery(
+  [MutationActionId.success, MutationActionId.error],
+  (action, ctx) => {
+    if (action.data.name !== updateUser.name) return Effect.void;
+    const message = action.id === MutationActionId.success ? "Saved" : action.data.error;
+    return ctx.put({ id: "toast/show", data: { message, durationMs: 3000 } });
+  },
+);
+```
+
+`success` contains neither the variables nor the value that `run` returned. If you need the variables, read them from the `started` action with the same `intentId`.
+
+The refetch of the changed [queries](/docs/query/defining-queries) starts after `success`, so `select` can still return the old data at that moment.

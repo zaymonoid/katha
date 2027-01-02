@@ -1,0 +1,51 @@
+{
+  "name": "katha-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "check": "npm run check:types && npm run check:unit && npm run check:examples && npm run check:docs --",
+    "check:types": "tsc --noEmit -p tsconfig.check.json",
+    "check:unit": "vitest run",
+    "check:examples": "tsx scripts/run-examples.ts",
+    "check:docs": "tsx --import ./scripts/register.mjs scripts/check-docs.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/anek-latin": "^6.0.1",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
+    "@fontsource/mukta": "^6.0.0",
+    "effect": "^4.2.2",
+    "fast-equals": "^6.4.4",
+    "fumadocs-core": "^17.0.7",
+    "fumadocs-mdx": "^16.1.7",
+    "fumadocs-twoslash": "^4.0.8",
+    "fumadocs-ui": "^17.0.7",
+    "lit": "^3.3.3",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "use-sync-external-store": "^1.7.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/hast": "^3.0.5",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/use-sync-external-store": "^1.7.0",
+    "remark": "^15.0.1",
+    "remark-mdx": "^3.1.1",
+    "rolldown": "^1.6.0",
+    "solid-js": "^2.0.6",
+    "svelte": "^5.63.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "unist-util-visit": "^5.2.0",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.48"
+  }
+}

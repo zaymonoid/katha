@@ -1,0 +1,14 @@
+{
+  "title": "Reference",
+  "pages": [
+    "katha",
+    "react",
+    "lit",
+    "query",
+    "debugger",
+    "query-inspector",
+    "devtools-shell",
+    "glossary",
+    "changelog"
+  ]
+}

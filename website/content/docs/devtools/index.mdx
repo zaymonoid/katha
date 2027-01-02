@@ -1,0 +1,158 @@
+---
+title: "Devtools"
+description: "katha has two devtools, a debugger and a query inspector. Each is a tab of the devtools shell, which docks to an edge of the page."
+---
+
+- The [debugger](/docs/devtools/debugger) records every [action](/docs/concepts/actions). Use it to find what caused an action, to see what a [process](/docs/concepts/processes) did, and to step back to an earlier state.
+- The [query inspector](/docs/devtools/query-inspector) shows the cached result of every [query](/docs/query).
+
+## A running example
+
+[Open the example](/examples/devtools), an inbox with both devtools, in a wide window. Its source is in [examples/devtools](https://github.com/zaymonoid/katha/tree/main/examples/devtools).
+
+- Archive a message and wait four seconds. In the debugger's log, select `inbox/archive` and open the Trace tab to see the mutation and the refetch that followed.
+- Open the message from Mia Chen, which fails to load the first time. Step back with <kbd>←</kbd> to see the loading state again. Nothing is fetched while you look. Press <kbd>Esc</kbd> to return.
+- In the Query inspector tab, expand `inbox/body`, select a message and click Invalidate. The open message is fetched again.
+
+## Setup
+
+The shell and both views need `lit`, including in a [React](/docs/ui/react) application:
+
+```bash
+npm install lit
+```
+
+This `boot.ts` starts the store from [Structuring an app](/docs/guides/structuring-an-app#starting-the-app), with devtools in development only:
+
+```ts twoslash title="boot.ts" {5-8,11-13,20-27}
+// @filename: features/profile/api.ts
+export * from "@/snippets/structure/features/profile/api";
+// @filename: store/store.ts
+export * from "@/snippets/structure/store/store";
+// @filename: boot.ts
+declare const process: { readonly env: { readonly NODE_ENV?: string } };
+// ---cut---
+import { Layer, ManagedRuntime } from "effect";
+import { ProfileApiLive } from "./features/profile/api.ts";
+import { AppStore, AppStoreLive, attach, store } from "./store/store.ts";
+
+const appDebugger =
+  process.env.NODE_ENV === "production"
+    ? undefined
+    : (await import("@zaymonoid/katha/debugger")).makeDebugger();
+
+const app = AppStoreLive.pipe(Layer.provide(ProfileApiLive));
+const runtime = ManagedRuntime.make(
+  appDebugger ? Layer.provide(app, appDebugger.layer) : app,
+);
+
+runtime
+  .runPromise(AppStore)
+  .then(attach)
+  .catch((error) => console.error("Store failed to start", error));
+
+if (appDebugger) {
+  const [{ mountDevtool }, { makeQueryInspector }] = await Promise.all([
+    import("@zaymonoid/katha/devtools-shell"),
+    import("@zaymonoid/katha/query-inspector"),
+  ]);
+  mountDevtool(appDebugger);
+  mountDevtool(makeQueryInspector({ store }));
+}
+```
+
+`appDebugger.layer` makes `makeStore` record into the debugger. The store module does not change. The dynamic imports keep the devtools out of the files that a production visitor downloads.
+
+If you build the store without a [layer](/docs/guides/services), wrap the config of `makeStore`:
+
+```ts twoslash
+import { Effect } from "effect";
+import { initialState, reduce } from "@/snippets/structure/store/state";
+const rootProcess = () => Effect.void;
+// ---cut---
+import { makeStore } from "@zaymonoid/katha";
+import { makeDebugger } from "@zaymonoid/katha/debugger";
+
+const appDebugger = makeDebugger();
+const program = makeStore(
+  appDebugger.instrument({ initialState, reduce, process: rootProcess }),
+);
+```
+
+A debugger records one store. Call `makeDebugger` again for a second store.
+
+### Restoring mutations
+
+If the application has [mutations](/docs/query/mutations), add `restore` to the store's config:
+
+```ts twoslash title="store/store.ts" {8}
+// @filename: store/state.ts
+export * from "@/snippets/structure/store/state";
+// @filename: store/store.ts
+import { Effect } from "effect";
+import { initialState, reduce } from "./state.ts";
+const rootProcess = () => Effect.void;
+// ---cut---
+import { makeStore } from "@zaymonoid/katha";
+import { makeRestoredState } from "@zaymonoid/katha/query";
+
+const program = makeStore({
+  initialState,
+  reduce,
+  process: rootProcess,
+  restore: makeRestoredState,
+});
+```
+
+The debugger can [commit](/docs/devtools/debugger#commit-and-revert) or [import](/docs/devtools/debugger#export-and-import-a-session) a state in which a mutation was running. Without `restore`, that mutation stays pending and its [optimistic update](/docs/query/optimistic-updates) stays on the page, because no handler is left to finish the mutation. [`makeRestoredState`](/docs/reference/query#makerestoredstate) ends the mutation with an error, and katha fetches the data again.
+
+## The shell
+
+Click the round button in the corner of the page, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, to open and close the shell. Drag its edge to resize it. The arrow at the right of the tab bar docks the shell to the top or the bottom.
+
+The shell stores its height, its edge, the last tab and whether it is open in `localStorage`. To change the defaults, put the element in the page yourself:
+
+```html
+<katha-devtools-shell
+  data-katha-devtools-shell
+  open
+  position="top"
+  button-position="bottom-left"
+></katha-devtools-shell>
+```
+
+The shell stays hidden until a devtool is mounted.
+
+## Add your own devtool
+
+A devtool is an object that `mountDevtool` adds to the shell as a tab:
+
+```ts twoslash title="test-users.ts"
+// @filename: store/store.ts
+export * from "@/snippets/structure/store/store";
+// @filename: test-users.ts
+// ---cut---
+import { mountDevtool } from "@zaymonoid/katha/devtools-shell";
+import { store } from "./store/store.ts";
+
+mountDevtool({
+  id: "app/test-users",
+  title: "Test users",
+  order: 20,
+  load: () => {
+    const view = document.createElement("div");
+    for (const userId of ["ada", "grace"]) {
+      const button = document.createElement("button");
+      button.textContent = `Sign in as ${userId}`;
+      button.onclick = () =>
+        store.dispatch({ id: "session/started", data: { userId } });
+      view.append(button);
+    }
+    return view;
+  },
+});
+```
+
+The shell calls `load` the first time the tab opens, and keeps the element when the user changes tabs. `load` can return a promise, so it can import the view. Tabs are sorted by `order`: the debugger has 0 and the query inspector has 10.
+
+`mountDevtool` creates the shell if the page has none, and returns a function that removes the tab. Mounting a second devtool with the same `id` replaces the first.
